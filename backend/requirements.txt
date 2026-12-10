@@ -1,0 +1,4 @@
+# Runtime dependencies for the PingMonitor backend.
+# Installed by the developer setup in README.md and bundled into the build by TASK-033.
+fastapi==0.167.0
+uvicorn==0.56.0

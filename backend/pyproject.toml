@@ -1,0 +1,40 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers --strict-config"
+# Lets tests import the app package without installing the project first.
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["."]
+
+[tool.ruff.lint]
+select = [
+    "E",     # pycodestyle errors
+    "F",     # pyflakes
+    "W",     # pycodestyle warnings
+    "I",     # import sorting
+    "N",     # naming
+    "UP",    # pyupgrade
+    "B",     # bugbear
+    "SIM",   # simplify
+    "C4",    # comprehensions
+    "PTH",   # pathlib
+    "RET",   # return statements
+    "RUF",   # ruff-specific
+    "ASYNC", # async correctness
+    "PT",    # pytest style
+    "TID",   # tidy imports
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ARG001", "ARG002"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "."
+strict = true
+warn_unreachable = true
+warn_unused_configs = true
+plugins = ["pydantic.mypy"]
