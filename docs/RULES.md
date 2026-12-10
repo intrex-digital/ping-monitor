@@ -85,7 +85,8 @@ If the documents conflict, or a request goes against them, stop and ask. When be
 
 ## Git
 
-- Work on a branch, not directly on `main`.
+- Work directly on `main`. Do not create feature branches; the project owner keeps a single
+  branch (changed 11 Dec 2026 at the owner's request).
 - Make small commits, each with one purpose.
 - Use descriptive messages, such as `feat: add TSV host import` or `fix: reset failure count on reply`.
 - Do not commit build output, `.env` files or local configuration.

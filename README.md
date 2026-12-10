@@ -108,7 +108,7 @@ npm run build
 
 ## Workflow
 
-Work one task at a time from `docs/TASKS.md`, on a branch, and commit with the task ID:
+Work one task at a time from `docs/TASKS.md`, directly on `main`, and commit with the task ID:
 
 ```
 Pick the next task -> Implement -> Test -> Review -> Mark complete -> Next task
