@@ -29,9 +29,9 @@ Tasks are in dependency order.
 
 ## Phase 2: Prove the Risky Parts
 
-- [ ] **TASK-005** Ping one host through the Windows ICMP API. *Done: returns latency, timeout and error results.*
-- [ ] **TASK-006** Ping 500 targets concurrently. *Done: finishes within the 5-second interval, resource use recorded.*
-- [ ] **TASK-007** Package a minimal backend as a Windows service running as `LocalService`. *Done: it pings after a reboot with nobody signed in.*
+- [x] **TASK-005** Ping one host through the Windows ICMP API. *Done: returns latency, timeout and error results.*
+- [x] **TASK-006** Ping 500 targets concurrently. *Done: finishes within the 5-second interval, resource use recorded.*
+- [ ] **TASK-007** Package a minimal backend as a Windows service running as `LocalService`. *Built and scripted. Registering the service and the reboot check need an administrator, so they are still outstanding.*
 
 ## Phase 3: Database
 

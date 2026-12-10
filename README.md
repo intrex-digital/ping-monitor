@@ -106,6 +106,41 @@ npm run test
 npm run build
 ```
 
+### Network layer checks
+
+```powershell
+cd backend
+python -m scripts.ping 127.0.0.1 8.8.8.8 --timeout 1000
+python -m scripts.benchmark_ping --hosts 500 --workers 256 --timeout 1000
+```
+
+`scripts.ping` is the quickest way to confirm a machine is allowed to send ICMP at all.
+Unit tests never send packets; the tests that do are marked and run with `pytest -m live`.
+
+## Windows service
+
+The service is the packaged app, wrapped by WinSW so Windows can run it as `LocalService` with
+nobody signed in.
+
+```powershell
+# 1. Build the executable (no administrator needed)
+Set-ExecutionPolicy -Scope Process Bypass
+.\installer\scripts\build-service.ps1
+
+# 2. Register and start the service (run PowerShell as Administrator)
+.\installer\scripts\install-service.ps1 -Targets 192.168.1.1,8.8.8.8 -IntervalSeconds 5
+
+# 3. After a reboot, check that it is still pinging
+Get-Service PingMonitor
+Get-Content "$env:ProgramFiles\PingMonitor\logs\service.log" -Tail 20
+
+# 4. Remove it
+.\installer\scripts\uninstall-service.ps1
+```
+
+`get-winsw.ps1` downloads the service wrapper on demand; the download is pinned to WinSW 2.14.2 by
+version and SHA256.
+
 ## Workflow
 
 Work one task at a time from `docs/TASKS.md`, directly on `main`, and commit with the task ID:
