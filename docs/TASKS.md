@@ -1,0 +1,93 @@
+# Tasks
+
+Build PingMonitor one task at a time. Never ask AI to build the whole application in one prompt.
+
+## Workflow
+
+```
+Pick the next task -> Implement -> Test -> Review -> Mark complete -> Next task
+```
+
+For each task:
+
+1. Read `RULES.md` and the documents the task touches.
+2. Do only that task. Plan first if it is large.
+3. Run tests, lint and type checks.
+4. Review the change, then commit it with the task ID.
+5. Tick the box.
+
+**Prompt to use:** "Implement TASK-0XX from TASKS.md. Follow RULES.md. Do not start the next task. Tell me how you tested it."
+
+Tasks are in dependency order.
+
+## Phase 1: Setup
+
+- [ ] **TASK-001** Initialize Git, folder structure and documents. *Done: layout matches ARCHITECTURE.md.*
+- [ ] **TASK-002** Set up the Python backend with FastAPI, pytest, ruff and mypy. *Done: health endpoint passes its test.*
+- [ ] **TASK-003** Set up React, TypeScript, Vite, Tailwind, ESLint, Prettier and Vitest. *Done: build and checks pass.*
+- [ ] **TASK-004** Add design tokens, Inter font and base components (button, input, card, badge, dialog, table). *Done: matches DESIGN.md, works offline.*
+
+## Phase 2: Prove the Risky Parts
+
+- [ ] **TASK-005** Ping one host through the Windows ICMP API. *Done: returns latency, timeout and error results.*
+- [ ] **TASK-006** Ping 500 targets concurrently. *Done: finishes within the 5-second interval, resource use recorded.*
+- [ ] **TASK-007** Package a minimal backend as a Windows service running as `LocalService`. *Done: it pings after a reboot with nobody signed in.*
+
+## Phase 3: Database
+
+- [ ] **TASK-008** Configure PostgreSQL, SQLAlchemy and Alembic for development.
+- [ ] **TASK-009** Create all tables and daily partitions. *Done: migrations run on an empty database.*
+- [ ] **TASK-010** Add repositories with integration tests.
+
+## Phase 4: Monitor Engine
+
+- [ ] **TASK-011** Build the scheduler and DNS cache. *Done: pings are spread across the interval.*
+- [ ] **TASK-012** Build the Up, Suspect and Down state tracker. *Done: all transitions tested with a fake pinger.*
+- [ ] **TASK-013** Build the batch writer and outage buffer. *Done: pinging continues while the database is stopped.*
+- [ ] **TASK-014** Record up/down events, including after a service restart.
+- [ ] **TASK-015** Add hourly summaries and retention cleanup.
+
+## Phase 5: Authentication
+
+- [ ] **TASK-016** Create the admin account, password hashing and sessions.
+- [ ] **TASK-017** Build the login page, logout and protected routes.
+- [ ] **TASK-018** Add failed-login slowdown and tests for unauthorised access.
+
+## Phase 6: Hosts and Import
+
+- [ ] **TASK-019** Host API: add, edit, remove, pause, with validation. Engine picks up changes without restart.
+- [ ] **TASK-020** App layout with sidebar and top bar.
+- [ ] **TASK-021** Hosts page and form, with search, sort and filter.
+- [ ] **TASK-022** CSV and TSV parsing and preview API. *Done: handles duplicates, invalid rows and encoding.*
+- [ ] **TASK-023** Import screen and sample file. *Done: 100 hosts import in one step.*
+
+## Phase 7: Live Dashboard and History
+
+- [ ] **TASK-024** WebSocket live updates with reconnect.
+- [ ] **TASK-025** Dashboard with summary cards, warning state and live table.
+- [ ] **TASK-026** Statistics API: TX, RX, success, loss, min, average, max.
+- [ ] **TASK-027** Host detail page with latency chart and time ranges.
+- [ ] **TASK-028** Event log API and Logs page with filters and outage duration.
+- [ ] **TASK-029** Settings page: interval, timeout, thresholds and password.
+
+## Phase 8: Network Tools
+
+- [ ] **TASK-030** On-demand ping service and API with limits.
+- [ ] **TASK-031** Traceroute using increasing TTL.
+- [ ] **TASK-032** Tools page with streaming, search and filtering.
+
+## Phase 9: Installer
+
+- [ ] **TASK-033** Build the frontend and backend into one distributable.
+- [ ] **TASK-034** Installer: bundle PostgreSQL, create the database and generate credentials.
+- [ ] **TASK-035** Installer: IP, port and admin password screens, with port check.
+- [ ] **TASK-036** Register services, add firewall rule and shortcut.
+- [ ] **TASK-037** Upgrade with backup, and uninstall with keep-data option.
+
+## Phase 10: Release
+
+- [ ] **TASK-038** End-to-end tests of the main user flows.
+- [ ] **TASK-039** 24-hour load test with 500 hosts.
+- [ ] **TASK-040** Security and accessibility review.
+- [ ] **TASK-041** Test on clean Windows 10, 11 and Server machines.
+- [ ] **TASK-042** Write the user guide, then check every PRD success criterion.

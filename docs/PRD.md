@@ -1,0 +1,137 @@
+# Product Requirements Document
+
+## Product
+
+**PingMonitor** (working name): a compact Windows application that monitors many hosts at once using ICMP ping, with a web dashboard.
+
+## Problem
+
+People who look after networks often check hosts with separate `ping` windows. This causes four problems:
+
+- Watching many hosts at once is impractical.
+- No history shows when a host went down or came back.
+- Latency and packet loss are hard to compare across hosts.
+- Monitoring stops when the window is closed or the computer restarts.
+
+## Target Users
+
+- Network and system administrators
+- IT support teams
+- Small and medium organisations and ISPs without a large monitoring platform
+
+## Goal
+
+Give one easy-to-install tool that continuously shows which hosts are up, how well they respond, and when they failed, without manual database or server setup.
+
+## Core Features
+
+### 1. Host management
+- Add, edit and remove hosts.
+- Each host has a name and an IP address or hostname. Group and notes are optional.
+- Pause and resume monitoring per host.
+- Reject invalid and duplicate addresses.
+
+### 2. Bulk import
+- Import hosts from CSV and TSV files.
+- Preview before import, showing which rows are valid, duplicate or invalid.
+- Provide a downloadable sample file.
+
+### 3. Live monitoring
+- Ping all active hosts concurrently using ICMP.
+- Show each host's status (Up, Down, Paused) and current latency.
+- Update the dashboard without a page refresh.
+- Show a latency graph for each host.
+
+### 4. Ping statistics
+- Packets sent (TX) and received (RX).
+- Success rate and loss rate.
+- Minimum, average and maximum latency.
+- Selectable time range.
+
+### 5. Up/down log
+- Record every change between Up and Down, with date and time.
+- Show how long each outage lasted.
+- Filter by host, status and date range.
+
+### 6. Network tools
+- Run an on-demand ping or traceroute from the dashboard.
+- Search and filter the results.
+
+### 7. Web interface
+- Modern, interactive and responsive.
+- Search, sort and filter the host list.
+- Accessible from the same computer and from other computers on the network.
+- Protected by an administrator login.
+
+### 8. Installation and background operation
+- A single installer sets up the application, database and all required packages.
+- The installer creates the database and its credentials.
+- IP address setting: use the entered address, or the host computer's address if left blank.
+- Port setting: default **59698**, or a user-defined port.
+- Monitoring starts automatically with Windows and runs in the background, without anyone signing in.
+
+## MVP
+
+- Windows installer with automatic database setup
+- IP address and port configuration
+- Automatic start in the background
+- Administrator login
+- Add, edit and remove hosts
+- CSV and TSV import
+- Live status and latency dashboard
+- TX, RX, success rate and loss rate
+- Up/down log
+- On-demand ping and traceroute with filtering
+
+**Later releases:** host groups, latency graphs over long periods, report export, configuration backup and restore.
+
+## Out of Scope (version 1)
+
+- Email, SMS or chat alerts
+- SNMP, TCP port or HTTP monitoring
+- Linux and macOS versions
+- Mobile app
+- Multiple user roles
+- Monitoring from several locations
+- Cloud-hosted service
+
+## Success Criteria
+
+A user should be able to:
+
+1. Install the tool on Windows without installing a database or packages by hand.
+2. Open the dashboard and sign in.
+3. Add, edit and remove a host.
+4. Import 100 hosts from a CSV or TSV file in one step.
+5. See live status and latency for all hosts.
+6. See TX, RX, success rate and loss rate for any host.
+7. Find when a host went down, when it recovered and how long it was down.
+8. Run a ping and a traceroute from the dashboard.
+9. Restart the computer and find monitoring already running.
+
+### Measurable targets
+- Installation finishes in under 10 minutes.
+- A host failure appears on the dashboard within 15 seconds.
+- 500 hosts can be monitored at a 5-second interval.
+
+## Constraints
+
+- **Platform:** Windows
+- **Backend:** Python
+- **Web UI:** React, TypeScript, Vite, Tailwind CSS
+- **Database:** PostgreSQL
+- **Protocol:** ICMP
+
+## Assumptions to Confirm
+
+| Item | Assumed value |
+|---|---|
+| Number of hosts | Up to 500 |
+| Ping interval | 5 seconds, configurable |
+| Host marked Down | After 3 consecutive failed pings |
+| Detailed ping data kept | 7 days, then hourly summaries |
+| Up/down log kept | 1 year |
+| Login | One administrator account |
+| Supported Windows | Windows 10, 11 and Server 2019 or later |
+
+Hosts that block ICMP will show as Down even if they are working.
