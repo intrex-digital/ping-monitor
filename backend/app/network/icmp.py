@@ -1,0 +1,199 @@
+"""ICMP echo through the Windows IP helper API.
+
+This is the only module that calls `iphlpapi.dll`. It uses `IcmpSendEcho` rather than raw sockets,
+which would need administrator rights, and rather than running `ping.exe`, which would start a
+process for every ping. ADR-005 records that choice.
+
+Each call opens and closes its own ICMP handle, so instances are safe to use from several threads
+at once. `ctypes` releases the GIL for the duration of the call, which is what lets a thread pool
+keep hundreds of echoes in flight.
+"""
+
+import ctypes
+import ipaddress
+from ctypes import wintypes
+from typing import Final
+
+from app.network.addresses import parse_ipv4
+from app.network.base import DEFAULT_TIMEOUT_MS
+from app.network.ip_status import describe_status, outcome_for_status
+from app.network.results import PingOutcome, PingResult
+
+_REQUEST_PAYLOAD: Final = b"PingMonitor"
+# The reply buffer must hold the echo reply structure plus the returned payload and the 8 bytes of
+# ICMP header, otherwise IcmpSendEcho has nowhere to write the answer.
+_REPLY_HEADER_BYTES: Final = 8
+
+_ERROR_TIMEOUT: Final = 1460
+_INVALID_HANDLE_VALUE: Final = ctypes.c_void_p(-1).value
+
+
+class _IpOptionInformation(ctypes.Structure):
+    _fields_ = (
+        ("ttl", ctypes.c_ubyte),
+        ("tos", ctypes.c_ubyte),
+        ("flags", ctypes.c_ubyte),
+        ("options_size", ctypes.c_ubyte),
+        ("options_data", ctypes.c_void_p),
+    )
+
+
+class _IcmpEchoReply(ctypes.Structure):
+    """Mirrors ICMP_ECHO_REPLY from ipexport.h.
+
+    The offsets matter: `address` sits at byte 0, `status` at 4 and `round_trip_time` at 8, which is
+    what the reply buffer is read back with.
+    """
+
+    _fields_ = (
+        ("address", wintypes.ULONG),
+        ("status", wintypes.ULONG),
+        ("round_trip_time", wintypes.ULONG),
+        ("data_size", wintypes.USHORT),
+        ("reserved", wintypes.USHORT),
+        ("data", ctypes.c_void_p),
+        ("options", _IpOptionInformation),
+    )
+
+
+def _load_library() -> ctypes.WinDLL:
+    library = ctypes.WinDLL("iphlpapi.dll", use_last_error=True)
+
+    library.IcmpCreateFile.argtypes = ()
+    library.IcmpCreateFile.restype = wintypes.HANDLE
+
+    library.IcmpCloseHandle.argtypes = (wintypes.HANDLE,)
+    library.IcmpCloseHandle.restype = wintypes.BOOL
+
+    library.IcmpSendEcho.argtypes = (
+        wintypes.HANDLE,  # IcmpHandle
+        wintypes.ULONG,  # DestinationAddress
+        ctypes.c_void_p,  # RequestData
+        wintypes.WORD,  # RequestSize
+        ctypes.c_void_p,  # RequestOptions
+        ctypes.c_void_p,  # ReplyBuffer
+        wintypes.DWORD,  # ReplySize
+        wintypes.DWORD,  # Timeout
+    )
+    library.IcmpSendEcho.restype = wintypes.DWORD
+    return library
+
+
+_library_cache: ctypes.WinDLL | None = None
+
+
+def _library() -> ctypes.WinDLL:
+    """Load iphlpapi.dll once, on first use, so importing this module has no side effects."""
+    global _library_cache
+    if _library_cache is None:
+        _library_cache = _load_library()
+    return _library_cache
+
+
+def to_ipaddr(address: ipaddress.IPv4Address) -> int:
+    """Return `address` in the network byte order the Windows API expects.
+
+    `IcmpSendEcho` takes an `IPAddr`, which is a `ULONG` holding the address in network byte order.
+    On a little-endian machine the integer handed over must therefore have the address bytes in
+    memory order, so 127.0.0.1 is `0x0100007F` and not `0x7F000001`.
+    """
+    return int.from_bytes(address.packed, "little")
+
+
+def _reply_from_buffer(buffer: ctypes.Array[ctypes.c_char]) -> _IcmpEchoReply:
+    return ctypes.cast(buffer, ctypes.POINTER(_IcmpEchoReply)).contents
+
+
+def result_from_reply(destination: ipaddress.IPv4Address, reply: _IcmpEchoReply) -> PingResult:
+    """Turn the echo reply structure into the result the rest of the application understands."""
+    status = reply.status
+    outcome = outcome_for_status(status)
+
+    if outcome is PingOutcome.REPLY:
+        return PingResult.reply(float(reply.round_trip_time))
+    if outcome is PingOutcome.TIMEOUT:
+        return PingResult.timeout()
+    return PingResult.failed(f"{describe_status(status)} from {destination}")
+
+
+def result_after_failed_send(
+    destination: ipaddress.IPv4Address,
+    reply: _IcmpEchoReply,
+    error: int,
+) -> PingResult:
+    """Interpret a send that returned no replies.
+
+    `IcmpSendEcho` reports a timeout as zero replies while still writing `IP_REQ_TIMED_OUT` into
+    the reply buffer, so the buffer is checked before the Win32 error. Only when the buffer was
+    left untouched is the error the reason the request never went out.
+    """
+    if reply.status:
+        return result_from_reply(destination, reply)
+
+    if error == _ERROR_TIMEOUT:
+        return PingResult.timeout()
+
+    message = ctypes.FormatError(error).strip() or "the ICMP request failed"
+    return PingResult.failed(message)
+
+
+def send_echo(
+    library: ctypes.WinDLL,
+    handle: int,
+    destination: ipaddress.IPv4Address,
+    timeout_ms: int,
+) -> PingResult:
+    """Send one echo request over an open ICMP `handle`."""
+    request = ctypes.create_string_buffer(_REQUEST_PAYLOAD, len(_REQUEST_PAYLOAD))
+    reply_buffer = ctypes.create_string_buffer(
+        ctypes.sizeof(_IcmpEchoReply) + len(_REQUEST_PAYLOAD) + _REPLY_HEADER_BYTES
+    )
+
+    replies = library.IcmpSendEcho(
+        handle,
+        to_ipaddr(destination),
+        ctypes.byref(request),
+        len(_REQUEST_PAYLOAD),
+        None,
+        ctypes.byref(reply_buffer),
+        len(reply_buffer),
+        timeout_ms,
+    )
+
+    if replies == 0:
+        return result_after_failed_send(
+            destination, _reply_from_buffer(reply_buffer), ctypes.get_last_error()
+        )
+
+    return result_from_reply(destination, _reply_from_buffer(reply_buffer))
+
+
+class IcmpPinger:
+    """Sends echo requests through the Windows ICMP API."""
+
+    def ping(self, address: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> PingResult:
+        """Send one echo request to `address`.
+
+        Returns an error result rather than raising, because a caller pinging hundreds of hosts
+        needs one bad address to stay a data point, not to break the batch.
+        """
+        try:
+            destination = parse_ipv4(address)
+        except ValueError as exc:
+            return PingResult.failed(str(exc))
+
+        if timeout_ms < 1:
+            return PingResult.failed("the timeout must be at least 1 millisecond")
+
+        library = _library()
+        handle = library.IcmpCreateFile()
+        if handle is None or handle == _INVALID_HANDLE_VALUE:
+            return PingResult.failed("Windows would not open an ICMP handle")
+
+        try:
+            return send_echo(library, handle, destination, timeout_ms)
+        finally:
+            library.IcmpCloseHandle(handle)
+
+
+__all__ = ["IcmpPinger", "result_after_failed_send", "result_from_reply", "send_echo", "to_ipaddr"]
