@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  WinSW configuration for the PingMonitor service.
+
+  installer/scripts/install-service.ps1 copies this file next to PingMonitor.exe in Program Files
+  and replaces the two placeholders below: {{TARGETS}} is a comma separated address list and
+  {{INTERVAL}} is the number of seconds between rounds.
+
+  %BASE% is the folder holding PingMonitor.exe, which WinSW expands for us.
+-->
+<service>
+  <id>PingMonitor</id>
+  <name>PingMonitor</name>
+  <description>Pings the monitored hosts and records the results.</description>
+
+  <executable>%BASE%\PingMonitorService\PingMonitorService.exe</executable>
+  <workingdirectory>%BASE%\PingMonitorService</workingdirectory>
+
+  <!-- LocalService is the least privilege that still allows ICMP echo requests. -->
+  <serviceaccount>
+    <username>NT AUTHORITY\LocalService</username>
+  </serviceaccount>
+
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>false</delayedAutoStart>
+
+  <onfailure action="restart" delay="10 sec" />
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>15 sec</stoptimeout>
+
+  <env name="PINGMONITOR_TARGETS" value="{{TARGETS}}" />
+  <env name="PINGMONITOR_INTERVAL_SECONDS" value="{{INTERVAL}}" />
+  <env name="PINGMONITOR_LOG_FILE" value="%BASE%\logs\service.log" />
+
+  <logpath>%BASE%\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+</service>

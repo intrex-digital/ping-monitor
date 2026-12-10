@@ -30,6 +30,7 @@ npm-debug.log*
 build/
 installer/output/
 installer/tmp/
+installer/services/bin/
 
 # Logs
 *.log
