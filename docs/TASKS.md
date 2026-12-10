@@ -22,10 +22,10 @@ Tasks are in dependency order.
 
 ## Phase 1: Setup
 
-- [ ] **TASK-001** Initialize Git, folder structure and documents. *Done: layout matches ARCHITECTURE.md.*
-- [ ] **TASK-002** Set up the Python backend with FastAPI, pytest, ruff and mypy. *Done: health endpoint passes its test.*
-- [ ] **TASK-003** Set up React, TypeScript, Vite, Tailwind, ESLint, Prettier and Vitest. *Done: build and checks pass.*
-- [ ] **TASK-004** Add design tokens, Inter font and base components (button, input, card, badge, dialog, table). *Done: matches DESIGN.md, works offline.*
+- [x] **TASK-001** Initialize Git, folder structure and documents. *Done: layout matches ARCHITECTURE.md.*
+- [x] **TASK-002** Set up the Python backend with FastAPI, pytest, ruff and mypy. *Done: health endpoint passes its test.*
+- [x] **TASK-003** Set up React, TypeScript, Vite, Tailwind, ESLint, Prettier and Vitest. *Done: build and checks pass.*
+- [x] **TASK-004** Add design tokens, Inter font and base components (button, input, card, badge, dialog, table). *Done: matches DESIGN.md, works offline.*
 
 ## Phase 2: Prove the Risky Parts
 
