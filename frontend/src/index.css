@@ -1,1 +1,94 @@
 @import 'tailwindcss';
+
+/* ---------------------------------------------------------------------------------------------
+   Design tokens. Every value comes from docs/DESIGN.md so a component never hard-codes a colour,
+   a size or a radius. `static` keeps all tokens in the output even when no utility uses them yet,
+   because the base layer below reads them through var().
+   ------------------------------------------------------------------------------------------- */
+@theme static {
+  /* Brand and surfaces */
+  --color-primary: #4f46e5;
+  --color-primary-hover: #4338ca;
+  --color-accent: #6366f1;
+  --color-background: #f8fafc;
+  --color-surface: #ffffff;
+  --color-border: #e2e8f0;
+  --color-control-border: #64748b;
+
+  /* DESIGN.md names this token "text". It is "ink" here so the utilities read as text-ink. */
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+
+  /* The DESIGN.md destructive fill, with a darker shade for its hover state. */
+  --color-danger: #b91c1c;
+  --color-danger-hover: #991b1b;
+
+  /* Status. The text colour, the background colour and the icon are always shown together. */
+  --color-status-up: #15803d;
+  --color-status-up-bg: #f0fdf4;
+  --color-status-down: #b91c1c;
+  --color-status-down-bg: #fef2f2;
+  --color-status-warning: #b45309;
+  --color-status-warning-bg: #fffbeb;
+  --color-status-paused: #475569;
+  --color-status-paused-bg: #f1f5f9;
+
+  /* Type. Inter is bundled; Segoe UI is the documented fallback. */
+  --font-sans: 'Inter', 'Segoe UI', sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, monospace;
+
+  --text-page-title: 1.5rem;
+  --text-page-title--line-height: 2rem;
+  --text-page-title--font-weight: 600;
+
+  --text-section-title: 1.125rem;
+  --text-section-title--line-height: 1.75rem;
+  --text-section-title--font-weight: 600;
+
+  --text-summary: 1.875rem;
+  --text-summary--line-height: 2.25rem;
+  --text-summary--font-weight: 600;
+
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
+  --text-body--font-weight: 400;
+
+  --text-label: 0.75rem;
+  --text-label--line-height: 1rem;
+  --text-label--font-weight: 500;
+
+  /* Shape */
+  --radius-card: 12px;
+  --radius-control: 8px;
+  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.06);
+}
+
+@layer base {
+  body {
+    background-color: var(--color-background);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    font-weight: var(--text-body--font-weight);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* One visible 2px focus ring for everything, per DESIGN.md. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  /* Respect the operating system's reduced-motion setting. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
