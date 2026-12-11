@@ -48,6 +48,9 @@ Security is part of every task, not a step before release. Numbers marked *(prop
 ## Secrets
 
 - Never put secrets in frontend code, Git, logs, command lines or error messages.
+  *(An unattended install passes the administrator password through `/PASSFILE`; the installer reads
+  it into memory and writes only the temporary file the password-setting mode consumes. The caller
+  should delete the file afterwards.)*
 - Generate a random database password and application key for each installation.
 - Encrypt stored secrets with Windows DPAPI **and** restrict the file to administrators and the service account. Encryption alone does not stop other local users.
   *(Implemented: machine-scope DPAPI because the service runs as `LocalService`; the config folder is

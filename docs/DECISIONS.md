@@ -138,3 +138,15 @@ before the asset so a failed upload leaves a page that can be completed rather t
 **Consequences:** The credential needs `repo` scope. A 75 MB upload can outlive one agent session; the
 uploader records progress and a re-run reuses the existing release and reports an already-uploaded
 asset.
+
+## ADR-017: Unattended installation uses a password file
+**Status:** Accepted (12 December 2026)
+**Context:** The installer is driven by a person in normal use, but automated verification and managed
+rollouts need the same install without a wizard. The password must not appear on a command line, where
+it would be visible to other processes and in the setup log.
+**Decision:** `Setup.exe` accepts `/ADDRESS=`, `/PORT=` and `/PASSFILE=<path>`. The password is read
+from the file into the installer's memory, written only to the temporary file the application's
+`--set-admin-password` mode consumes, and never echoed. The same address, port and password checks the
+wizard performs still run before anything is installed. `/VERYSILENT` is supported.
+**Consequences:** The caller owns the password file and should delete it after setup. A log of the
+setup command line contains the path, not the secret.

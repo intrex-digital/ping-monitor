@@ -1,5 +1,8 @@
 # QA Report — 1.1.1
 
+> **Superseded.** 1.1.1 could not install (role name, migration stderr, ACL) and its statistics
+> endpoint returned 500. See `docs/QA-REPORT-1.1.2.md`, which was verified by installing on the device.
+
 **Date:** 12 December 2026
 **Scope:** the database step of the installer. Everything else is unchanged from 1.1.0.
 **Build:** `installer/output/PingMonitor-Setup.exe`, 74.6 MB (78,205,898 bytes), SHA-256

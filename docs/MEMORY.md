@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 12 December 2026
-**Version:** 1.1.1 (the production-readiness release, second installer hotfix)
+**Version:** 1.1.2
 
 ## Current Status
 
@@ -17,10 +17,28 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.1.1` is published with `PingMonitor-Setup.exe` (78,205,898 bytes, SHA-256
-`969f43100948c6b4f4f474d503ddcd84dce6f01864b9b1dd76c322c1136a9f35`); GitHub reports the same digest.
-`v1.1.0` remains a tag with a notice that it has no binary and is superseded; the 1.0.x releases are
-left for history.
+**Release state:** `v1.1.2` is the working release and has been **installed on this machine** through
+the real installer (both services Running, `/healthz` ready, 16/16 smoke checks). `v1.1.1` is
+superseded (its statistics endpoint returned 500); `v1.1.0` was published without a binary. Both older
+releases carry a notice pointing at 1.1.2.
+
+### 1.1.2: the installer completed
+
+Three defects were found by installing on the real machine, each visible only in the captured log:
+
+1. `$application` was never defined, so the role was created as `LOGIN`, the database with shifted
+   arguments, and the saved URL had no username — hence "password authentication failed for user
+   hsjob". Fixed by using the `ApplicationName` parameter everywhere and verifying both names.
+2. Alembic logs to stderr, and PowerShell 5.1 with `ErrorActionPreference = Stop` treats native stderr
+   as a terminating error; the migration succeeded but the script aborted. The application is now run
+   with redirected streams and its exit code checked.
+3. A recursive `icacls /inheritance:r` over open log files emptied their access lists, which is why
+   the dialog said the log could not be read. The inheritance change now applies to the folder only,
+   then the grants recursively; the service account is granted the config file explicitly.
+
+The statistics query also never compiled (`func.make_interval(secs=...)`), so every chart returned
+500; it is a testable statement now. `--version` works for a standard user because the ASGI app is
+built lazily and the version lives in `app/version.py`.
 
 What is still unproven: the installer has been **compiled** (74.6 MB) but not **run** on a clean
 Windows VM from this machine, the 24-hour 500-host soak has not been run, and the UI has no
@@ -44,6 +62,11 @@ machine; the service registration path still needs the clean-VM run.
 
 - **TASK-052** Create the PostgreSQL cluster as `LocalService`, repair an older data directory, and
   show the WinSW/initdb logs when the database will not start.
+- **TASK-053** Fix the installer defects that stopped real installations: the unset role variable, the
+  migration stderr abort, and the ACL change that emptied open log files. *Done and verified by
+  installing on this machine.*
+- **TASK-054** Fix the statistics chart query and make `--version` work for a standard user. *Done,
+  with a compiling test and an end-to-end run.*
 - **TASK-001 to TASK-037** — see the 1.0.0 history in git. Everything up to and including the
   installer, verified by automated suites and a hand installation.
 - **TASK-038** — end-to-end API/WebSocket walk-through (`backend/scripts/qa_smoke.py`), now run by CI
@@ -225,6 +248,14 @@ Decisions worth knowing:
 - `pg_ctl status` and process listing cannot see the development server from a sandboxed shell, because
   both rely on named pipes. `psql -h 127.0.0.1 -p 15432 -U pingmonitor -d pingmonitor` is reliable.
 - `$PSScriptRoot` is empty while parameter defaults are bound in Windows PowerShell 5.1.
+- PowerShell 5.1 turns a native program's stderr into a terminating error when
+  `ErrorActionPreference` is `Stop`; run such programs with redirected streams and check the exit code.
+- An unset `$variable` is silent in PowerShell and can corrupt a SQL command and a connection URL.
+  The installer now uses the named parameter and verifies the created role and database.
+- `icacls /inheritance:r ... /T` can empty the access list of a file that is open; change inheritance
+  on the folder, then grant recursively.
+- SQLAlchemy's `func` does not accept keyword arguments for PostgreSQL functions that use named
+  parameters; pass `make_interval` parts positionally.
 - PostgreSQL must be initialised by the account that runs the server. On Windows an elevated installer
   is the wrong account even when the data directory's ACL grants the service account.
 - `Add-Content -Encoding utf8` appends without a BOM when the file already exists; the port and
@@ -263,13 +294,13 @@ run, the 24-hour soak and a browser-driven end-to-end suite.
 
 ## Known Issues
 
-- **The installer has not been run on a clean VM from this machine.** It compiles, the scripts parse,
-  every step was exercised by hand on an installed copy in 1.0.2, and 1.1.1's cluster start was
-  rehearsed as a non-administrator; the full service path still needs the clean-VM run in
-  `docs/RELEASING.md`.
+- **The installer has now completed on this machine**, not only on a clean VM. Both services run as
+  `LocalService` with automatic start, `/healthz` is ready, and the smoke suite passes 16/16.
+- Still unverified: a clean Windows VM, a reboot with nobody signed in, an upgrade over 1.0.x, a
+  second physical machine reaching the dashboard, the 24-hour soak, and a browser-driven UI suite.
 - **The database step is the only part of the installer with a history of failing on real machines.**
-  1.1.1 changes the account that creates the cluster and makes the failure log readable; if it still
-  fails, the dialog now names the reason.
+  1.1.2 fixes the three causes found in the logs; if a future failure appears, the dialog now shows the
+  actual PostgreSQL or service log and the files are copied to `%ProgramData%\PingMonitor\logs`.
 - The UI has no Playwright suite. `qa_smoke.py` covers the API and WebSocket, not the rendered screens.
 - The 24-hour 500-host soak has not been run.
 - The UI bundle is a single 757 kB chunk because Recharts is imported eagerly.

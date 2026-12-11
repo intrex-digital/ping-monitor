@@ -124,3 +124,10 @@ Tasks are in dependency order.
   older version, and report the WinSW and initdb logs when the database will not start. *Done: a
   one-shot Scheduled Task runs `initdb` as the service account, with an administrator fallback that
   gives the files to that account; the dialog now names the real log.*
+- [x] **TASK-053** Fix the three installer defects found by installing on the real machine: the unset
+  role variable, the PowerShell stderr abort during migration, and the ACL change that emptied open
+  log files. *Done and verified by installing 1.1.2 on this device.*
+- [x] **TASK-054** Fix the statistics chart query, and make `--version` and the setup modes work
+  without reading the protected configuration. *Done: compiling test plus a 16/16 end-to-end run.*
+- [x] **TASK-055** Support unattended installation (`/ADDRESS`, `/PORT`, `/PASSFILE`) and capture every
+  installer script's output. *Done: used for the verified install on this machine.*

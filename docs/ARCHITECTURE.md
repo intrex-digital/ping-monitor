@@ -143,14 +143,15 @@ failed ping with its reason. Version 1 supports IPv4.
 1. Check Windows version and administrator rights; Inno checks disk space before copying.
 2. Ask for an IPv4 address (a local one, `127.0.0.1`, or `0.0.0.0`), the port (default 59698) and an
    administrator password of at least 12 characters. Both the address and the port are validated
-   before the page is accepted.
+   before the page is accepted. An unattended install supplies the same values as `/ADDRESS=`,
+   `/PORT=` and `/PASSFILE=`; the pages are skipped but the checks still run.
 3. On an upgrade: stop both services and dump the database first, through
    `PingMonitor.exe --backup-database`, which reads the password from the encrypted configuration.
 4. Copy the application and PostgreSQL binaries to `Program Files`.
 5. Initialise the database in `ProgramData` **as `LocalService`** with a generated password, create the
-   role and database, store the connection string under machine-scope DPAPI, and apply migrations.
-   PostgreSQL requires the cluster to be created by the account that runs the server, so `initdb` runs
-   through a one-shot Scheduled Task under that account (ADR-015).
+   `pingmonitor` role and `pingmonitor` database, store the connection string under machine-scope
+   DPAPI, and apply migrations. PostgreSQL requires the cluster to be created by the account that runs
+   the server, so `initdb` runs through a one-shot Scheduled Task under that account (ADR-015).
 6. Set the administrator password.
 7. Register both services as `LocalService` with an automatic start, open the firewall port (skipped
    when the dashboard is loopback-only), and wait for `/healthz` to report `ready`.
