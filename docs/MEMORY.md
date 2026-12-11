@@ -17,8 +17,10 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.1.2` is the working release and has been **installed on this machine** through
-the real installer (both services Running, `/healthz` ready, 16/16 smoke checks). `v1.1.1` is
+**Release state:** `v1.1.2` is the working release, published with
+`PingMonitor-Setup.exe` (78,214,717 bytes, SHA-256
+`43dc39ebd6a1fd0a3b2450cd4f30689b17b3f7569db505d6905c639804a13543`) and **installed on this machine**
+through the real installer (both services Running, `/healthz` ready, 16/16 smoke checks). `v1.1.1` is
 superseded (its statistics endpoint returned 500); `v1.1.0` was published without a binary. Both older
 releases carry a notice pointing at 1.1.2.
 

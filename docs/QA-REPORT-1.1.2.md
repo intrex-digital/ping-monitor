@@ -1,7 +1,9 @@
 # QA Report — 1.1.2
 
 **Date:** 12 December 2026
-**Build:** `installer/output/PingMonitor-Setup.exe`, 74.6 MB.
+**Build:** `installer/output/PingMonitor-Setup.exe`, 74.6 MB (78,214,717 bytes), SHA-256
+`43dc39ebd6a1fd0a3b2450cd4f30689b17b3f7569db505d6905c639804a13543`; the digest GitHub reports for the
+published asset matches.
 **Installed on:** this Windows machine (not a sandbox copy), through the real installer, with
 administrator rights approved through UAC.
 
