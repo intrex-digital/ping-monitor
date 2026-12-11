@@ -49,9 +49,9 @@ Tasks are in dependency order.
 
 ## Phase 5: Authentication
 
-- [ ] **TASK-016** Create the admin account, password hashing and sessions.
-- [ ] **TASK-017** Build the login page, logout and protected routes.
-- [ ] **TASK-018** Add failed-login slowdown and tests for unauthorised access.
+- [x] **TASK-016** Create the admin account, password hashing and sessions. *Done: Argon2id hashes, server-side sessions that store only a hash of the token, and a script that sets the password.*
+- [x] **TASK-017** Build the login page, logout and protected routes. *Done: every route except signing in needs a session, and the React app sends a visitor to the password form.*
+- [x] **TASK-018** Add failed-login slowdown and tests for unauthorised access. *Done: delays double from 1 s to 30 s, ten failures block for five minutes, and a test reads the route list so a new route cannot be left open by accident.*
 
 ## Phase 6: Hosts and Import
 

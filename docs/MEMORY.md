@@ -6,16 +6,15 @@ The current state of PingMonitor. Update it at the end of every task. Permanent 
 
 ## Current Status
 
-Phases 1 to 4 are complete. ICMP echo works through `iphlpapi.dll`, 500 hosts fit inside the
+Phases 1 to 5 are complete. ICMP echo works through `iphlpapi.dll`, 500 hosts fit inside the
 5 second interval, the service runs as `LocalService` and pings after a reboot, the database schema
-exists with migrations and repositories proven against a real PostgreSQL, and the monitor engine is
-built and tested: scheduler, DNS cache, state tracker, batch writer, event recording and retention.
+exists with migrations and repositories proven against a real PostgreSQL, the monitor engine is
+built and tested end to end, and the dashboard is behind an administrator login.
 
-The engine is not yet started by any process. `build_engine` is the seam that the API or the service
-host will call (TASK-019 onwards), and `app/service.py` still runs its own simple ping loop from
-TASK-007.
+The engine is still not started by any process, and the login page is the only screen that exists
+beyond a placeholder. Both arrive with the host API and the dashboard (TASK-019 onwards).
 
-Next is Phase 5 (authentication), starting with TASK-016.
+Next is Phase 6 (hosts and import), starting with TASK-019.
 
 ## Completed
 
@@ -38,6 +37,9 @@ Next is Phase 5 (authentication), starting with TASK-016.
 - **TASK-013** Batch writer with an outage buffer
 - **TASK-014** Up and down event recording, and the engine that ties the pieces together
 - **TASK-015** Hourly summaries and retention cleanup
+- **TASK-016** Argon2id hashing, server-side sessions and the administrator account
+- **TASK-017** Auth API, protected routes, and the login page with its session guard
+- **TASK-018** Failed-login slowdown and tests that read the route list for anything unprotected
 
 ## Measured performance (TASK-006)
 
@@ -125,6 +127,31 @@ Decisions worth knowing:
 - `ping_results` partitions are hidden from Alembic's autogenerate by `include_name` in
   `migrations/env.py`; without it, `alembic check` reports them as tables to drop.
 
+## Authentication (Phase 5)
+
+- **There is one account, named `admin`, and the login form asks only for a password.** DESIGN.md
+  calls the login screen a "Password form" and TASK-035 has the installer collect an administrator
+  password and nothing else, so a username box would be furniture. The `users` table still stores a
+  name, so adding a second account later is a schema-free change.
+- **Argon2id** through `argon2-cffi`, with the library's defaults. Passwords must be at least 12
+  characters, which the installer will also enforce.
+- **Sessions last 12 hours** and the database stores only the SHA-256 of the token, so a copy of the
+  `sessions` table cannot be replayed as a login. Changing the password ends every session.
+- **The cookie** is `HttpOnly`, `SameSite=Strict` and *not* `Secure`, because version 1 is served
+  over plain HTTP (ADR-010): a Secure cookie would simply not be set on the address the installer
+  prints.
+- **Everything under `/api` needs a session except signing in** (`/api/auth/logout` also answer
+  without one, since clearing a cookie that is not there is harmless). That includes `/api/health`,
+  which follows ARCHITECTURE.md literally.
+- **The failed-login guard is in memory**: five failures are free, then each answer waits 1 s, 2 s,
+  4 s and so on to a 30 s cap, and ten failures block the client for five minutes. It is counted per
+  client address, which is the only thing a browser on a trusted network sends. A restart clears it,
+  which is acceptable for one account; a persistent counter would be a separate decision.
+- **The OpenAPI docs at `/api/docs` are still public.** They describe the API to anyone on the
+  network. Worth a look during the security review (TASK-040).
+- The API depends on an `Authenticator` protocol, not on `AuthService`, so the route tests run with
+  no database and the sign-in flow could gain a second factor without touching the routes.
+
 ## Findings worth keeping
 
 - `IPAddr` must be passed in network byte order. `to_ipaddr` uses `int.from_bytes(packed, "little")`,
@@ -182,11 +209,13 @@ None in progress. Next: **TASK-011** (scheduler and DNS cache).
   needed a restart.
 - The monitor engine is not started by anything yet: `build_engine` is ready, `app/service.py` still
   runs the TASK-007 loop, and the API lifespan wiring arrives with TASK-019 or TASK-024.
-- Directory name resolution exists, but nothing passes a resolver except the engine, which is not
-  running yet.
+- The only screens are the login page and a placeholder dashboard; the host list, logs and tools
+  arrive in later tasks.
 - `ping_hourly` is only written by the retention job, so a host's hourly history appears a week
   after the fact rather than live. That matches ARCHITECTURE.md but is worth remembering when the
   statistics API is built in TASK-026.
+- The failed-login guard resets on restart and counts per address, so a determined attacker on
+  another machine can start again after a service restart.
 
 ## Risks to Check Early
 
@@ -197,4 +226,5 @@ None in progress. Next: **TASK-011** (scheduler and DNS cache).
 
 ## Next Step
 
-Start TASK-016: the administrator account, password hashing and sessions.
+Start TASK-019: the host API, with validation, and the engine picking up host changes without a
+restart.

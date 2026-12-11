@@ -89,6 +89,17 @@ Run the API locally:
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
+### The administrator account
+
+The dashboard is behind a login. Create the account, or reset its password, from the backend folder:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.create_admin
+```
+
+There is one account, named `admin`, and the login form asks only for the password. Everything under
+`/api` needs a session except signing in.
+
 ### Frontend
 
 ```powershell
