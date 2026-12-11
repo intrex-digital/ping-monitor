@@ -118,16 +118,37 @@ class MonitorEngine:
     def statuses(self) -> list[HostStatus]:
         """The current state of every host, as the live channel sends it."""
         now = datetime.now(UTC)
-        return [
-            HostStatus(
-                host_id=host_id,
-                state=self._tracker.display_state(host_id).value,
-                rtt_ms=self._tracker.last_rtt_ms(host_id),
-                failures=self._tracker.failure_count(host_id),
-                loss_percent=self._tracker.loss_percent(host_id, now=now),
+        statuses: list[HostStatus] = []
+        for host_id in self._tracker.hosts():
+            sent_10m, received_10m = self._tracker.window_counts(host_id, now=now)
+            loss_10m = (
+                0.0 if sent_10m == 0 else round((sent_10m - received_10m) / sent_10m * 100, 2)
             )
-            for host_id in self._tracker.hosts()
-        ]
+            sent, received = self._tracker.totals(host_id)
+            statuses.append(
+                HostStatus(
+                    host_id=host_id,
+                    state=self._tracker.display_state(host_id).value,
+                    rtt_ms=self._tracker.last_rtt_ms(host_id),
+                    failures=self._tracker.failure_count(host_id),
+                    loss_percent=self._tracker.loss_percent(host_id, now=now),
+                    state_since=self._tracker.state_since(host_id),
+                    sent=sent,
+                    received=received,
+                    sent_10m=sent_10m,
+                    received_10m=received_10m,
+                    loss_10m=loss_10m,
+                )
+            )
+        return statuses
+
+    def reset_stats(self, host_id: int | None) -> None:
+        """Clear counters after the stored results for a host (or all hosts) were deleted."""
+        now = datetime.now(UTC)
+        if host_id is None:
+            self._tracker.reset_all(at=now)
+        else:
+            self._tracker.reset(host_id, at=now)
 
     def apply_settings(
         self, *, interval_seconds: float, retry_seconds: float, timeout_ms: int

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+﻿import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -12,8 +12,21 @@ import { DashboardPage } from './DashboardPage'
 const fetchHostsMock = vi.hoisted(() => vi.fn())
 const fetchSettingsMock = vi.hoisted(() => vi.fn())
 const useLiveStatusMock = vi.hoisted(() => vi.fn())
+const resetHostMock = vi.hoisted(() => vi.fn())
+const resetAllMock = vi.hoisted(() => vi.fn())
+const deleteHostMock = vi.hoisted(() => vi.fn())
+const createHostMock = vi.hoisted(() => vi.fn())
+const updateHostMock = vi.hoisted(() => vi.fn())
 
-vi.mock('@/services/hosts', () => ({ fetchHosts: fetchHostsMock }))
+vi.mock('@/services/hosts', () => ({
+  fetchHosts: fetchHostsMock,
+  createHost: createHostMock,
+  updateHost: updateHostMock,
+  deleteHost: deleteHostMock,
+  resetHostStats: resetHostMock,
+  resetAllStats: resetAllMock,
+  EXPORT_FILE_URL: '/api/hosts/export',
+}))
 vi.mock('@/services/monitoring', () => ({ fetchSettings: fetchSettingsMock }))
 vi.mock('@/features/live/useLiveStatus', () => ({
   useLiveStatus: useLiveStatusMock,
@@ -25,8 +38,8 @@ vi.mock('@/services/auth', () => ({ fetchSession: vi.fn(), login: vi.fn(), logou
 const HOSTS: Host[] = [
   {
     id: 1,
-    name: 'core-1',
-    address: '10.0.0.1',
+    name: 'Google DNS',
+    address: '8.8.8.8',
     group_name: null,
     notes: null,
     enabled: true,
@@ -58,8 +71,30 @@ const HOSTS: Host[] = [
 const SNAPSHOT: Snapshot = {
   at: '2026-12-11T10:15:30Z',
   hosts: [
-    { host_id: 1, state: 'up', rtt_ms: 12, failures: 0 },
-    { host_id: 2, state: 'down', rtt_ms: null, failures: 3 },
+    {
+      host_id: 1,
+      state: 'up',
+      rtt_ms: 12,
+      failures: 0,
+      state_since: '2026-12-11T10:15:00Z',
+      sent: 14,
+      received: 14,
+      sent_10m: 14,
+      received_10m: 14,
+      loss_10m: 0,
+    },
+    {
+      host_id: 2,
+      state: 'down',
+      rtt_ms: null,
+      failures: 3,
+      state_since: '2026-12-11T10:15:20Z',
+      sent: 4,
+      received: 3,
+      sent_10m: 4,
+      received_10m: 3,
+      loss_10m: 25,
+    },
   ],
 }
 
@@ -80,6 +115,9 @@ describe('DashboardPage', () => {
     fetchHostsMock.mockReset()
     fetchSettingsMock.mockReset()
     useLiveStatusMock.mockReset()
+    resetHostMock.mockReset()
+    resetAllMock.mockReset()
+    deleteHostMock.mockReset()
 
     fetchHostsMock.mockResolvedValue(HOSTS)
     fetchSettingsMock.mockResolvedValue({
@@ -91,32 +129,44 @@ describe('DashboardPage', () => {
       warning_loss_percent: 2,
     })
     useLiveStatusMock.mockReturnValue({ snapshot: SNAPSHOT, isConnected: true })
+    resetHostMock.mockResolvedValue(undefined)
+    resetAllMock.mockResolvedValue(undefined)
+    deleteHostMock.mockResolvedValue(undefined)
   })
 
-  it('counts the hosts by state once the snapshot arrives', async () => {
+  it('shows the numbered grid with description, host, status and counters', async () => {
     renderDashboard()
 
-    expect(await screen.findByText('core-1')).toBeInTheDocument()
-
-    const cards = within(screen.getByRole('main'))
-    expect(cards.getByText('Total')).toBeInTheDocument()
-    // Up one, Down one, Paused one: the two enabled hosts are in the snapshot.
-    expect(screen.getByText('3')).toBeInTheDocument()
-  })
-
-  it('shows the state and latency of each host', async () => {
-    renderDashboard()
-    await screen.findByText('core-1')
+    expect(await screen.findByText('Google DNS')).toBeInTheDocument()
+    expect(screen.getByText('8.8.8.8')).toBeInTheDocument()
 
     const table = within(screen.getByRole('table'))
-    expect(table.getByText('Up')).toBeInTheDocument()
-    expect(table.getByText('Down')).toBeInTheDocument()
-    expect(table.getByText('Paused')).toBeInTheDocument()
+    for (const heading of [
+      '#',
+      'Description',
+      'Host',
+      'Status',
+      'Latency',
+      'Sent',
+      'Received',
+      'Loss %',
+      'Last 10M Sent',
+      'Last 10M Received',
+      'Status Duration',
+      'Time',
+      'Action',
+    ]) {
+      expect(table.getByRole('columnheader', { name: heading })).toBeInTheDocument()
+    }
+
+    expect(table.getByText('UP')).toBeInTheDocument()
+    expect(table.getByText('DOWN')).toBeInTheDocument()
     expect(table.getByText('12 ms')).toBeInTheDocument()
-    expect(table.getAllByText('—')).toHaveLength(2)
+    expect(table.getAllByText('14').length).toBeGreaterThan(0)
+    expect(table.getByText('00:00:30')).toBeInTheDocument()
   })
 
-  it('marks a slow host as a warning rather than up', async () => {
+  it('marks a slow host with the warning state but keeps the UP word', async () => {
     useLiveStatusMock.mockReturnValue({
       snapshot: {
         at: SNAPSHOT.at,
@@ -125,37 +175,50 @@ describe('DashboardPage', () => {
       isConnected: true,
     })
     renderDashboard()
-    await screen.findByText('core-1')
+    await screen.findByText('Google DNS')
 
-    const table = within(screen.getByRole('table'))
-    expect(table.getByText('Warning')).toBeInTheDocument()
+    expect(screen.getByTitle('Replying, but slow or dropping packets')).toBeInTheDocument()
+    expect(screen.getAllByText('UP').length).toBeGreaterThan(0)
   })
 
-  it('warns when an up host is dropping packets', async () => {
-    // DESIGN.md: a warning is high latency or loss, not latency only.
-    useLiveStatusMock.mockReturnValue({
-      snapshot: {
-        at: SNAPSHOT.at,
-        hosts: [{ host_id: 1, state: 'up', rtt_ms: 10, failures: 0, loss_percent: 8 }],
-      },
-      isConnected: true,
-    })
+  it('filters by description or host as the user types', async () => {
     renderDashboard()
-    await screen.findByText('core-1')
+    await screen.findByText('Google DNS')
 
-    const table = within(screen.getByRole('table'))
-    expect(table.getByText('Warning')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Search by host or description'), '8.8')
+
+    expect(screen.queryByText('edge-switch')).not.toBeInTheDocument()
+    expect(screen.getByText('Google DNS')).toBeInTheDocument()
   })
 
-  it('filters the table by selecting a card', async () => {
+  it('resets one host after confirmation', async () => {
     renderDashboard()
-    await screen.findByText('core-1')
+    await screen.findByText('Google DNS')
 
-    await userEvent.click(screen.getByRole('button', { name: /Down/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Reset Google DNS' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Reset statistics' }))
 
-    const table = within(screen.getByRole('table'))
-    expect(table.getByText('edge-switch')).toBeInTheDocument()
-    expect(table.queryByText('core-1')).not.toBeInTheDocument()
+    expect(resetHostMock.mock.calls[0]?.[0]).toBe(1)
+  })
+
+  it('resets all statistics after confirmation', async () => {
+    renderDashboard()
+    await screen.findByText('Google DNS')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reset All Ping Stats' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Reset everything' }))
+
+    expect(resetAllMock).toHaveBeenCalled()
+  })
+
+  it('deletes a host after confirmation', async () => {
+    renderDashboard()
+    await screen.findByText('Google DNS')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Google DNS' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete host' }))
+
+    expect(deleteHostMock.mock.calls[0]?.[0]).toBe(1)
   })
 
   it('says the data is old when the connection drops', async () => {

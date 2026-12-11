@@ -1,6 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { createHost, deleteHost, fetchHosts, updateHost } from '@/services/hosts'
+import {
+  createHost,
+  deleteHost,
+  fetchHosts,
+  resetAllStats,
+  resetHostStats,
+  updateHost,
+} from '@/services/hosts'
 import type { Host, HostInput } from '@/types/host'
 
 export const HOSTS_QUERY_KEY = ['hosts'] as const
@@ -44,4 +51,12 @@ export function useDeleteHost() {
       void queryClient.invalidateQueries({ queryKey: HOSTS_QUERY_KEY })
     },
   })
+}
+
+export function useResetHostStats() {
+  return useMutation({ mutationFn: resetHostStats })
+}
+
+export function useResetAllStats() {
+  return useMutation({ mutationFn: resetAllStats })
 }

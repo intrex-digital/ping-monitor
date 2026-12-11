@@ -1,119 +1,74 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 
-import { Badge, Button, Dialog, Input } from '@/components'
-import { useNarrowLayout } from '@/lib/useMediaQuery'
+import { Button, Dialog } from '@/components'
+import { HostFormDialog } from '@/features/hosts/HostFormDialog'
+import {
+  useDeleteHost,
+  useHosts,
+  useResetAllStats,
+  useResetHostStats,
+} from '@/features/hosts/useHosts'
+import { useLiveStatus } from '@/features/live/useLiveStatus'
+import { HostGrid } from '@/features/monitoring/HostGrid'
+import { MonitorToolbar } from '@/features/monitoring/MonitorToolbar'
+import { buildMonitorRows } from '@/features/monitoring/rows'
+import { useSettings } from '@/features/settings/useSettings'
 import type { Host } from '@/types/host'
-
-import { HostFormDialog } from './HostFormDialog'
-import { useDeleteHost, useHosts, useUpdateHost } from './useHosts'
-
-type SortKey = 'name' | 'address' | 'group_name' | 'enabled'
-type SortDirection = 'asc' | 'desc'
-type Filter = 'all' | 'enabled' | 'paused'
-
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'enabled', label: 'Watching' },
-  { value: 'paused', label: 'Paused' },
-]
-
-function compare(left: Host, right: Host, key: SortKey): number {
-  if (key === 'enabled') {
-    return Number(left.enabled) - Number(right.enabled)
-  }
-  return (left[key] ?? '').toString().localeCompare((right[key] ?? '').toString())
-}
 
 export function HostsPage() {
   const hosts = useHosts()
+  const settings = useSettings()
+  const { snapshot } = useLiveStatus()
   const deleteHost = useDeleteHost()
-  const updateHost = useUpdateHost()
-  const isNarrow = useNarrowLayout()
+  const resetHost = useResetHostStats()
+  const resetAll = useResetAllStats()
 
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
-  const [sortKey, setSortKey] = useState<SortKey>('name')
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
-
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Host | null>(null)
   const [removing, setRemoving] = useState<Host | null>(null)
+  const [resetting, setResetting] = useState<Host | null>(null)
+  const [confirmResetAll, setConfirmResetAll] = useState(false)
+
+  const rows = useMemo(
+    () =>
+      buildMonitorRows({
+        hosts: hosts.data ?? [],
+        statuses: snapshot?.hosts ?? [],
+        at: snapshot?.at ?? null,
+        warningLatencyMs: settings.data?.warning_latency_ms ?? 150,
+        warningLossPercent: settings.data?.warning_loss_percent ?? 2,
+      }),
+    [hosts.data, snapshot, settings.data],
+  )
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase()
-
-    const filtered = (hosts.data ?? []).filter((host) => {
-      if (filter === 'enabled' && !host.enabled) return false
-      if (filter === 'paused' && host.enabled) return false
-      if (!term) return true
-      return [host.name, host.address, host.group_name ?? '', host.notes ?? '']
+    if (!term) {
+      return rows
+    }
+    return rows.filter((row) =>
+      [row.host.name, row.host.address, row.host.group_name ?? '', row.host.notes ?? '']
         .join(' ')
         .toLowerCase()
-        .includes(term)
-    })
-
-    return [...filtered].sort((left, right) => {
-      const order = compare(left, right, sortKey)
-      return sortDirection === 'asc' ? order : -order
-    })
-  }, [hosts.data, search, filter, sortKey, sortDirection])
-
-  function sortBy(key: SortKey) {
-    if (key === sortKey) {
-      setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc')
-      return
-    }
-    setSortKey(key)
-    setSortDirection('asc')
-  }
+        .includes(term),
+    )
+  }, [rows, search])
 
   function openAdd() {
     setEditing(null)
     setFormOpen(true)
   }
 
-  function openEdit(host: Host) {
-    setEditing(host)
-    setFormOpen(true)
-  }
-
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="w-64">
-            <Input
-              label="Search hosts"
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-          <div className="flex gap-1" role="group" aria-label="Filter by state">
-            {FILTERS.map((option) => (
-              <Button
-                key={option.value}
-                size="touch"
-                variant={filter === option.value ? 'primary' : 'secondary'}
-                aria-pressed={filter === option.value}
-                onClick={() => setFilter(option.value)}
-              >
-                {option.label}
-              </Button>
-            ))}
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <Link
-            to="/hosts/import"
-            className="inline-flex h-9 items-center rounded-control border border-control-border bg-surface px-3 text-body text-ink hover:bg-background"
-          >
-            Import
-          </Link>
-          <Button onClick={openAdd}>Add host</Button>
-        </div>
-      </div>
+    <div className="flex flex-col gap-3">
+      <MonitorToolbar
+        search={search}
+        onSearch={setSearch}
+        onAdd={openAdd}
+        onResetAll={() => setConfirmResetAll(true)}
+        resettingAll={resetAll.isPending}
+      />
 
       {hosts.isPending ? <p className="text-body text-muted">Loading hosts…</p> : null}
 
@@ -127,152 +82,35 @@ export function HostsPage() {
       ) : null}
 
       {hosts.isSuccess && hosts.data.length === 0 ? (
-        <div className="flex flex-col items-start gap-3 rounded-card border border-border bg-surface p-6">
+        <div className="rounded-card border border-border bg-surface p-6">
           <p className="text-body">No hosts yet. Add one, or import a list.</p>
-          <div className="flex gap-2">
-            <Button onClick={openAdd}>Add host</Button>
-            <Link
-              to="/hosts/import"
-              className="inline-flex h-9 items-center rounded-control border border-control-border px-3 text-body text-ink hover:bg-background"
-            >
-              Import
-            </Link>
-          </div>
-        </div>
-      ) : null}
-
-      {hosts.isSuccess && hosts.data.length > 0 && visible.length === 0 ? (
-        <div className="flex flex-col items-start gap-3 rounded-card border border-border bg-surface p-6">
-          <p className="text-body">No hosts match.</p>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setSearch('')
-              setFilter('all')
-            }}
-          >
-            Clear filters
+          <Button className="mt-3" onClick={openAdd}>
+            Add host
           </Button>
         </div>
       ) : null}
 
-      {visible.length > 0 && !isNarrow ? (
-        <div className="overflow-x-auto rounded-card border border-border bg-surface">
-          <table className="w-full border-collapse text-body">
-            <thead>
-              <tr>
-                {(
-                  [
-                    ['name', 'Name'],
-                    ['address', 'Address'],
-                    ['group_name', 'Group'],
-                    ['enabled', 'State'],
-                  ] as [SortKey, string][]
-                ).map(([key, label]) => (
-                  <th
-                    key={key}
-                    scope="col"
-                    aria-sort={
-                      sortKey === key
-                        ? sortDirection === 'asc'
-                          ? 'ascending'
-                          : 'descending'
-                        : 'none'
-                    }
-                    className="sticky top-0 z-10 bg-surface px-3 text-left text-label font-medium text-muted"
-                  >
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1 hover:text-ink"
-                      onClick={() => sortBy(key)}
-                    >
-                      {label}
-                    </button>
-                  </th>
-                ))}
-                <th scope="col" className="px-3 text-right text-label font-medium text-muted">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((host) => (
-                <tr key={host.id} className="h-11 border-b border-border last:border-0">
-                  <td className="px-3">{host.name}</td>
-                  <td className="px-3 font-mono">{host.address}</td>
-                  <td className="px-3 text-muted">{host.group_name ?? '—'}</td>
-                  <td className="px-3">
-                    <Badge tone={host.enabled ? 'up' : 'paused'}>
-                      {host.enabled ? 'Watching' : 'Paused'}
-                    </Badge>
-                  </td>
-                  <td className="px-3">
-                    <div className="flex justify-end gap-1">
-                      <Button size="touch" variant="ghost" onClick={() => openEdit(host)}>
-                        Edit
-                      </Button>
-                      <Button
-                        size="touch"
-                        variant="ghost"
-                        onClick={() =>
-                          void updateHost.mutateAsync({
-                            id: host.id,
-                            input: { enabled: !host.enabled },
-                          })
-                        }
-                      >
-                        {host.enabled ? 'Pause' : 'Resume'}
-                      </Button>
-                      <Button size="touch" variant="ghost" onClick={() => setRemoving(host)}>
-                        Remove
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {visible.length > 0 ? (
+        <HostGrid
+          rows={visible}
+          snapshotAt={snapshot?.at ?? null}
+          onEdit={(host) => {
+            setEditing(host)
+            setFormOpen(true)
+          }}
+          onDelete={setRemoving}
+          onReset={setResetting}
+          resettingHostId={resetHost.isPending ? resetHost.variables : null}
+        />
       ) : null}
 
-      {/* Under 768px each row becomes a card with the same actions (DESIGN.md). */}
-      {visible.length > 0 && isNarrow ? (
-        <ul className="flex flex-col gap-2">
-          {visible.map((host) => (
-            <li key={host.id} className="rounded-card border border-border bg-surface p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium">{host.name}</span>
-                <Badge tone={host.enabled ? 'up' : 'paused'}>
-                  {host.enabled ? 'Watching' : 'Paused'}
-                </Badge>
-              </div>
-              <p className="mt-1 font-mono text-label text-muted">{host.address}</p>
-              {host.group_name ? (
-                <p className="text-label text-muted">Group: {host.group_name}</p>
-              ) : null}
-              <div className="mt-2 flex flex-wrap gap-1">
-                <Button size="touch" variant="ghost" onClick={() => openEdit(host)}>
-                  Edit
-                </Button>
-                <Button
-                  size="touch"
-                  variant="ghost"
-                  onClick={() =>
-                    void updateHost.mutateAsync({
-                      id: host.id,
-                      input: { enabled: !host.enabled },
-                    })
-                  }
-                >
-                  {host.enabled ? 'Pause' : 'Resume'}
-                </Button>
-                <Button size="touch" variant="ghost" onClick={() => setRemoving(host)}>
-                  Remove
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
+      {hosts.isSuccess && hosts.data.length > 0 && visible.length === 0 ? (
+        <div className="rounded-card border border-border bg-surface p-6">
+          <p className="text-body">No hosts match “{search}”.</p>
+          <Button variant="secondary" className="mt-3" onClick={() => setSearch('')}>
+            Clear search
+          </Button>
+        </div>
       ) : null}
 
       {formOpen ? (
@@ -285,7 +123,7 @@ export function HostsPage() {
 
       <Dialog
         open={removing !== null}
-        title="Remove host"
+        title="Delete host"
         onClose={() => setRemoving(null)}
         footer={
           <>
@@ -302,13 +140,69 @@ export function HostsPage() {
                 setRemoving(null)
               }}
             >
-              Remove host
+              Delete host
             </Button>
           </>
         }
       >
         <p className="text-body">
-          Remove {removing?.name} ({removing?.address})? Its results and up/down history go too.
+          Delete {removing?.name} ({removing?.address})? Its results and up/down history go too.
+        </p>
+      </Dialog>
+
+      <Dialog
+        open={resetting !== null}
+        title="Reset ping statistics"
+        onClose={() => setResetting(null)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setResetting(null)}>
+              Cancel
+            </Button>
+            <Button
+              isLoading={resetHost.isPending}
+              onClick={async () => {
+                if (resetting !== null) {
+                  await resetHost.mutateAsync(resetting.id)
+                }
+                setResetting(null)
+              }}
+            >
+              Reset statistics
+            </Button>
+          </>
+        }
+      >
+        <p className="text-body">
+          Reset the counters and stored results for {resetting?.name}? The host and its outage log
+          stay.
+        </p>
+      </Dialog>
+
+      <Dialog
+        open={confirmResetAll}
+        title="Reset all ping statistics"
+        onClose={() => setConfirmResetAll(false)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmResetAll(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              isLoading={resetAll.isPending}
+              onClick={async () => {
+                await resetAll.mutateAsync()
+                setConfirmResetAll(false)
+              }}
+            >
+              Reset everything
+            </Button>
+          </>
+        }
+      >
+        <p className="text-body">
+          Clear the counters and stored results for every host? Hosts and the outage log stay.
         </p>
       </Dialog>
     </div>

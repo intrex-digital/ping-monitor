@@ -131,3 +131,9 @@ Tasks are in dependency order.
   without reading the protected configuration. *Done: compiling test plus a 16/16 end-to-end run.*
 - [x] **TASK-055** Support unattended installation (`/ADDRESS`, `/PORT`, `/PASSFILE`) and capture every
   installer script's output. *Done: used for the verified install on this machine.*
+- [x] **TASK-056** Build the reference monitoring grid: numbered rows, Description/Host, live counters,
+  last-ten-minute statistics, status duration, per-row Delete/Reset, CSV export and reset endpoints.
+  *Done, covered by tracker/route tests and checked on screen.*
+- [x] **TASK-057** Apply the reference teal as the product accent and skip the port check when
+  upgrading an existing install. *Done: `#3F7F8C`, hover `#336A75`; 1.1.2 → 1.1.3 upgrade preserved
+  the hosts.*

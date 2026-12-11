@@ -17,12 +17,14 @@ is slow.
 
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 DEFAULT_FAILURE_THRESHOLD = 3
 #: DESIGN.md: the warning looks at the last five minutes.
 DEFAULT_WARNING_WINDOW = timedelta(minutes=5)
+#: The dashboard shows Sent/Received/Loss for the last ten minutes as well as the totals.
+STATS_WINDOW = timedelta(minutes=10)
 
 
 class HostState(StrEnum):
@@ -59,8 +61,18 @@ class _Status:
     state: HostState
     consecutive_failures: int = 0
     last_rtt_ms: float | None = None
-    #: (when, did it reply) for the warning window, oldest first.
+    #: When the state a person sees began, for the dashboard's status duration.
+    state_since: datetime = field(default_factory=lambda: datetime.now(UTC))
+    #: Results since the engine started or since the last reset, for the Sent/Received columns.
+    sent: int = 0
+    received: int = 0
+    #: (when, did it reply) for the warning and last-ten-minutes windows, oldest first.
     recent: deque[tuple[datetime, bool]] = field(default_factory=deque)
+
+
+def _display(state: HostState) -> HostState:
+    """Suspect is internal and shown as Up, which is what the status duration follows."""
+    return HostState.UP if state is HostState.SUSPECT else state
 
 
 class StateTracker:
@@ -79,6 +91,7 @@ class StateTracker:
 
         self._failure_threshold = failure_threshold
         self._warning_window = warning_window
+        self._stats_window = max(warning_window, STATS_WINDOW)
         self._statuses: dict[int, _Status] = {}
 
     @property
@@ -96,7 +109,8 @@ class StateTracker:
         """Start tracking a host. An existing host keeps its state."""
         if host_id in self._statuses:
             return
-        self._statuses[host_id] = _Status(state=HostState.PAUSED if paused else HostState.UP)
+        state = HostState.PAUSED if paused else HostState.UP
+        self._statuses[host_id] = _Status(state=state, state_since=datetime.now(UTC))
 
     def remove(self, host_id: int) -> None:
         """Stop tracking a host."""
@@ -133,22 +147,63 @@ class StateTracker:
         if status is None:
             return 0.0
 
+        self._purge(status, at=now)
         horizon = now - self._warning_window
-        while status.recent and status.recent[0][0] < horizon:
-            status.recent.popleft()
-
-        total = len(status.recent)
-        if total == 0:
+        recent = [(at, replied) for at, replied in status.recent if at >= horizon]
+        if not recent:
             return 0.0
 
-        failed = sum(1 for _at, replied in status.recent if not replied)
-        return round(failed / total * 100, 2)
+        failed = sum(1 for _at, replied in recent if not replied)
+        return round(failed / len(recent) * 100, 2)
 
-    def _remember(self, status: _Status, *, at: datetime, replied: bool) -> None:
-        """Record one result for the warning window, dropping what has aged out."""
-        horizon = at - self._warning_window
+    def state_since(self, host_id: int) -> datetime | None:
+        """When the state a person sees began, or None for an unknown host."""
+        status = self._statuses.get(host_id)
+        return None if status is None else status.state_since
+
+    def totals(self, host_id: int) -> tuple[int, int]:
+        """Sent and received since the engine started or the last reset."""
+        status = self._statuses.get(host_id)
+        if status is None:
+            return 0, 0
+        return status.sent, status.received
+
+    def window_counts(
+        self, host_id: int, *, now: datetime, window: timedelta = STATS_WINDOW
+    ) -> tuple[int, int]:
+        """Sent and received inside a window, for the last-ten-minutes columns."""
+        status = self._statuses.get(host_id)
+        if status is None:
+            return 0, 0
+
+        self._purge(status, at=now)
+        horizon = now - window
+        recent = [(at, replied) for at, replied in status.recent if at >= horizon]
+        return len(recent), sum(1 for _at, replied in recent if replied)
+
+    def reset(self, host_id: int, *, at: datetime) -> None:
+        """Clear one host's counters and history, keeping its current state."""
+        status = self._statuses.get(host_id)
+        if status is None:
+            return
+        status.sent = 0
+        status.received = 0
+        status.recent.clear()
+        status.state_since = at
+
+    def reset_all(self, *, at: datetime) -> None:
+        """Clear every host's counters, as Reset All Ping Stats does."""
+        for host_id in self._statuses:
+            self.reset(host_id, at=at)
+
+    def _purge(self, status: _Status, *, at: datetime) -> None:
+        horizon = at - self._stats_window
         while status.recent and status.recent[0][0] < horizon:
             status.recent.popleft()
+
+    def _remember(self, status: _Status, *, at: datetime, replied: bool) -> None:
+        """Record one result, dropping what has aged out of the longest window."""
+        self._purge(status, at=at)
         status.recent.append((at, replied))
 
     def should_retry_soon(self, host_id: int) -> bool:
@@ -166,12 +221,16 @@ class StateTracker:
         previous = status.state
         status.consecutive_failures = 0
         status.last_rtt_ms = rtt_ms
+        status.sent += 1
+        status.received += 1
         self._remember(status, at=at, replied=True)
 
         if previous is HostState.UP:
             return None
 
         status.state = HostState.UP
+        if _display(previous) is not HostState.UP:
+            status.state_since = at
         return Transition(host_id, previous, HostState.UP, at)
 
     def record_failure(self, host_id: int, *, at: datetime) -> Transition | None:
@@ -181,15 +240,19 @@ class StateTracker:
             return None
 
         status.consecutive_failures += 1
+        status.sent += 1
         self._remember(status, at=at, replied=False)
         previous = status.state
 
         if previous is HostState.UP:
             status.state = HostState.SUSPECT
+            # Suspect is shown as Up, so the visible status has not changed and its duration keeps
+            # running from when the host was last Up.
             return Transition(host_id, previous, HostState.SUSPECT, at)
 
         if previous is HostState.SUSPECT and status.consecutive_failures >= self._failure_threshold:
             status.state = HostState.DOWN
+            status.state_since = at
             return Transition(host_id, previous, HostState.DOWN, at)
 
         return None
@@ -205,6 +268,7 @@ class StateTracker:
             status.state = HostState.PAUSED
             status.consecutive_failures = 0
             status.recent.clear()
+            status.state_since = at
             return Transition(host_id, previous, HostState.PAUSED, at)
 
         if previous is not HostState.PAUSED:
@@ -214,6 +278,7 @@ class StateTracker:
         # failure takes it to Suspect like any other host.
         status.state = HostState.UP
         status.consecutive_failures = 0
+        status.state_since = at
         return Transition(host_id, previous, HostState.UP, at)
 
     def _status_for(self, host_id: int) -> _Status:
@@ -229,6 +294,7 @@ class StateTracker:
 __all__ = [
     "DEFAULT_FAILURE_THRESHOLD",
     "DEFAULT_WARNING_WINDOW",
+    "STATS_WINDOW",
     "HostState",
     "StateTracker",
     "Transition",

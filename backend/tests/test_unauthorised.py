@@ -84,6 +84,16 @@ class StubImports:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
 
 
+class StubStats:
+    """A statistics service with no database behind it."""
+
+    async def reset_all(self) -> None:
+        return None
+
+    async def reset_host(self, *_args: object, **_kwargs: object) -> None:
+        return None
+
+
 def make_app() -> FastAPI:
     """An application whose routes answer without a database.
 
@@ -96,6 +106,7 @@ def make_app() -> FastAPI:
         settings_service=StubSettings(),  # type: ignore[arg-type]
         host_service=StubHosts(),  # type: ignore[arg-type]
         import_service=StubImports(),  # type: ignore[arg-type]
+        stats_service=StubStats(),  # type: ignore[arg-type]
     )
 
 

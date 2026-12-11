@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+﻿import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -13,12 +13,32 @@ const fetchHostsMock = vi.hoisted(() => vi.fn())
 const updateHostMock = vi.hoisted(() => vi.fn())
 const createHostMock = vi.hoisted(() => vi.fn())
 const deleteHostMock = vi.hoisted(() => vi.fn())
+const resetHostMock = vi.hoisted(() => vi.fn())
+const resetAllMock = vi.hoisted(() => vi.fn())
+const useLiveStatusMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/services/hosts', () => ({
   fetchHosts: fetchHostsMock,
   createHost: createHostMock,
   updateHost: updateHostMock,
   deleteHost: deleteHostMock,
+  resetHostStats: resetHostMock,
+  resetAllStats: resetAllMock,
+  EXPORT_FILE_URL: '/api/hosts/export',
+}))
+vi.mock('@/features/live/useLiveStatus', () => ({
+  useLiveStatus: useLiveStatusMock,
+  useLiveConnected: () => true,
+}))
+vi.mock('@/services/monitoring', () => ({
+  fetchSettings: vi.fn().mockResolvedValue({
+    interval_seconds: 5,
+    retry_seconds: 2,
+    timeout_ms: 1000,
+    failure_threshold: 3,
+    warning_latency_ms: 150,
+    warning_loss_percent: 2,
+  }),
 }))
 
 function makeHost(overrides: Partial<Host> = {}): Host {
@@ -52,6 +72,10 @@ describe('HostsPage', () => {
     fetchHostsMock.mockReset()
     updateHostMock.mockReset()
     createHostMock.mockReset()
+    deleteHostMock.mockReset()
+    resetHostMock.mockReset()
+    resetAllMock.mockReset()
+    useLiveStatusMock.mockReset()
 
     fetchHostsMock.mockResolvedValue([
       makeHost(),
@@ -63,60 +87,62 @@ describe('HostsPage', () => {
         enabled: false,
       }),
     ])
+    deleteHostMock.mockResolvedValue(undefined)
+    resetHostMock.mockResolvedValue(undefined)
+    resetAllMock.mockResolvedValue(undefined)
+    useLiveStatusMock.mockReturnValue({
+      snapshot: {
+        at: '2026-12-11T10:15:30Z',
+        hosts: [
+          { host_id: 1, state: 'up', rtt_ms: 4, failures: 0, sent: 7, received: 7 },
+          { host_id: 2, state: 'paused', rtt_ms: null, failures: 0, sent: 0, received: 0 },
+        ],
+      },
+      isConnected: true,
+    })
   })
 
-  it('lists the hosts with their state', async () => {
+  it('lists the hosts with their live state and counters', async () => {
     renderPage()
 
     expect(await screen.findByText('core-1')).toBeInTheDocument()
     expect(screen.getByText('edge-switch')).toBeInTheDocument()
 
-    // The filter buttons use the same words, so the states are read from the table itself.
     const table = within(screen.getByRole('table'))
-    expect(table.getByText('Watching')).toBeInTheDocument()
-    expect(table.getByText('Paused')).toBeInTheDocument()
+    expect(table.getByText('UP')).toBeInTheDocument()
+    expect(table.getByText('PAUSED')).toBeInTheDocument()
+    expect(table.getByText('4 ms')).toBeInTheDocument()
   })
 
-  it('filters the list as the search term is typed', async () => {
+  it('filters by description or host as the search term is typed', async () => {
     renderPage()
     await screen.findByText('core-1')
 
-    await userEvent.type(screen.getByLabelText('Search hosts'), 'edge')
+    await userEvent.type(screen.getByLabelText('Search by host or description'), '10.0.0.2')
 
     expect(screen.queryByText('core-1')).not.toBeInTheDocument()
     expect(screen.getByText('edge-switch')).toBeInTheDocument()
   })
 
-  it('filters by state', async () => {
+  it('says when no host matches and offers to clear the search', async () => {
     renderPage()
     await screen.findByText('core-1')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Paused' }))
+    await userEvent.type(screen.getByLabelText('Search by host or description'), 'nothing-matches')
 
-    expect(await screen.findByText('edge-switch')).toBeInTheDocument()
-    expect(screen.queryByText('core-1')).not.toBeInTheDocument()
-  })
-
-  it('says when no host matches and offers to clear the filters', async () => {
-    renderPage()
-    await screen.findByText('core-1')
-
-    await userEvent.type(screen.getByLabelText('Search hosts'), 'nothing-matches')
-
-    expect(await screen.findByText('No hosts match.')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(await screen.findByText(/No hosts match/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
     expect(await screen.findByText('core-1')).toBeInTheDocument()
   })
 
-  it('pauses a host', async () => {
-    updateHostMock.mockResolvedValue(makeHost({ enabled: false }))
+  it('opens the edit form with the description and host filled in', async () => {
     renderPage()
     await screen.findByText('core-1')
 
-    const row = screen.getByText('core-1').closest('tr')
-    await userEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Pause' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit core-1' }))
 
-    expect(updateHostMock).toHaveBeenCalledWith(1, { enabled: false })
+    expect(screen.getByLabelText('Description')).toHaveValue('core-1')
+    expect(screen.getByLabelText('Host')).toHaveValue('10.0.0.1')
   })
 
   it('adds a host through the form', async () => {
@@ -124,9 +150,9 @@ describe('HostsPage', () => {
     renderPage()
     await screen.findByText('core-1')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Add host' }))
-    await userEvent.type(screen.getByLabelText('Name'), 'new-host')
-    await userEvent.type(screen.getByLabelText('Address'), '10.0.0.3')
+    await userEvent.click(screen.getByRole('button', { name: 'Add Host' }))
+    await userEvent.type(screen.getByLabelText('Description'), 'new-host')
+    await userEvent.type(screen.getByLabelText('Host'), '10.0.0.3')
     const dialog = screen.getByRole('dialog')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add host' }))
 
@@ -138,13 +164,33 @@ describe('HostsPage', () => {
     renderPage()
     await screen.findByText('core-1')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Add host' }))
-    await userEvent.type(screen.getByLabelText('Name'), 'duplicate')
-    await userEvent.type(screen.getByLabelText('Address'), '10.0.0.1')
+    await userEvent.click(screen.getByRole('button', { name: 'Add Host' }))
+    await userEvent.type(screen.getByLabelText('Description'), 'duplicate')
+    await userEvent.type(screen.getByLabelText('Host'), '10.0.0.1')
     const form = screen.getByRole('dialog')
     await userEvent.click(within(form).getByRole('button', { name: 'Add host' }))
 
     expect(await screen.findByText('10.0.0.1 is already monitored as core-1')).toBeInTheDocument()
+  })
+
+  it('deletes a host after confirmation', async () => {
+    renderPage()
+    await screen.findByText('core-1')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete core-1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete host' }))
+
+    expect(deleteHostMock.mock.calls[0]?.[0]).toBe(1)
+  })
+
+  it('resets all statistics after confirmation', async () => {
+    renderPage()
+    await screen.findByText('core-1')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reset All Ping Stats' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Reset everything' }))
+
+    expect(resetAllMock).toHaveBeenCalled()
   })
 
   it('explains an empty list and offers the next step', async () => {

@@ -1,4 +1,4 @@
-﻿; PingMonitor installer.
+; PingMonitor installer.
 ;
 ; Build with:  iscc installer\pingmonitor.iss   (from the repository root)
 ; Requires Inno Setup 6 and an output folder from installer\scripts\build-app.ps1, plus the
@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PingMonitor"
-#define AppVersion "1.1.2"
+#define AppVersion "1.1.3"
 #define AppPublisher "PingMonitor"
 #define ServiceName "PingMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=1.1.2.0
+VersionInfoVersion=1.1.3.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -246,12 +246,17 @@ begin
       Exit;
     end;
 
-    ExtractTemporaryFile('test-port.ps1');
-    Script := ExpandConstant('{tmp}\test-port.ps1');
-    if RunPowerShell(Script, '-Port ' + IntToStr(Port), Code) and (Code <> 0) then
+    { On an upgrade the port is held by the service that is about to be replaced. Testing it would
+      always fail, so the check only runs for a fresh install. }
+    if not FileExists(ExpandConstant('{app}\PingMonitor\PingMonitor.exe')) then
     begin
-      MsgBox('Port ' + IntToStr(Port) + ' is already in use. Choose another one.', mbError, MB_OK);
-      Result := False;
+      ExtractTemporaryFile('test-port.ps1');
+      Script := ExpandConstant('{tmp}\test-port.ps1');
+      if RunPowerShell(Script, '-Port ' + IntToStr(Port), Code) and (Code <> 0) then
+      begin
+        MsgBox('Port ' + IntToStr(Port) + ' is already in use. Choose another one.', mbError, MB_OK);
+        Result := False;
+      end;
     end;
   end
   else if CurPageID = PasswordPage.ID then

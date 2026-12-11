@@ -190,5 +190,10 @@ class EngineRunner:
         logger.info("the engine is now monitoring %d host(s)", self._engine.scheduled_hosts)
         return self._engine.scheduled_hosts
 
+    def reset_stats(self, host_id: int | None) -> None:
+        """Clear the in-memory counters that feed the dashboard grid."""
+        if self._engine is not None:
+            self._engine.reset_stats(host_id)
+
 
 __all__ = ["EngineRunner"]

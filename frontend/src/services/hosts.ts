@@ -22,6 +22,16 @@ export function deleteHost(id: number): Promise<void> {
   return request<void>(`/api/hosts/${String(id)}`, { method: 'DELETE' })
 }
 
+/** Clear one host's stored results and in-memory counters. */
+export function resetHostStats(id: number): Promise<void> {
+  return request<void>(`/api/hosts/${String(id)}/reset`, { method: 'POST' })
+}
+
+/** Clear every host's stored results and counters. */
+export function resetAllStats(): Promise<void> {
+  return request<void>('/api/hosts/reset', { method: 'POST' })
+}
+
 function upload<T>(path: string, file: File): Promise<T> {
   const body = new FormData()
   body.append('file', file)
@@ -39,3 +49,4 @@ export function runImport(file: File): Promise<ImportResult> {
 }
 
 export const SAMPLE_FILE_URL = '/api/hosts/import/sample'
+export const EXPORT_FILE_URL = '/api/hosts/export'

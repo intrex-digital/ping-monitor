@@ -29,17 +29,21 @@ Modern, minimal and professional. This is a monitoring tool, so a problem must b
 
 | Token | Value | Use |
 |---|---|---|
-| `primary` | `#4F46E5` | Primary buttons, links, active navigation |
-| `primary-hover` | `#4338CA` | Hover |
-| `accent` | `#6366F1` | Focus ring, chart line, highlights |
+| `primary` | `#3F7F8C` | Primary buttons, links, active navigation |
+| `primary-hover` | `#336A75` | Hover |
+| `accent` | `#3F7F8C` | Focus ring, chart line, highlights |
 | `background` | `#F8FAFC` | Page |
 | `surface` | `#FFFFFF` | Cards, tables, dialogs |
 | `border` | `#E2E8F0` | Card and table dividers |
 | `control-border` | `#64748B` | Inputs and checkboxes |
 | `text` | `#0F172A` | Main text |
 | `muted` | `#64748B` | Secondary text |
+| `grid-header` | `#3F7F8C` | Monitoring grid header |
+| `grid-stripe` | `#F4F7F8` | Every second monitoring row |
+| `grid-border` | `#C7D5DA` | Cell rules in the monitoring grid |
 
-`#6366F1` is not used behind small white text: its contrast is 4.47:1, just under the 4.5:1 minimum.
+`#3F7F8C` is 4.54:1 against white, so it is used for normal-size white-on-teal text; the darker
+`#336A75` hover is 6.07:1.
 
 ### Status colors
 
@@ -81,14 +85,20 @@ All buttons have hover, focus, disabled and loading states.
 - Keep entered values after an error.
 
 ### Tables
-- Row height 44px, sticky header, sortable columns.
-- Numbers right-aligned. Units shown: `24 ms`, `0.5%`.
-- No reply is shown as `—`, never `0 ms`.
-- Rows must not reorder while live values update, unless the user sorts again.
+- The monitoring grid has a muted-teal header, one thin rule per cell, alternating row tints and a
+  numbered first column.
+- Columns: `#`, Description, Host, Status, Latency, Sent, Received, Loss %, Last 10M Sent,
+  Last 10M Received, Last 10M Loss %, Status Duration, Time, Action.
+- Numbers right-aligned. Units shown: `24 ms`, `0.5%`. No reply is shown as `—`, never `0 ms`.
+- Status is a coloured dot plus `UP`, `DOWN`, `PAUSED` or `WAITING`; a slow or lossy UP keeps the word
+  `UP` and uses the warning colour.
+- Rows must not reorder while live values update.
+- The action cell offers Delete and Reset on the dashboard, and Edit, Delete and Reset on Hosts.
 
 ### Cards, dialogs and messages
-- Summary cards: Total, Up, Down, Warning, Paused. Selecting one filters the host list.
-- Destructive actions need confirmation that names the host.
+- The dashboard and Hosts screens share a search field and the actions Add Host, Import, Export and
+  Reset All Ping Stats; search matches the description or the host.
+- Destructive actions need confirmation that names the host; Reset All also asks first.
 - Success messages disappear after 4 seconds. Errors stay until dismissed.
 
 ### Charts
@@ -103,8 +113,8 @@ All buttons have hover, focus, disabled and loading states.
 | Screen | Contents |
 |---|---|
 | Login | Password form |
-| Dashboard | Summary cards, live host table |
-| Hosts | Add, edit, remove, import |
+| Dashboard | Search, Add/Import/Export/Reset All, live monitoring grid |
+| Hosts | The same grid with Edit, Delete and Reset for each host |
 | Host detail | Status, statistics, latency chart, event history |
 | Logs | Up/down events with filters |
 | Tools | Ping and traceroute with filterable output |

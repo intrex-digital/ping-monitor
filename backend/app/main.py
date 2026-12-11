@@ -36,6 +36,7 @@ from app.services.history import HistoryService
 from app.services.hosts import HostService
 from app.services.importing import HostImportService
 from app.services.settings import SettingsService
+from app.services.stats import StatsService
 from app.services.throttle import LoginThrottle
 from app.services.tools import ToolService
 from app.version import APP_VERSION
@@ -94,6 +95,7 @@ def create_app(
     import_service: HostImportService | None = None,
     history_service: HistoryService | None = None,
     settings_service: SettingsService | None = None,
+    stats_service: StatsService | None = None,
     live_hub: LiveHub | None = None,
     tools: ToolService | None = None,
 ) -> FastAPI:
@@ -134,6 +136,11 @@ def create_app(
         import_service
         if import_service is not None
         else HostImportService(session_factory, monitor=resolved_runner)
+    )
+    application.state.stats = (
+        stats_service
+        if stats_service is not None
+        else StatsService(session_factory, monitor=resolved_runner)
     )
     application.state.history = (
         history_service if history_service is not None else HistoryService(session_factory)

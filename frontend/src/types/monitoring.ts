@@ -9,6 +9,15 @@ export interface HostStatus {
   readonly failures: number
   /** Loss over the last five minutes; absent from an older server. */
   readonly loss_percent?: number
+  /** When the displayed state began, for the status duration. */
+  readonly state_since?: string | null
+  /** Totals since the engine started or the last reset. */
+  readonly sent?: number
+  readonly received?: number
+  /** The same counters for the last ten minutes. */
+  readonly sent_10m?: number
+  readonly received_10m?: number
+  readonly loss_10m?: number
 }
 
 export interface Snapshot {

@@ -61,3 +61,34 @@ export function formatLatency(rttMs: number | null): string {
 export function formatPercent(value: number): string {
   return `${value.toFixed(1)}%`
 }
+
+/** A plain clock for a grid cell, in local time: `23:24:07`. */
+export function formatClock(iso: string): string {
+  return new Date(iso).toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  })
+}
+
+/** The stopwatch the status-duration column shows: `00:00:36`, `01:02:03`. */
+export function formatStopwatch(seconds: number | null): string {
+  if (seconds === null || Number.isNaN(seconds)) {
+    return '—'
+  }
+
+  const total = Math.max(0, Math.floor(seconds))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const remainder = total % 60
+  return [hours, minutes, remainder].map((part) => String(part).padStart(2, '0')).join(':')
+}
+
+/** Total packet loss from two counters, or null when nothing has been sent. */
+export function lossPercent(sent: number, received: number): number | null {
+  if (sent <= 0) {
+    return null
+  }
+  return Math.max(0, ((sent - received) / sent) * 100)
+}

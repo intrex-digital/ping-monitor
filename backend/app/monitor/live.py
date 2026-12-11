@@ -18,7 +18,7 @@ Message = dict[str, Any]
 
 @dataclass(frozen=True, slots=True)
 class HostStatus:
-    """What one host is doing right now."""
+    """What one host is doing right now, and the counters the dashboard grid shows."""
 
     host_id: int
     state: str
@@ -26,6 +26,15 @@ class HostStatus:
     failures: int
     #: Packet loss over the last five minutes, which drives the loss-based warning in DESIGN.md.
     loss_percent: float = 0.0
+    #: When the displayed state began, for the Status Duration column.
+    state_since: datetime | None = None
+    #: Totals since the engine started or since the last reset.
+    sent: int = 0
+    received: int = 0
+    #: The same counters for the last ten minutes.
+    sent_10m: int = 0
+    received_10m: int = 0
+    loss_10m: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +56,14 @@ class Snapshot:
                     "rtt_ms": status.rtt_ms,
                     "failures": status.failures,
                     "loss_percent": status.loss_percent,
+                    "state_since": (
+                        None if status.state_since is None else status.state_since.isoformat()
+                    ),
+                    "sent": status.sent,
+                    "received": status.received,
+                    "sent_10m": status.sent_10m,
+                    "received_10m": status.received_10m,
+                    "loss_10m": status.loss_10m,
                 }
                 for status in self.hosts
             ],

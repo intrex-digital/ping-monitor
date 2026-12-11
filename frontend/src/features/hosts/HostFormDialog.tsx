@@ -76,14 +76,14 @@ export function HostFormDialog({ host, onClose }: HostFormDialogProps) {
           </p>
         ) : null}
         <Input
-          label="Name"
+          label="Description"
           value={name}
           autoFocus
           onChange={(event) => setName(event.target.value)}
           disabled={isSaving}
         />
         <Input
-          label="Address"
+          label="Host"
           value={address}
           hint="An IPv4 address or a hostname"
           onChange={(event) => setAddress(event.target.value)}

@@ -6,10 +6,11 @@
    because the base layer below reads them through var().
    ------------------------------------------------------------------------------------------- */
 @theme static {
-  /* Brand and surfaces */
-  --color-primary: #4f46e5;
-  --color-primary-hover: #4338ca;
-  --color-accent: #6366f1;
+  /* Brand and surfaces. The reference dashboard's muted teal is the product accent; #3F7F8C keeps
+     4.54:1 against white, and the darker hover keeps 6.07:1. */
+  --color-primary: #3f7f8c;
+  --color-primary-hover: #336a75;
+  --color-accent: #3f7f8c;
   --color-background: #f8fafc;
   --color-surface: #ffffff;
   --color-border: #e2e8f0;
@@ -32,6 +33,14 @@
   --color-status-warning-bg: #fffbeb;
   --color-status-paused: #475569;
   --color-status-paused-bg: #f1f5f9;
+
+  /* The monitoring grid. Its header is the muted teal of the reference dashboard, with alternating
+     rows and a thin rule between every cell. */
+  --color-grid-header: #3f7f8c;
+  --color-grid-header-text: #f8fafc;
+  --color-grid-stripe: #f4f7f8;
+  --color-grid-hover: #e9f1f3;
+  --color-grid-border: #c7d5da;
 
   /* Type. Inter is bundled; Segoe UI is the documented fallback. */
   --font-sans: 'Inter', 'Segoe UI', sans-serif;

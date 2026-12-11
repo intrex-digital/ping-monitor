@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 12 December 2026
-**Version:** 1.1.2
+**Version:** 1.1.3
 
 ## Current Status
 
@@ -17,12 +17,20 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.1.2` is the working release, published with
-`PingMonitor-Setup.exe` (78,214,717 bytes, SHA-256
-`43dc39ebd6a1fd0a3b2450cd4f30689b17b3f7569db505d6905c639804a13543`) and **installed on this machine**
-through the real installer (both services Running, `/healthz` ready, 16/16 smoke checks). `v1.1.1` is
-superseded (its statistics endpoint returned 500); `v1.1.0` was published without a binary. Both older
-releases carry a notice pointing at 1.1.2.
+**Release state:** `v1.1.3` is the working release, installed on this machine with the reference
+monitoring grid and teal theme. `v1.1.2` was the release that first completed the installer; `v1.1.1`
+and `v1.1.0` are superseded.
+
+### 1.1.3: the reference dashboard grid
+
+The dashboard and Hosts screen now share a numbered grid: Description, Host, Status, Latency, Sent,
+Received, Loss %, Last 10M Sent/Received/Loss %, Status Duration, Time and Delete/Reset (Edit on
+Hosts). Both screens have search plus Add Host, Import, Export and Reset All Ping Stats. Export returns
+the grid as CSV; reset deletes stored results and hourly summaries but keeps hosts and the outage log.
+The state tracker keeps totals, a ten-minute window and when the displayed state began, and the live
+payload carries the matching fields. The reference teal `#3F7F8C` is the primary accent (hover
+`#336A75`, 6.07:1). Upgrading no longer fails because the port check sees the running service's own
+port.
 
 ### 1.1.2: the installer completed
 
@@ -298,6 +306,7 @@ run, the 24-hour soak and a browser-driven end-to-end suite.
 
 - **The installer has now completed on this machine**, not only on a clean VM. Both services run as
   `LocalService` with automatic start, `/healthz` is ready, and the smoke suite passes 16/16.
+- An in-place upgrade from 1.1.2 to 1.1.3 preserved both hosts and their history.
 - Still unverified: a clean Windows VM, a reboot with nobody signed in, an upgrade over 1.0.x, a
   second physical machine reaching the dashboard, the 24-hour soak, and a browser-driven UI suite.
 - **The database step is the only part of the installer with a history of failing on real machines.**

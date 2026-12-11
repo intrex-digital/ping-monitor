@@ -4,6 +4,9 @@ Routes translate HTTP to the service and back; the rules themselves live in `ser
 `services/importing.py`.
 """
 
+import csv
+import io
+from datetime import UTC, datetime
 from typing import cast
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
@@ -11,6 +14,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, 
 from app.api.deps import client_key, get_current_user
 from app.core.audit import audit
 from app.models import User
+from app.monitor.live import HostStatus
 from app.schemas.hosts import HostCreate, HostRead, HostUpdate
 from app.schemas.imports import ImportPreviewRead, ImportResultRead
 from app.services.hosts import (
@@ -21,6 +25,7 @@ from app.services.hosts import (
     InvalidHostError,
 )
 from app.services.importing import HostImportService, ImportFileError, sample_csv
+from app.services.stats import StatsService
 
 router = APIRouter(prefix="/hosts", tags=["hosts"], dependencies=[Depends(get_current_user)])
 
@@ -39,6 +44,23 @@ def get_import_service(request: Request) -> HostImportService:
     if service is None:
         raise RuntimeError("the application was built without an import service")
     return cast(HostImportService, service)
+
+
+def get_stats_service(request: Request) -> StatsService:
+    """The statistics service the application was built with."""
+    service = getattr(request.app.state, "stats", None)
+    if service is None:
+        raise RuntimeError("the application was built without a statistics service")
+    return cast(StatsService, service)
+
+
+def _live_statuses(request: Request) -> dict[int, HostStatus]:
+    """The engine's current statuses, keyed by host id; empty before it starts."""
+    runner = getattr(request.app.state, "runner", None)
+    engine = getattr(runner, "engine", None)
+    if engine is None:
+        return {}
+    return {status.host_id: status for status in engine.statuses()}
 
 
 def _problem(error: HostError) -> HTTPException:
@@ -118,6 +140,120 @@ async def import_hosts(
         invalid=result.invalid,
     )
     return ImportResultRead.from_result(result)
+
+
+@router.get(
+    "/export",
+    summary="Download the host grid as CSV",
+    response_class=Response,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+async def export_hosts(
+    request: Request,
+    service: HostService = Depends(get_host_service),
+    _user: User = Depends(get_current_user),
+) -> Response:
+    """The same columns the dashboard shows, so the table can be taken away."""
+    hosts = await service.list_hosts()
+    statuses = _live_statuses(request)
+    now = datetime.now(UTC)
+
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "Description",
+            "Host",
+            "Group",
+            "Status",
+            "Latency (ms)",
+            "Sent",
+            "Received",
+            "Loss %",
+            "Last 10M Sent",
+            "Last 10M Received",
+            "Last 10M Loss %",
+            "Status Duration (s)",
+            "Time",
+            "Enabled",
+            "Notes",
+        ]
+    )
+
+    for host in hosts:
+        live = statuses.get(host.id)
+        if not host.enabled:
+            state = "paused"
+        elif live is None:
+            state = "unknown"
+        else:
+            state = live.state
+
+        duration = ""
+        if live is not None and live.state_since is not None:
+            duration = str(max(int((now - live.state_since).total_seconds()), 0))
+
+        writer.writerow(
+            [
+                host.name,
+                host.address,
+                host.group_name or "",
+                state,
+                "" if live is None or live.rtt_ms is None else f"{live.rtt_ms:.0f}",
+                live.sent if live is not None else 0,
+                live.received if live is not None else 0,
+                live.loss_percent if live is not None else 0,
+                live.sent_10m if live is not None else 0,
+                live.received_10m if live is not None else 0,
+                live.loss_10m if live is not None else 0,
+                duration,
+                now.strftime("%Y-%m-%d %H:%M:%S"),
+                "yes" if host.enabled else "no",
+                host.notes or "",
+            ]
+        )
+
+    stamp = now.strftime("%Y%m%d-%H%M%S")
+    return Response(
+        content=buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="pingmonitor-hosts-{stamp}.csv"'},
+    )
+
+
+@router.post(
+    "/reset",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Reset every host's ping statistics",
+)
+async def reset_all_statistics(
+    request: Request,
+    service: StatsService = Depends(get_stats_service),
+    _user: User = Depends(get_current_user),
+) -> None:
+    """Delete every stored result and start all counters again. Hosts and the outage log stay."""
+    await service.reset_all()
+    audit("hosts.stats_reset", client=client_key(request))
+
+
+@router.post(
+    "/{host_id}/reset",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Reset one host's ping statistics",
+)
+async def reset_host_statistics(
+    host_id: int,
+    request: Request,
+    service: StatsService = Depends(get_stats_service),
+    _user: User = Depends(get_current_user),
+) -> None:
+    """Delete one host's stored results and start its counters again."""
+    try:
+        await service.reset_host(host_id)
+    except HostError as error:
+        raise _problem(error) from error
+
+    audit("host.stats_reset", client=client_key(request), host_id=host_id)
 
 
 @router.get("", response_model=list[HostRead], summary="List every host")

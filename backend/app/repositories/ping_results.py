@@ -11,10 +11,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
 
-from sqlalchemy import Select, func, insert, literal, select
+from sqlalchemy import Select, delete, func, insert, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import PingRecord
+from app.models import PingHourly, PingRecord
 
 #: How many points a chart gets, whatever window it asks for.
 DEFAULT_BUCKETS: Final = 300
@@ -199,3 +199,12 @@ class PingResultRepository:
         result = await self._session.execute(statement)
         sent, received = result.one()
         return int(sent), int(received)
+
+    async def delete_for_host(self, host_id: int) -> None:
+        """Remove a host's raw results and hourly summaries, as its Reset action does."""
+        await self._session.execute(delete(PingRecord).where(PingRecord.host_id == host_id))
+        await self._session.execute(delete(PingHourly).where(PingHourly.host_id == host_id))
+
+    async def delete_all(self) -> None:
+        """Remove every result and summary. TRUNCATE keeps a Reset All quick on a large table."""
+        await self._session.execute(text("TRUNCATE TABLE ping_results, ping_hourly"))
