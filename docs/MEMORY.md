@@ -6,15 +6,16 @@ The current state of PingMonitor. Update it at the end of every task. Permanent 
 
 ## Current Status
 
-Phases 1 to 5 are complete. ICMP echo works through `iphlpapi.dll`, 500 hosts fit inside the
+Phases 1 to 6 are complete. ICMP echo works through `iphlpapi.dll`, 500 hosts fit inside the
 5 second interval, the service runs as `LocalService` and pings after a reboot, the database schema
-exists with migrations and repositories proven against a real PostgreSQL, the monitor engine is
-built and tested end to end, and the dashboard is behind an administrator login.
+exists with migrations and repositories proven against a real PostgreSQL, the monitor engine runs
+inside the API process, and the dashboard is behind an administrator login with a hosts screen and a
+CSV/TSV import.
 
-The engine is still not started by any process, and the login page is the only screen that exists
-beyond a placeholder. Both arrive with the host API and the dashboard (TASK-019 onwards).
+The engine now starts with the API (its lifespan), so monitoring happens with no browser open and a
+host change is picked up without a restart.
 
-Next is Phase 6 (hosts and import), starting with TASK-019.
+Next is Phase 7 (live dashboard and history), starting with TASK-024.
 
 ## Completed
 
@@ -40,6 +41,12 @@ Next is Phase 6 (hosts and import), starting with TASK-019.
 - **TASK-016** Argon2id hashing, server-side sessions and the administrator account
 - **TASK-017** Auth API, protected routes, and the login page with its session guard
 - **TASK-018** Failed-login slowdown and tests that read the route list for anything unprotected
+- **TASK-019** Host API with validation, and the engine reloading its hosts on every change
+- **TASK-020** Application shell: sidebar and top bar with the account
+- **TASK-021** Hosts screen with search, state filter, sorting, add and edit, and a confirm before
+  removing
+- **TASK-022** CSV and TSV parsing, the preview endpoint and the sample file
+- **TASK-023** Import screen that shows every row before anything is written
 
 ## Measured performance (TASK-006)
 
@@ -152,6 +159,30 @@ Decisions worth knowing:
 - The API depends on an `Authenticator` protocol, not on `AuthService`, so the route tests run with
   no database and the sign-in flow could gain a second factor without touching the routes.
 
+## Hosts and import (Phase 6)
+
+- **The host list is fetched whole and filtered in the browser.** The PRD caps a list at 500 hosts,
+  so server-side paging or search would add a round trip per keystroke and buy nothing.
+- **An address is normalised before it is stored.** An IPv4 address is canonicalised and a hostname
+  is lowercased, so `" 10.0.0.1 "` cannot create a second host for the same machine. Four dotted
+  numbers that are not a valid IPv4 (`10.0.0.256`) are refused rather than accepted as a hostname,
+  which is what a typo looks like.
+- **Duplicates are a 409 with the existing host named**, because the message the person needs is
+  "already monitored as core-1".
+- **The engine starts in the API lifespan and reloads on every host change.** This closes the gap
+  Phase 4 left: nothing had started the engine, and now the API does, so a change takes effect
+  without a restart (tested end to end with a scripted pinger).
+- **The import never trusts its own preview.** It re-checks for duplicates while writing, because
+  another request may have added the address in between.
+- **Encoding is detected** (`utf-8-sig`, then `cp1252`) and so is the delimiter (from the file
+  extension or the first line), because a file saved by Excel on Windows is often Windows-1252 and
+  tab separated. A header is recognised by any cell that names the address column, including aliases
+  such as `ip`; without a header the columns are name, address, group, notes.
+- **Uploads are capped at 2 MB**, which is far more than a 500 host file, and the sample file is
+  served by the API so it cannot drift from the parser.
+- **The hosts screen says "Watching" and "Paused"**, not Up and Down: it knows whether monitoring is
+  on, not whether the host answers. TASK-025 adds the live state from the engine.
+
 ## Findings worth keeping
 
 - `IPAddr` must be passed in network byte order. `to_ipaddr` uses `int.from_bytes(packed, "little")`,
@@ -207,15 +238,14 @@ None in progress. Next: **TASK-011** (scheduler and DNS cache).
 - The development database is a portable instance that is not started automatically; it must be
   running before the engine or the integration tests will work. It has stopped twice unprompted and
   needed a restart.
-- The monitor engine is not started by anything yet: `build_engine` is ready, `app/service.py` still
-  runs the TASK-007 loop, and the API lifespan wiring arrives with TASK-019 or TASK-024.
-- The only screens are the login page and a placeholder dashboard; the host list, logs and tools
-  arrive in later tasks.
+- The dashboard, logs and tools screens are placeholders; the hosts screen is the only working one
+  besides the login.
 - `ping_hourly` is only written by the retention job, so a host's hourly history appears a week
   after the fact rather than live. That matches ARCHITECTURE.md but is worth remembering when the
   statistics API is built in TASK-026.
 - The failed-login guard resets on restart and counts per address, so a determined attacker on
   another machine can start again after a service restart.
+- The hosts screen has no live state yet, so it cannot show which hosts are up.
 
 ## Risks to Check Early
 
@@ -226,5 +256,4 @@ None in progress. Next: **TASK-011** (scheduler and DNS cache).
 
 ## Next Step
 
-Start TASK-019: the host API, with validation, and the engine picking up host changes without a
-restart.
+Start TASK-024: the WebSocket that pushes live status and tool output to the browser, with reconnect.

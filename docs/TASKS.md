@@ -55,11 +55,11 @@ Tasks are in dependency order.
 
 ## Phase 6: Hosts and Import
 
-- [ ] **TASK-019** Host API: add, edit, remove, pause, with validation. Engine picks up changes without restart.
-- [ ] **TASK-020** App layout with sidebar and top bar.
-- [ ] **TASK-021** Hosts page and form, with search, sort and filter.
-- [ ] **TASK-022** CSV and TSV parsing and preview API. *Done: handles duplicates, invalid rows and encoding.*
-- [ ] **TASK-023** Import screen and sample file. *Done: 100 hosts import in one step.*
+- [x] **TASK-019** Host API: add, edit, remove, pause, with validation. Engine picks up changes without restart. *Done: the engine the API starts reloads its hosts on every change.*
+- [x] **TASK-020** App layout with sidebar and top bar. *Done: the sidebar collapses to icons and then to a menu, and the top bar carries the title and the account.*
+- [x] **TASK-021** Hosts page and form, with search, sort and filter. *Done: search, a state filter, sortable columns, an add and edit dialog, and a confirmation before removing.*
+- [x] **TASK-022** CSV and TSV parsing and preview API. *Done: handles duplicates, invalid rows and encoding.*
+- [x] **TASK-023** Import screen and sample file. *Done: 100 hosts import in one step.*
 
 ## Phase 7: Live Dashboard and History
 
