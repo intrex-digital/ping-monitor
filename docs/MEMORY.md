@@ -265,6 +265,12 @@ Decisions worth knowing:
   implementation. `websockets==17.4` is now pinned and in the build. Found by starting the packaged
   application, not by a test — see `docs/QA-REPORT.md`.
 - **An upgrade dumps the database before replacing files**, and the uninstaller asks about the data.
+- **The installer compiles to `installer/output/PingMonitor-Setup.exe`, about 53 MB**, with Inno Setup
+  6.7.4 extracted portably (`/PORTABLE=1`, no administrator rights needed) and PostgreSQL 17.9
+  reduced to `bin`, `lib` and `share` — the `pgAdmin 4` folder alone is 690 MB and is not bundled.
+  `installer/scripts/build-installer.ps1` runs the whole chain: web UI, PyInstaller, staging, compile.
+  `docs/RELEASING.md` records how to build and publish it, and `docs/RELEASE-NOTES-1.0.0.md` is the
+  text for users.
 
 ## Findings worth keeping
 
@@ -318,9 +324,10 @@ None in progress. Next: **TASK-011** (scheduler and DNS cache).
 
 ## Known Issues
 
-- **The installer has never been compiled or run.** Inno Setup is not installed on the build machine
-  and registering the service needs administrator rights. Everything the installer calls was tested
-  on its own, but the installer itself is unproven until it runs on a clean machine.
+- **The installer compiles but has never been run.** Inno Setup is not installed on the build machine,
+  so it was extracted portably, and registering the service needs administrator rights. Everything
+  the installer calls was tested on its own, but the install itself is unproven until it runs on a
+  clean VM. The checklist is in `docs/RELEASING.md`.
 - The development database is a portable instance that is not started automatically; it must be
   running before the engine or the integration tests will work. It has stopped unprompted several
   times and needed a restart.

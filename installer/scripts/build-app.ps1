@@ -65,6 +65,9 @@ $ErrorActionPreference = 'Continue'
     --add-data "$uiDist;static" `
     --add-data "$backend\migrations;migrations" `
     --exclude-module tkinter `
+    --exclude-module mypy `
+    --exclude-module pytest `
+    --exclude-module _pytest `
     --exclude-module unittest `
     --exclude-module pydoc `
     (Join-Path $backend 'app\service.py') 2>&1 | ForEach-Object { Write-Host $_ }
