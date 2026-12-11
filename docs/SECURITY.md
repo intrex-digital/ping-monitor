@@ -1,0 +1,93 @@
+# Security Requirements
+
+Security is part of every task, not a step before release. Numbers marked *(proposed)* await the owner's approval.
+
+## What We Protect
+
+- The administrator password and sessions
+- The list of hosts, which describes the network
+- Database credentials and monitoring history
+- The Windows machine the software runs on
+
+**Main threats:** someone else on the network, a malicious website opened in the administrator's browser, a harmful import file, and a low-privilege user on the host machine.
+
+## Authentication
+
+- Every page's data, API and WebSocket requires a valid session. Only login is public.
+- No default password. The installer requires one of at least 12 characters *(proposed)*.
+- Store passwords only as Argon2id hashes.
+- Session IDs are random, stored hashed, and replaced at login.
+- Sessions expire after 12 hours *(proposed)* and end on logout or password change.
+- Cookies are `HttpOnly` and `SameSite=Strict`, and `Secure` when HTTPS is used.
+- After 5 failed logins, delay further attempts *(proposed)*. Do not reveal why a login failed.
+- Password reset works only on the host machine, for a Windows administrator.
+
+## Authorization
+
+- Version 1 has one administrator, so a valid session grants full access.
+- Check it on the server. Hiding a button is not protection.
+- Adding more users later requires roles to be designed first.
+
+## Web Requests
+
+- Check the `Origin` header on state-changing requests and WebSocket connections.
+- Accept only expected `Host` header values, to block DNS rebinding.
+- Do not enable cross-origin access.
+- Send a Content Security Policy, `X-Content-Type-Options: nosniff` and `frame-ancestors 'none'`.
+- Disable API documentation pages and debug output in production.
+
+## Secrets
+
+- Never put secrets in frontend code, Git, logs, command lines or error messages.
+- Generate a random database password and application key for each installation.
+- Encrypt stored secrets with Windows DPAPI **and** restrict the file to administrators and the service account. Encryption alone does not stop other local users.
+
+## Database
+
+- Listen on `127.0.0.1` only, with password authentication (`scram-sha-256`).
+- The application uses its own limited role, never the `postgres` superuser.
+- Use parameterised queries only.
+
+## Input
+
+- Validate every request body and parameter on the server, with length limits.
+- A host address must be a valid IPv4 address or hostname.
+- Never pass input to a shell.
+- Render names and notes as text. Do not use `dangerouslySetInnerHTML`.
+- Any future CSV export must neutralise values starting with `=`, `+`, `-` or `@`.
+
+## File Uploads
+
+| Check | Rule |
+|---|---|
+| Type | `.csv` or `.tsv`, and the content must parse as text |
+| Size | 2 MB maximum *(proposed)* |
+| Rows | 2,000 maximum *(proposed)* |
+| Filename | Never used as a file path |
+| Storage | Processed and not kept |
+
+## Abuse Limits
+
+- Limit how many ping and traceroute tools run at once, their duration and packet count.
+- Enforce a minimum ping interval of 1 second.
+
+## Windows Host
+
+- Services run as `LocalService` and `NetworkService`, never `LocalSystem`.
+- Standard users cannot modify program files, configuration or database files.
+- Quote service paths.
+- The firewall rule opens only the web port, on private and domain networks.
+
+## Dependencies and Releases
+
+- Pin dependency versions and run `pip-audit` and `npm audit` before each release.
+- Keep bundled PostgreSQL and Python up to date.
+- Code-sign the installer before public distribution.
+
+## Logging
+
+Record logins, failed logins, password changes, host changes, imports and tool use, with time and source IP. Never record passwords or session IDs.
+
+## Known Limitation
+
+Version 1 uses HTTP (ADR-010), so anyone able to capture network traffic can read the password and session. Use it only on a trusted network. Add HTTPS before any wider use.

@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PingMonitor"
-#define AppVersion "1.0.1"
+#define AppVersion "1.0.2"
 #define AppPublisher "PingMonitor"
 #define ServiceName "PingMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=1.0.1.0
+VersionInfoVersion=1.0.2.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -86,6 +86,40 @@ end;
 function GetAddress(Param: String): String;
 begin
   Result := AddressPage.Values[0];
+end;
+
+{ Pascal Script has no NewLine constant, and a line may not begin with #13#10 because the
+  preprocessor would read it as a directive. }
+function LineBreak: String;
+begin
+  Result := #13#10;
+end;
+
+{ Returns the last lines of a log file, so a failure can be explained on screen. }
+function LogTail(FileName: String; Lines: Integer): String;
+var
+  Data: TArrayOfString;
+  I, First: Integer;
+begin
+  Result := '';
+  if not FileExists(FileName) then
+  begin
+    Result := '(no log file was written)';
+    Exit;
+  end;
+
+  if not LoadStringsFromFile(FileName, Data) then
+  begin
+    Result := '(the log file could not be read)';
+    Exit;
+  end;
+
+  First := GetArrayLength(Data) - Lines;
+  if First < 0 then
+    First := 0;
+
+  for I := First to GetArrayLength(Data) - 1 do
+    Result := Result + Data[I] + #13#10;
 end;
 
 { Runs a PowerShell script and returns its exit code. }
@@ -250,7 +284,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
-  Script, PasswordFile, AdminFile: String;
+  Script, PasswordFile, AdminFile, Detail, LogPath: String;
 begin
   if CurStep <> ssPostInstall then
     Exit;
@@ -260,11 +294,17 @@ begin
   Script := ExpandConstant('{tmp}\init-database.ps1');
   if not RunPowerShell(Script,
       '-BinDir "' + ExpandConstant('{app}\PostgreSQL\bin') + '"', Code) or (Code <> 0) then
-    MsgBox('The database could not be created, so monitoring will not work yet.' + #13#10#13#10 +
-      'The reason is in this file:' + #13#10 +
-      ExpandConstant('{commonappdata}') + '\PingMonitor\logs\init-database.log' + #13#10#13#10 +
-      'Fix what it says, then run this setup again. It picks up where it left off.',
+  begin
+    { Built up first: a continuation line may not begin with #, which is how Pascal writes
+      character codes, because the preprocessor would read it as a directive. }
+    LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\init-database.log';
+    Detail := LogTail(LogPath, 10);
+    MsgBox('The database could not be created, so monitoring will not work yet.' + LineBreak + LineBreak +
+      Detail + LineBreak + LineBreak +
+      'Full log: ' + LogPath + LineBreak + LineBreak +
+      'Run this setup again after fixing the cause; it picks up where it left off.',
       mbError, MB_OK);
+  end;
 
   { The administrator password goes through a temporary file, never a command line that could end
     up in a log. }
@@ -284,8 +324,14 @@ begin
   if not RunPowerShell(Script,
       '-Port ' + PortPage.Values[0] + ' -HostAddress "' + AddressPage.Values[0] + '"',
       Code) or (Code <> 0) then
-    MsgBox('The service could not be installed. See ' +
-      ExpandConstant('{commonappdata}\{#AppName}') + '\logs for the reason.', mbError, MB_OK);
+  begin
+    LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\service.log';
+    Detail := LogTail(LogPath, 10);
+    MsgBox('The service could not be installed, so monitoring will not start yet.' + LineBreak + LineBreak +
+      Detail + LineBreak + LineBreak +
+      'Everything else is installed. Run this setup again to retry that step.',
+      mbError, MB_OK);
+  end;
 end;
 
 { Uninstall: removing the service is mandatory, deleting the data is not. }

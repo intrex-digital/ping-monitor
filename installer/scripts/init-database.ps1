@@ -65,6 +65,14 @@ function Fail {
     exit 1
 }
 
+function Show-LogTail {
+    param([int]$Lines = 12)
+    if (-not (Test-Path -LiteralPath $logFile)) { return '' }
+    $tail = Get-Content -LiteralPath $logFile -Tail $Lines -ErrorAction SilentlyContinue
+    if ($null -eq $tail) { return '' }
+    return ($tail -join [Environment]::NewLine)
+}
+
 function New-Secret {
     param([int]$Length = 32)
     -join ((48..57) + (65..90) + (97..122) | Get-Random -Count $Length | ForEach-Object { [char]$_ })
@@ -227,9 +235,18 @@ listen_addresses = '127.0.0.1'
     # LocalService, not LocalSystem: postgres.exe refuses to run with an administrative token.
     # `password= '""'` is deliberate -- PowerShell drops a plain empty string and sc then fails with
     # ERROR_INVALID_COMMAND_LINE, while two quote characters survive as an argument.
-    $configOutput = & sc.exe config $ServiceName obj= 'NT AUTHORITY\LocalService' password= '""' 2>&1
+    # A built-in account is configured without a password; sc.exe wants the password as its own
+    # argument and PowerShell drops a plain empty string, so the second form is tried as a fallback.
+    # On some builds the first form is the only one accepted, on others the second, so both are tried
+    # and the result is verified rather than assumed.
+    & sc.exe config $ServiceName obj= 'NT AUTHORITY\LocalService' | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        Fail "could not set the service account (exit code $LASTEXITCODE): $($configOutput -join ' ')"
+        Write-Host 'the plain form was refused; trying with an explicit empty password'
+        & sc.exe config $ServiceName obj= 'NT AUTHORITY\LocalService' password= '""' | Out-Null
+    }
+    $query = (& sc.exe qc $ServiceName) -join "`n"
+    if ($query -notmatch 'LocalService') {
+        Fail "could not set the service account. sc qc says:`n$query"
     }
     & sc.exe config $ServiceName start= auto | Out-Null
     & sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000// | Out-Null

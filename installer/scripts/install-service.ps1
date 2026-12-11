@@ -117,9 +117,14 @@ try {
     # drops a plain empty string, leaving sc with `password=` and no value, which fails with
     # ERROR_INVALID_COMMAND_LINE (1639). Two quote characters survive as an argument.
     Write-Host "Setting the service account to $serviceAccount"
-    $accountOutput = & sc.exe config $serviceName obj= $serviceAccount password= '""' 2>&1
+    # A built-in account is configured without a password; the explicit empty password is only a
+    # fallback for builds that insist on the argument being present.
+    & sc.exe config $serviceName obj= $serviceAccount | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        throw "Could not set the service account (exit code $LASTEXITCODE): $($accountOutput -join ' ')"
+        & sc.exe config $serviceName obj= $serviceAccount password= '""' | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not set the service account (exit code $LASTEXITCODE)"
+        }
     }
 
     Write-Host 'Setting the service to start automatically'
