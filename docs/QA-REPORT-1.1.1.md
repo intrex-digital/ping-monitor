@@ -2,7 +2,9 @@
 
 **Date:** 12 December 2026
 **Scope:** the database step of the installer. Everything else is unchanged from 1.1.0.
-**Build:** `installer/output/PingMonitor-Setup.exe`.
+**Build:** `installer/output/PingMonitor-Setup.exe`, 74.6 MB (78,205,898 bytes), SHA-256
+`969f43100948c6b4f4f474d503ddcd84dce6f01864b9b1dd76c322c1136a9f35`.
+**Published:** `v1.1.1`, asset uploaded; GitHub reports the same SHA-256 digest.
 
 ## The defect
 

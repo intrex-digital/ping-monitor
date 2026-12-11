@@ -17,6 +17,11 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
+**Release state:** `v1.1.1` is published with `PingMonitor-Setup.exe` (78,205,898 bytes, SHA-256
+`969f43100948c6b4f4f474d503ddcd84dce6f01864b9b1dd76c322c1136a9f35`); GitHub reports the same digest.
+`v1.1.0` remains a tag with a notice that it has no binary and is superseded; the 1.0.x releases are
+left for history.
+
 What is still unproven: the installer has been **compiled** (74.6 MB) but not **run** on a clean
 Windows VM from this machine, the 24-hour 500-host soak has not been run, and the UI has no
 browser-driven end-to-end suite. See `docs/QA-REPORT-1.1.1.md`.
