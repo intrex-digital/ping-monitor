@@ -21,6 +21,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $serviceName = 'PingMonitor'
+# The application service is not much use without it, so it goes too.
+ = 'PingMonitorDatabase'
 $serviceExe = Join-Path $InstallRoot 'PingMonitorService.exe'
 
 if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
@@ -39,6 +41,15 @@ if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
     }
 } else {
     Write-Host "No $serviceName service is installed."
+}
+
+if (Get-Service -Name $databaseService -ErrorAction SilentlyContinue) {
+    Write-Host "Stopping and removing $databaseService"
+    Stop-Service -Name $databaseService -Force -ErrorAction SilentlyContinue
+    & sc.exe delete $databaseService | Out-Null
+    if ($LASTEXITCODE -notin 0, 1060) {
+        Write-Warning "Could not remove $databaseService (exit code $LASTEXITCODE)"
+    }
 }
 
 if (-not $PSBoundParameters.ContainsKey('InstallRoot')) {

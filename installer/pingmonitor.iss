@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PingMonitor"
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.1"
 #define AppPublisher "PingMonitor"
 #define ServiceName "PingMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=1.0.0.0
+VersionInfoVersion=1.0.1.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -48,11 +48,11 @@ CloseApplications=yes
 Source: "output\PingMonitor\*"; DestDir: "{app}\PingMonitor"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "pgsql\*"; DestDir: "{app}\PostgreSQL"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "services\bin\WinSW-x64.exe"; DestDir: "{app}"; DestName: "PingMonitorService.exe"
-Source: "services\PingMonitor.xml"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "services\PingMonitor.xml"; DestDir: "{app}"; DestName: "PingMonitorService.xml"
 Source: "scripts\test-port.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\init-database.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\install-service.ps1"; DestDir: "{tmp}"; Flags: dontcopy
-Source: "scripts\uninstall-service.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "scripts\uninstall-service.ps1"; DestDir: "{app}"
 ; PostgreSQL will not start without the Microsoft Visual C++ runtime. It ships inside the setup and
 ; is installed only when it is missing, before a single file is copied.
 Source: "redist\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: dontcopy
@@ -69,7 +69,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Filename: "http://localhost:{code:GetPort}/"; Description: "Open the dashboard"; Flags: postinstall shellexec nowait
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\PingMonitor\uninstall-service.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "StopPingMonitorService"
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-service.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "StopPingMonitorService"
 
 [Code]
 var
@@ -260,8 +260,10 @@ begin
   Script := ExpandConstant('{tmp}\init-database.ps1');
   if not RunPowerShell(Script,
       '-BinDir "' + ExpandConstant('{app}\PostgreSQL\bin') + '"', Code) or (Code <> 0) then
-    MsgBox('Creating the database failed. The service will not start until this is fixed. ' +
-      'Run installer\scripts\init-database.ps1 again after correcting the problem.',
+    MsgBox('The database could not be created, so monitoring will not work yet.' + #13#10#13#10 +
+      'The reason is in this file:' + #13#10 +
+      ExpandConstant('{commonappdata}') + '\PingMonitor\logs\init-database.log' + #13#10#13#10 +
+      'Fix what it says, then run this setup again. It picks up where it left off.',
       mbError, MB_OK);
 
   { The administrator password goes through a temporary file, never a command line that could end
@@ -294,9 +296,14 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
-    ExtractTemporaryFile('uninstall-service.ps1');
-    Script := ExpandConstant('{tmp}\uninstall-service.ps1');
-    RunPowerShell(Script, '', Code);
+    { Both services are removed here: the database service is not much use without the application,
+      and leaving it registered would keep a port open after the program is gone. }
+    Script := ExpandConstant('{app}\uninstall-service.ps1');
+    if FileExists(Script) then
+      RunPowerShell(Script, '', Code)
+    else
+      MsgBox('The uninstaller script was not found, so the services may still be registered. ' +
+        'Remove the PingMonitor and PingMonitorDatabase services manually.', mbError, MB_OK);
   end
   else if CurUninstallStep = usPostUninstall then
   begin

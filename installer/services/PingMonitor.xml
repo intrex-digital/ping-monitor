@@ -17,6 +17,9 @@
 
   <startmode>Automatic</startmode>
 
+  <!-- The database service must be running first; the SCM honours this on start and on boot. -->
+  <depend>PingMonitorDatabase</depend>
+
   <onfailure action="restart" delay="10 sec" />
   <resetfailure>1 hour</resetfailure>
   <stoptimeout>20 sec</stoptimeout>
