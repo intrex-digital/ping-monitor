@@ -1,9 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
-import { DashboardPage } from '@/features/dashboard/DashboardPage'
+import { AppLayout } from '@/app/AppLayout'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RequireSession } from '@/features/auth/RequireSession'
+import { DashboardPage } from '@/features/dashboard/DashboardPage'
+import { HostsPage } from '@/features/hosts/HostsPage'
+import { ImportPage } from '@/features/import/ImportPage'
 
 import { queryClient } from './queryClient'
 
@@ -18,6 +21,26 @@ export function App() {
             element={
               <RequireSession>
                 <DashboardPage />
+              </RequireSession>
+            }
+          />
+          <Route
+            path="/hosts"
+            element={
+              <RequireSession>
+                <AppLayout title="Hosts">
+                  <HostsPage />
+                </AppLayout>
+              </RequireSession>
+            }
+          />
+          <Route
+            path="/hosts/import"
+            element={
+              <RequireSession>
+                <AppLayout title="Import hosts">
+                  <ImportPage />
+                </AppLayout>
               </RequireSession>
             }
           />
