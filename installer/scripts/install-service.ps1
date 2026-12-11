@@ -175,10 +175,19 @@ try {
     & sc.exe failure $serviceName reset= 86400 actions= restart/10000/restart/30000// | Out-Null
 
     $query = (& sc.exe qc $serviceName) -join "`n"
-    if ($query -notmatch 'SERVICE_START_NAME\s*:\s*NT AUTHORITY\\LocalService') {
-        throw "The service account is not LocalService. sc qc reported:`n$query"
+    $registered = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+    $startSid = $null
+    try {
+        $startSid = (New-Object System.Security.Principal.NTAccount($registered.StartName)).Translate(
+            [System.Security.Principal.SecurityIdentifier]).Value
+    } catch { }
+    if ($startSid -ne 'S-1-5-19') {
+        throw "The service account is not LocalService (start name: $($registered.StartName)). sc qc reported:`n$query"
     }
-    if ($query -match 'AUTO_START\s*\(DELAYED\)') {
+    if ($registered.StartMode -ne 'Auto') {
+        throw "The service start type is $($registered.StartMode), not Auto. sc qc reported:`n$query"
+    }
+    if ($registered.DelayedAutoStart) {
         throw "The service start is delayed. sc qc reported:`n$query"
     }
 

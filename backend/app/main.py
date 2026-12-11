@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 # The API lives under /api so the built web UI can own every other path.
 API_PREFIX = "/api"
 #: One place for the version the API reports, so it cannot drift from the installer again.
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 
 
 @asynccontextmanager
