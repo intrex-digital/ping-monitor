@@ -29,6 +29,11 @@ $work = [IO.Path]::GetFullPath($WorkRoot)
 
 Write-Host "Building PingMonitorService from $backend"
 
+# PyInstaller writes its progress to stderr, which the error preference would otherwise turn into a
+# terminating error, so the call runs with errors flowing into the console and the exit code is
+# checked explicitly.
+$ErrorActionPreference = 'Continue'
+
 & $Python -m PyInstaller `
     --noconfirm `
     --clean `
@@ -41,10 +46,13 @@ Write-Host "Building PingMonitorService from $backend"
     --exclude-module tkinter `
     --exclude-module unittest `
     --exclude-module pydoc `
-    (Join-Path $backend 'app\service.py')
+    (Join-Path $backend 'app\service.py') 2>&1 | ForEach-Object { Write-Host $_ }
 
-if ($LASTEXITCODE -ne 0) {
-    throw "PyInstaller failed with exit code $LASTEXITCODE"
+$pyInstallerExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+
+if ($pyInstallerExit -ne 0) {
+    throw "PyInstaller failed with exit code $pyInstallerExit"
 }
 
 $exe = Join-Path $dist 'PingMonitorService\PingMonitorService.exe'

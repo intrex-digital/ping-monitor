@@ -31,7 +31,7 @@ Tasks are in dependency order.
 
 - [x] **TASK-005** Ping one host through the Windows ICMP API. *Done: returns latency, timeout and error results.*
 - [x] **TASK-006** Ping 500 targets concurrently. *Done: finishes within the 5-second interval, resource use recorded.*
-- [ ] **TASK-007** Package a minimal backend as a Windows service running as `LocalService`. *Installed and proven to run and ping after a reboot, but it registered as `LocalSystem` with a delayed start. The install script now sets and verifies both; one reinstall finishes it.*
+- [ ] **TASK-007** Package a minimal backend as a Windows service running as `LocalService`. *Installed, and proven to run and ping after a reboot. Three install defects found and fixed: account, start delay, and a log path `LocalService` could not write. One reinstall with the rebuilt payload finishes it.*
 
 ## Phase 3: Database
 

@@ -41,4 +41,10 @@ if (-not $KeepFiles) {
     Remove-Item -LiteralPath $InstallRoot -Recurse -Force
 }
 
+# Logs and any future database stay in ProgramData on purpose; removing them is the owner's call.
+$dataRoot = Join-Path $env:ProgramData 'PingMonitor'
+if (Test-Path -LiteralPath $dataRoot) {
+    Write-Host "Logs and data kept in $dataRoot"
+}
+
 Write-Host 'Uninstalled.'

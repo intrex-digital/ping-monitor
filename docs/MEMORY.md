@@ -55,18 +55,21 @@ and the System event log:
 - The machine rebooted at 08:56:06 and the service came back on its own at 08:58:28, which is the
   reboot criterion: it pings with nobody signed in.
 
-What is still wrong:
+What is still outstanding:
 
-- `sc qc PingMonitor` reports `SERVICE_START_NAME : LocalSystem` and
-  `START_TYPE : 2 AUTO_START (DELAYED)`. ARCHITECTURE.md requires `LocalService`, and the delayed
-  start is what held the service back for two and a half minutes after boot.
-- The cause was WinSW 2.14.2 ignoring `<serviceaccount>` and `<delayedAutoStart>` in its XML. The
-  fix is in `installer/scripts/install-service.ps1`: it now sets the account and start type with
-  `sc.exe`, reads them back with `sc qc`, and throws if either is wrong. The guards were run against
-  the current install and correctly reject it.
-- To finish: `uninstall-service.ps1`, then `install-service.ps1` again, then `sc qc PingMonitor`.
-  The first attempt at this reinstall stopped at `sc.exe config` with exit code 1639, which is the
-  quoting trap in the findings below; that is fixed.
+- The account and start type are now correct: a reinstall reported
+  `SERVICE_START_NAME : NT AUTHORITY\LocalService` and `START_TYPE : 2 AUTO_START`, with no delay.
+  WinSW 2.14.2 had ignored `<serviceaccount>` and `<delayedAutoStart>`, and the installer now sets
+  both with `sc.exe` and reads them back before claiming success.
+- That reinstall then exposed a third defect: the service started and immediately stopped, because
+  `LocalService` cannot write to `C:\Program Files`, so opening the log file raised and killed the
+  process at start up. Fixed two ways: logs now live in `%ProgramData%\PingMonitor\logs` with a
+  write grant for `LocalService`, and `configure_logging` keeps the service running when the log
+  file cannot be opened. Both were verified: the packaged executable now survives an unwritable
+  log path and reports why.
+- To finish: `uninstall-service.ps1`, then `install-service.ps1` again. The script only reports
+  success when the account, the start type, the running state and the first log line are all right,
+  and it unregisters the service again if any of them is not.
 
 ## Environment notes
 
@@ -98,6 +101,9 @@ What is still wrong:
   empty argument to a native tool has the same trap.
 - The installer unregisters the service when a step after registration fails, because a half
   installed service otherwise blocks the next attempt.
+- `LocalService` cannot write to `Program Files`. Anything a service must write, logs included,
+  belongs in `ProgramData` with an explicit grant; and a service should keep running when a log file
+  cannot be opened rather than dying at start up.
 
 ## Current Task
 
@@ -133,7 +139,8 @@ TASK-007.
 
 ## Known Issues
 
-- The installed service runs as `LocalSystem` and starts with a delay; one reinstall fixes both.
+- The installed service is registered correctly but was stopped by the log path defect above; one
+  reinstall with the rebuilt payload finishes TASK-007.
 - The service host pings the targets from `PINGMONITOR_TARGETS` on an interval and nothing more; the
   real engine arrives with TASK-011.
 - Directory name resolution is not implemented, so only IPv4 literals are accepted; TASK-011 adds

@@ -29,9 +29,13 @@
 
   <env name="PINGMONITOR_TARGETS" value="{{TARGETS}}" />
   <env name="PINGMONITOR_INTERVAL_SECONDS" value="{{INTERVAL}}" />
-  <env name="PINGMONITOR_LOG_FILE" value="%BASE%\logs\service.log" />
+  <env name="PINGMONITOR_LOG_FILE" value="{{DATAROOT}}\logs\service.log" />
 
-  <logpath>%BASE%\logs</logpath>
+  <!--
+    Logs live under ProgramData, not next to the executable. Program Files is read only for the
+    LocalService account, so a log written there makes the service fail at start up.
+  -->
+  <logpath>{{DATAROOT}}\logs</logpath>
   <log mode="roll-by-size">
     <sizeThreshold>10240</sizeThreshold>
     <keepFiles>8</keepFiles>
