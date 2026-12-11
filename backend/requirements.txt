@@ -1,6 +1,7 @@
 # Runtime dependencies for the PingMonitor backend.
 # Installed by the developer setup in README.md and bundled into the build by TASK-033.
 alembic==1.20.1
+argon2-cffi==25.1.0
 asyncpg==0.32.0
 fastapi==0.167.0
 greenlet==3.5.6

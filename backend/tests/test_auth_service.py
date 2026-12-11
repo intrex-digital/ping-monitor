@@ -1,0 +1,253 @@
+"""Integration tests for the auth service.
+
+Each test uses its own administrator name, so they cannot interfere with each other or with a real
+account in the same database.
+"""
+
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.database import create_engine, create_session_factory, session_scope
+from app.core.security import hash_session_token
+from app.models import User, UserSession
+from app.repositories import UserRepository
+from app.services.auth import (
+    SESSION_LIFETIME,
+    AuthService,
+    InvalidCredentialsError,
+    WeakPasswordError,
+)
+
+pytestmark = pytest.mark.integration
+
+PASSWORD = "correct horse battery staple"
+OTHER_PASSWORD = "a different long passphrase"
+
+
+@dataclass
+class Clock:
+    """A clock the test can move forward."""
+
+    current: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    def __call__(self) -> datetime:
+        return self.current
+
+    def advance(self, delta: timedelta) -> None:
+        self.current += delta
+
+
+@dataclass
+class Fixture:
+    service: AuthService
+    factory: async_sessionmaker[AsyncSession]
+    clock: Clock
+    username: str
+
+
+@pytest.fixture
+async def auth(database_url: str) -> AsyncIterator[Fixture]:
+    engine = create_engine(database_url)
+    factory = create_session_factory(engine)
+    username = f"admin-{uuid.uuid4().hex[:10]}"
+    clock = Clock()
+    service = AuthService(factory, username=username, now=clock)
+
+    try:
+        yield Fixture(service=service, factory=factory, clock=clock, username=username)
+    finally:
+        async with session_scope(factory) as session:
+            user = await UserRepository(session).get_by_username(username)
+            if user is not None:
+                await session.delete(user)
+        await engine.dispose()
+
+
+async def test_there_is_no_account_until_one_is_created(auth: Fixture) -> None:
+    assert await auth.service.is_configured() is False
+
+    await auth.service.configure_admin(PASSWORD)
+
+    assert await auth.service.is_configured() is True
+
+
+async def test_signing_in_with_the_right_password_starts_a_session(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+
+    grant = await auth.service.login(PASSWORD)
+
+    assert grant.username == auth.username
+    assert grant.token
+    assert grant.expires_at > auth.clock.current
+
+
+async def test_signing_in_with_the_wrong_password_is_refused(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+
+    with pytest.raises(InvalidCredentialsError, match="not correct"):
+        await auth.service.login(OTHER_PASSWORD)
+
+
+async def test_signing_in_before_an_account_exists_is_refused(auth: Fixture) -> None:
+    with pytest.raises(InvalidCredentialsError, match="no administrator account"):
+        await auth.service.login(PASSWORD)
+
+
+async def test_a_session_token_resolves_to_the_account(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+    grant = await auth.service.login(PASSWORD)
+
+    user = await auth.service.resolve(grant.token)
+
+    assert user is not None
+    assert user.username == auth.username
+
+
+async def test_an_unknown_token_resolves_to_nothing(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+
+    assert await auth.service.resolve("not-a-real-token") is None
+    assert await auth.service.resolve("") is None
+
+
+async def test_only_the_hash_of_the_token_is_stored(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+    grant = await auth.service.login(PASSWORD)
+
+    async with session_scope(auth.factory) as session:
+        stored = (await session.execute(select(UserSession.token_hash))).scalars().all()
+
+    assert stored == [hash_session_token(grant.token)]
+    assert grant.token not in stored
+
+
+async def test_a_session_expires(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+    grant = await auth.service.login(PASSWORD)
+
+    auth.clock.advance(SESSION_LIFETIME + timedelta(seconds=1))
+
+    assert await auth.service.resolve(grant.token) is None
+
+
+async def test_an_expired_session_is_removed_when_it_is_found(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+    grant = await auth.service.login(PASSWORD)
+    auth.clock.advance(SESSION_LIFETIME + timedelta(seconds=1))
+
+    await auth.service.resolve(grant.token)
+
+    async with session_scope(auth.factory) as session:
+        remaining = (
+            (
+                await session.execute(
+                    select(UserSession).where(
+                        UserSession.token_hash == hash_session_token(grant.token)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    assert remaining == []
+
+
+async def test_signing_out_ends_the_session(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+    grant = await auth.service.login(PASSWORD)
+
+    assert await auth.service.logout(grant.token) is True
+    assert await auth.service.resolve(grant.token) is None
+    assert await auth.service.logout(grant.token) is False
+
+
+async def test_changing_the_password_needs_the_current_one(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+
+    with pytest.raises(InvalidCredentialsError):
+        await auth.service.change_password(current=OTHER_PASSWORD, new="yet another passphrase")
+
+
+async def test_changing_the_password_replaces_it(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+
+    assert await auth.service.change_password(current=PASSWORD, new=OTHER_PASSWORD) is True
+
+    with pytest.raises(InvalidCredentialsError):
+        await auth.service.login(PASSWORD)
+
+    grant = await auth.service.login(OTHER_PASSWORD)
+    assert grant.username == auth.username
+
+
+async def test_changing_the_password_signs_every_session_out(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+    first = await auth.service.login(PASSWORD)
+    second = await auth.service.login(PASSWORD)
+
+    await auth.service.change_password(current=PASSWORD, new=OTHER_PASSWORD)
+
+    assert await auth.service.resolve(first.token) is None
+    assert await auth.service.resolve(second.token) is None
+
+
+async def test_configuring_again_replaces_the_password(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+    old_grant = await auth.service.login(PASSWORD)
+
+    await auth.service.configure_admin(OTHER_PASSWORD)
+
+    assert await auth.service.resolve(old_grant.token) is None
+    assert (await auth.service.login(OTHER_PASSWORD)).username == auth.username
+
+
+async def test_a_short_password_is_refused(auth: Fixture) -> None:
+    with pytest.raises(WeakPasswordError, match="at least"):
+        await auth.service.configure_admin("short")
+
+    await auth.service.configure_admin(PASSWORD)
+    with pytest.raises(WeakPasswordError, match="at least"):
+        await auth.service.change_password(current=PASSWORD, new="short")
+
+
+async def test_expired_sessions_can_be_purged(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+    await auth.service.login(PASSWORD)
+    auth.clock.advance(SESSION_LIFETIME + timedelta(hours=1))
+
+    purged = await auth.service.purge_expired()
+
+    assert purged == 1
+
+
+async def test_a_session_must_last_longer_than_nothing(auth: Fixture) -> None:
+    with pytest.raises(ValueError, match="longer than nothing"):
+        AuthService(auth.factory, session_lifetime=timedelta(0))
+
+
+async def test_the_account_name_is_admin_by_default(database_url: str) -> None:
+    engine = create_engine(database_url)
+    try:
+        service = AuthService(create_session_factory(engine))
+        assert service.username == "admin"
+    finally:
+        await engine.dispose()
+
+
+async def test_a_changed_password_is_stamped(auth: Fixture) -> None:
+    await auth.service.configure_admin(PASSWORD)
+    await auth.service.change_password(current=PASSWORD, new=OTHER_PASSWORD)
+
+    async with session_scope(auth.factory) as session:
+        user = (
+            await session.execute(select(User).where(User.username == auth.username))
+        ).scalar_one()
+
+    assert user.password_changed_at is not None

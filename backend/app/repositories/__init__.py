@@ -8,11 +8,14 @@ from app.repositories.hosts import HostRepository
 from app.repositories.ping_results import NewPingResult, PingResultRepository
 from app.repositories.settings import SettingRepository
 from app.repositories.status_events import StatusEventRepository
+from app.repositories.users import SessionRepository, UserRepository
 
 __all__ = [
     "HostRepository",
     "NewPingResult",
     "PingResultRepository",
+    "SessionRepository",
     "SettingRepository",
     "StatusEventRepository",
+    "UserRepository",
 ]
