@@ -264,6 +264,12 @@ Decisions worth knowing:
   "Unsupported upgrade request". Every test passed because Starlette's `TestClient` supplies its own
   implementation. `websockets==17.4` is now pinned and in the build. Found by starting the packaged
   application, not by a test — see `docs/QA-REPORT.md`.
+- **`CREATE ROLE` and `CREATE DATABASE` must be separate `psql` calls.** psql wraps one `-c` string in
+  a single transaction, so `CREATE DATABASE` fails ("cannot run inside a transaction block") and takes
+  the role down with it. Found by installing the product by hand; `init-database.ps1` now sends two
+  statements in two calls.
+- **`--migrate` reports one line instead of a traceback** when the database is not reachable, because
+  the installer screen is read by a person, not a developer.
 - **An upgrade dumps the database before replacing files**, and the uninstaller asks about the data.
 - **The Microsoft Visual C++ runtime is bundled and installed only when it is missing.** PostgreSQL is
   built against it, and a clean Windows installation does not have it: the first attempt at running

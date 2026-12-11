@@ -52,3 +52,6 @@ installer/pgsql/
 
 # The Visual C++ redistributable, downloaded by installer/scripts/build-installer.ps1
 installer/redist/
+
+# A verification install of the built product (see docs/QA-REPORT.md)
+.qa-install/

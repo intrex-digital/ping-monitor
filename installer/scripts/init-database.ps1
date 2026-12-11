@@ -71,10 +71,17 @@ if (-not (Test-Path -LiteralPath (Join-Path $pgData 'PG_VERSION'))) {
 
         $applicationPassword = -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 40 | ForEach-Object { [char]$_ })
         $env:PGPASSWORD = $superuserPassword
-        $sql = "CREATE ROLE $application LOGIN PASSWORD '$applicationPassword'; " +
-               "CREATE DATABASE $application OWNER $application;"
-        & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 -c $sql | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "creating the role and database failed with exit code $LASTEXITCODE" }
+
+        # Two separate calls, deliberately. psql wraps a single -c string in one transaction, so
+        # "CREATE ROLE ...; CREATE DATABASE ..." fails at CREATE DATABASE (which cannot run inside a
+        # transaction block) and rolls the role back with it.
+        & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 `
+            -c "CREATE ROLE $application LOGIN PASSWORD '$applicationPassword';" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "creating the role failed with exit code $LASTEXITCODE" }
+
+        & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 `
+            -c "CREATE DATABASE $application OWNER $application;" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "creating the database failed with exit code $LASTEXITCODE" }
 
         Write-Host 'Storing the protected connection string'
         $url = "postgresql+asyncpg://${application}:${applicationPassword}@127.0.0.1:${Port}/${application}"

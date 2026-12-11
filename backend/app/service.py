@@ -86,7 +86,15 @@ def migrate() -> int:
 
     config = AlembicConfig()
     config.set_main_option("script_location", str(location))
-    command.upgrade(config, "head")
+
+    # Every failure here is something the person running the installer has to act on: a database
+    # that is not running, or credentials that cannot be read. A traceback would tell them nothing.
+    try:
+        command.upgrade(config, "head")
+    except Exception as error:
+        message = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
+        print(f"refused: the database schema could not be updated: {message}")
+        return 1
 
     print("the database schema is up to date")
     return 0

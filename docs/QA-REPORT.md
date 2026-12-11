@@ -105,7 +105,48 @@ came out of it:
 - `init-database.ps1` checks the same three files and fails with a sentence a person can act on,
   instead of "the database server could not be started".
 
-## 6. Conclusion
+## 7. Installation on this machine (11 December 2026)
+
+The installer itself needs administrator rights, which this session does not have (the account is not
+in the Administrators group and runs at Low integrity, so `sc create` is denied). Everything the
+installer does apart from registering the service was therefore performed by hand, in the same order,
+using the **packaged** application and the **bundled** PostgreSQL:
+
+| Step | Result |
+|---|---|
+| Copy the packaged application (41 MB) | ✅ |
+| `initdb` a new cluster with a generated superuser password | ✅ |
+| Start PostgreSQL 17.9 on `127.0.0.1:15434` (bundled binaries) | ✅ |
+| Create the role and database | ✅ after fixing a bug, see below |
+| Store the connection string with machine-scope DPAPI | ✅ 569 bytes, does not contain the password |
+| `--migrate` | ✅ 17 tables |
+| `--set-admin-password` | ✅ account `admin` |
+| Dashboard, SPA routes, assets | ✅ 200 `text/html`, `/api/*` 401 |
+| Full QA walk-through (`qa_smoke.py`) | ✅ **16/16** |
+| Engine records pings on schedule | ✅ rows at 5 s intervals, 2 s retries, outage opened and timed |
+| Log file written | ✅ `logs/service.log` |
+| Stop and restart | ✅ dashboard back, host and data survived, engine resumed, maintenance created 9 partitions |
+
+### Two bugs found by installing it
+
+| Bug | Impact | Fix |
+|---|---|---|
+| `CREATE ROLE` and `CREATE DATABASE` were sent in a single `psql -c` argument | psql wraps that in one transaction, so `CREATE DATABASE` (which cannot run in a transaction) fails and **the role is rolled back with it**. Every install would fail at the database step. | `init-database.ps1` now runs the two statements as separate `psql` calls and checks each exit code. |
+| `--migrate` crashed with a PyInstaller traceback when the database was not reachable | The installer would show a wall of Python rather than something a person can act on. | `migrate()` now reports one line and exits non-zero. |
+
+### What this machine still cannot prove
+
+- **ICMP is blocked for every process in this session** — the sandbox denies raw sockets, so both the
+  installed application and a plain interpreter get `Access is denied` from `IcmpCreateFile`. The
+  monitor correctly records `error` with that message, times the outage and keeps retrying; hosts show
+  Down. This is the environment, not the product: real replies were measured in Phase 2 (2.61 s for
+  500 hosts) and the service path was verified in TASK-007.
+- Service registration, the firewall rule and reboot survival still need an administrator.
+
+The verification install lives in `.qa-install/` (ignored by git) and listens on `127.0.0.1:59698`
+with the password `PingMonitor-QA-2026!`.
+
+
 
 Phases 1 to 8 are implemented and verified by automated suites and by driving the running application
 end to end. Phase 9's application changes — the single distributable, the DPAPI-protected credentials
