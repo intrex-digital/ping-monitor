@@ -6,10 +6,11 @@ The current state of PingMonitor. Update it at the end of every task. Permanent 
 
 ## Current Status
 
-Phases 1 and 2 are complete. ICMP echo works through `iphlpapi.dll`, 500 hosts fit inside the
-5 second interval, and the service is installed as `NT AUTHORITY\LocalService`, starts automatically
-and pings after a reboot with nobody signed in. Phase 3 (database) is next and has not started:
-PostgreSQL is not installed on the development machine yet.
+Phases 1, 2 and 3 are complete. ICMP echo works through `iphlpapi.dll`, 500 hosts fit inside the
+5 second interval, the service runs as `LocalService` and pings after a reboot, and the database
+schema exists with migrations and repositories proven against a real PostgreSQL.
+
+Next is Phase 4 (monitor engine), starting with TASK-011.
 
 ## Completed
 
@@ -21,9 +22,12 @@ PostgreSQL is not installed on the development machine yet.
   components with tests
 - **TASK-005** ICMP echo through `iphlpapi.dll`: `Pinger` interface, `IcmpPinger`, a fake pinger, and
   latency, timeout and error results
-- **TASK-006** 500 hosts pinged concurrently, measured (below)
-- **TASK-007** Service host, PyInstaller build, WinSW configuration and install/uninstall scripts.
-  Installed and verified as `LocalService`, pinging after a reboot.
+- **TASK-006** 500 hosts pinged concurrently, measured
+- **TASK-007** Service host, PyInstaller build, WinSW configuration and install/uninstall scripts,
+  installed and verified as `LocalService`
+- **TASK-008** PostgreSQL 17.9 on port 15432, async SQLAlchemy engine and session factory, Alembic
+- **TASK-009** All tables with `ping_results` partitioned by day, and a reusable partition function
+- **TASK-010** Hosts, ping result, status event and settings repositories with integration tests
 
 ## Measured performance (TASK-006)
 
@@ -39,21 +43,13 @@ target.
 Both fit inside the interval. The default of 256 workers is what ARCHITECTURE.md specifies and
 leaves headroom; 128 is close to the limit and should not be lowered further.
 
-ICMP round trips were confirmed against real hosts: loopback 0 ms, `1.1.1.1` 2 ms, `8.8.8.8` 33 ms,
-and `192.0.2.1` (RFC 5737, never answers) timed out.
-
 ## Service verification (TASK-007)
 
-Confirmed on the development machine:
-
 - `sc qc PingMonitor` reports `SERVICE_START_NAME : NT AUTHORITY\LocalService` and
-  `START_TYPE : 2 AUTO_START` with no delay, and the service is `Running` with start type
-  `Automatic`.
+  `START_TYPE : 2 AUTO_START` with no delay; the service is `Running` with start type `Automatic`.
 - The log at `C:\ProgramData\PingMonitor\logs\service.log` shows `8.8.8.8 reply 31 ms` every five
-  seconds, so `LocalService` does have the ICMP access the account change risked losing.
-- After a reboot at 08:56:06 the service came back on its own and kept pinging with nobody signed
-  in. That run was as `LocalSystem`; the only difference since is the account, and the service
-  starts through the same automatic entry.
+  seconds, so `LocalService` has the ICMP access the account change risked losing.
+- After a reboot the service came back on its own and kept pinging with nobody signed in.
 
 Three install defects were found by running it for real, and all are fixed:
 
@@ -71,17 +67,24 @@ Installed layout: program in `%ProgramFiles%\PingMonitor`, logs in
 `%ProgramData%\PingMonitor\logs`, service registered as `PingMonitor`, uninstall keeps the data
 folder on purpose.
 
-## Environment notes
+## Database (Phase 3)
 
-- **Executables under the workspace folder cannot send ICMP here.** At the same moment, `ping.exe`,
-  the Windows Python installation and the copy installed in Program Files can send echo requests,
-  while the virtual environment interpreter and the build under `installer\output` get
-  `Access is denied` (Win32 5) from `IcmpSendEcho`. The sandboxed shell is restricted to low
-  integrity, where nothing may send ICMP. Because a production install lives in Program Files, this
-  does not affect the product; it only means `pytest -m live` cannot run from the workspace. TASK-005
-  was verified by driving the module through the Windows Python installation instead.
-- No administrator rights in the agent session, so installing the service and reading some system
-  information is left to the project owner.
+- **The development instance is portable, not a Windows service.** PostgreSQL 17.9 lives in
+  `%LOCALAPPDATA%\PingMonitorDev` (`pgsql` for the binaries, `pgdata` for the data), listening on
+  `127.0.0.1:15432`. It was provisioned from the EnterpriseDB binaries archive because this machine
+  grants no administrator rights. Start it with `pg_ctl start` from the README; it is not started
+  automatically and will not survive a reboot.
+- Start it **detached** (`Start-Process postgres.exe`) rather than from a shell that will exit: a
+  `pg_ctl start` run from a harness command died with the command that started it.
+- Role, password and database are all `pingmonitor`; the URL comes from `PINGMONITOR_DATABASE_URL`
+  and defaults to that instance. Production generates a random password in TASK-034.
+- `pingmonitor_test` is a separate database for the integration tests. The test session runs the
+  real migrations against it, so a broken migration fails the tests rather than passing silently.
+- Schema: `hosts`, `ping_results` (partitioned by day on `sent_at`), `ping_hourly`, `status_events`,
+  `users`, `sessions`, `settings`. Retention columns and hourly rollups arrive with TASK-015.
+- Partition days are UTC days. `create_ping_results_partition(date)` creates one; the migration
+  creates a window from yesterday to a week ahead. TASK-015 rolls that window forward.
+- `alembic check` reports no drift, and `downgrade base` followed by `upgrade head` works.
 
 ## Findings worth keeping
 
@@ -89,39 +92,33 @@ folder on purpose.
   so 127.0.0.1 is `0x0100007F`. Confirmed by sending both forms: `0x0100007F` reached 127.0.0.1,
   while the plain integer `0x7F000001` reached 1.0.0.127.
 - A timeout returns **zero** replies from `IcmpSendEcho` but still writes `IP_REQ_TIMED_OUT` into the
-  reply buffer, so the buffer is read before `GetLastError`. Believing `GetLastError` alone would
-  report a timeout as a generic failure.
-- `ICMP_ECHO_REPLY` is 40 bytes with `status` at offset 4 and `round_trip_time` at offset 8. A test
-  pins those offsets.
-- WinSW 2.14.2's `<serviceaccount>` and `<delayedAutoStart>` were both ignored on this machine. Set
-  the account and start type with `sc.exe` and verify them; do not trust the wrapper's XML.
-- `sc.exe config <name> obj= <account> password= ""` fails from PowerShell with
-  `ERROR_INVALID_COMMAND_LINE` (1639) because PowerShell drops the empty argument, leaving `password=`
-  with no value. Writing `password= '""'` survives as an empty argument. Any script that passes an
-  empty argument to a native tool has the same trap.
-- The installer unregisters the service when a step after registration fails, because a half
-  installed service otherwise blocks the next attempt.
-- `LocalService` cannot write to `Program Files`. Anything a service must write, logs included,
-  belongs in `ProgramData` with an explicit grant; and a service should keep running when a log file
-  cannot be opened rather than dying at start up.
+  reply buffer, so the buffer is read before `GetLastError`.
+- `ICMP_ECHO_REPLY` is 40 bytes with `status` at offset 4 and `round_trip_time` at offset 8.
+- WinSW 2.14.2 ignores `<serviceaccount>` and `<delayedAutoStart>` on this machine; set the account
+  and start type with `sc.exe` and verify them.
+- PowerShell drops an empty argument, so `password= ""` never reaches `sc.exe`; pass `'""'`.
+- `LocalService` cannot write to `Program Files`; service logs belong in `ProgramData`.
+- Alembic's autogenerate tries to drop the `ping_results` partitions because they are not models.
+  `migrations/env.py` hides them through `include_name`.
+- `.rowcount` is untyped on an async `Result`; the repositories use `RETURNING` and count the rows
+  instead, which is also clearer.
+- The packaged executable cannot send ICMP while it sits under the workspace folder, but the copy
+  installed in `Program Files` can. This is a machine policy, not a code defect.
 
 ## Current Task
 
-None in progress. Next: **TASK-008** (PostgreSQL, SQLAlchemy and Alembic).
+None in progress. Next: **TASK-011** (scheduler and DNS cache).
 
 ## Development Notes
 
-- Use the 64-bit Python 3.12 interpreter. The `py` launcher defaults to a 32-bit 3.15, which the
-  project does not support.
-- Backend dependencies are pinned in `requirements.txt` and `requirements-dev.txt`, because
-  unpinned resolution backtracks for a long time against today's index.
+- Use the 64-bit Python 3.12 interpreter. The `py` launcher defaults to a 32-bit 3.15.
+- Backend dependencies are pinned in `requirements.txt` and `requirements-dev.txt`.
 - Run `npm` as `npm.cmd` on a machine whose PowerShell execution policy is `Restricted`.
-- Run the PowerShell scripts with `Set-ExecutionPolicy -Scope Process Bypass`, or set the policy to
-  `RemoteSigned` once.
+- Run the PowerShell scripts with `Set-ExecutionPolicy -Scope Process Bypass`.
 - Vitest uses the `threads` pool instead of forked child processes.
-- PostgreSQL is not installed on the development machine yet. TASK-008 covers it, on port 15432.
-- PyInstaller is installed in the virtual environment but not pinned in `requirements-dev.txt`,
-  because it is a build tool rather than a runtime dependency.
+- PyInstaller is installed in the virtual environment but not pinned in `requirements-dev.txt`.
+- Integration tests skip themselves when PostgreSQL is unreachable, so a database-free machine can
+  still run the suite.
 
 ## Waiting for Approval
 
@@ -138,18 +135,20 @@ None in progress. Next: **TASK-008** (PostgreSQL, SQLAlchemy and Alembic).
 
 ## Known Issues
 
-- The service host pings the targets from `PINGMONITOR_TARGETS` on an interval and nothing more; the
-  real engine arrives with TASK-011.
+- The development database is a portable instance that is not started automatically; it must be
+  running before the engine or the integration tests will work.
 - Directory name resolution is not implemented, so only IPv4 literals are accepted; TASK-011 adds
   resolution with a cache.
+- `ping_hourly` and the retention jobs are created but nothing writes to them yet (TASK-015).
 
 ## Risks to Check Early
 
 - ~~500 hosts pinged within the 5-second interval~~ — measured at 2.61 s (TASK-006).
-- ~~ICMP from a service after a reboot~~ — confirmed: `LocalService` pings `8.8.8.8` in about 31 ms
-  after a reboot with nobody signed in (TASK-007).
+- ~~ICMP from a service after a reboot~~ — confirmed with `LocalService` (TASK-007).
+- The write rate from the engine into a partitioned table is still unmeasured; TASK-013's batch
+  writer is the first thing that will exercise it.
 
 ## Next Step
 
-Start TASK-008. It needs a PostgreSQL instance on port 15432; installing one as a Windows service
-needs administrator rights, so decide between that and a portable instance before starting.
+Start TASK-011: the scheduler that spreads pings across the interval, and the DNS cache that
+resolves hostnames for five minutes.

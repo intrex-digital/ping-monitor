@@ -33,7 +33,7 @@ and the Windows ICMP API through `ctypes`. Full stack and rationale: `docs/ARCHI
 | Python | 3.12 (64-bit) | The `py` launcher also lists a 32-bit 3.15; use the 64-bit 3.12 interpreter explicitly |
 | Node.js | 22 or later | Node.js is needed to build the UI only |
 | npm | 11 or later | Ships with Node.js |
-| PostgreSQL | 17 | Needed from TASK-008 onwards; runs on port 15432 |
+| PostgreSQL | 17 | Development runs a portable instance on `127.0.0.1:15432`; the installed product uses a bundled service |
 
 ## Layout
 
@@ -105,6 +105,36 @@ npm run typecheck
 npm run test
 npm run build
 ```
+
+### Database
+
+Development uses a portable PostgreSQL 17 in `%LOCALAPPDATA%\PingMonitorDev`, listening on
+`127.0.0.1:15432`, so nothing has to be installed as a Windows service. Start and stop it with:
+
+```powershell
+$dev = Join-Path $env:LOCALAPPDATA 'PingMonitorDev'
+& "$dev\pgsql\bin\pg_ctl.exe" -D "$dev\pgdata" -l "$dev\postgres.log" -o '-p 15432 -c listen_addresses=127.0.0.1' start
+& "$dev\pgsql\bin\pg_ctl.exe" -D "$dev\pgdata" stop
+```
+
+The development role, password and database are all `pingmonitor`, on loopback only. Point the
+application somewhere else with `PINGMONITOR_DATABASE_URL`:
+
+```powershell
+$env:PINGMONITOR_DATABASE_URL = 'postgresql+asyncpg://user:password@host:5432/database'
+```
+
+Migrations live in `backend/migrations` and are the only way the schema changes:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m alembic check
+```
+
+The tests marked `integration` use a separate database, `pingmonitor_test`, and run the real
+migrations against it. Override it with `PINGMONITOR_TEST_DATABASE_URL`; when no database is
+reachable those tests skip instead of failing.
 
 ### Network layer checks
 

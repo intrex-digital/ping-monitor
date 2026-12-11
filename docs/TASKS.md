@@ -35,9 +35,9 @@ Tasks are in dependency order.
 
 ## Phase 3: Database
 
-- [ ] **TASK-008** Configure PostgreSQL, SQLAlchemy and Alembic for development.
-- [ ] **TASK-009** Create all tables and daily partitions. *Done: migrations run on an empty database.*
-- [ ] **TASK-010** Add repositories with integration tests.
+- [x] **TASK-008** Configure PostgreSQL, SQLAlchemy and Alembic for development. *Done: PostgreSQL 17.9 on port 15432, async engine and session factory, Alembic reading the URL from the environment.*
+- [x] **TASK-009** Create all tables and daily partitions. *Done: migrations run on an empty database, and `alembic check` reports no drift between the models and the schema.*
+- [x] **TASK-010** Add repositories with integration tests. *Done: hosts, ping results, status events and settings repositories, with 28 integration tests against a real PostgreSQL.*
 
 ## Phase 4: Monitor Engine
 
