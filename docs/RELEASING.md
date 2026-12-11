@@ -1,21 +1,27 @@
 # Releasing PingMonitor
 
-The release artifact is **`installer/output/PingMonitor-Setup.exe`** (about 53 MB). It contains the
-web UI, the Python application, the monitor engine, PostgreSQL 17 and the service wrapper, so a user
-needs nothing else installed.
+The release artifact is **`installer/output/PingMonitor-Setup.exe`** (about 74.6 MB as built for
+1.1.0). It contains the web UI, the Python application, the monitor engine, PostgreSQL 17, the WinSW
+service wrapper and the Visual C++ redistributable, so a user needs nothing else installed.
 
 ## Build it
 
 ```powershell
-pwsh -File installer/scripts/build-installer.ps1
+powershell -ExecutionPolicy Bypass -File installer/scripts/build-installer.ps1
 ```
 
-That runs three steps: builds the web UI and packages the application with PyInstaller, stages the
-PostgreSQL `bin`, `lib` and `share` folders, then compiles `installer/pingmonitor.iss`.
+PowerShell 7 (`pwsh`) works too. The chain:
+
+1. checks that every installer script parses, and rejects a statement that starts with an operator
+   (PowerShell parses a line beginning ` = 'name'` as a command, which is how a broken uninstaller
+   shipped once);
+2. builds the web UI and packages the application with PyInstaller;
+3. stages PostgreSQL's `bin`, `lib` and `share` folders;
+4. compiles `installer/pingmonitor.iss` and checks the output exists.
 
 Requirements on the build machine:
 
-- Python 3.12 with the backend virtual environment (see `README.md`), Node.js and pnpm/npm.
+- Python 3.12 with the backend virtual environment (see `README.md`), Node.js and npm.
 - **Inno Setup 6.** It can be installed normally, or extracted without administrator rights:
 
   ```powershell
@@ -26,59 +32,87 @@ Requirements on the build machine:
 - A PostgreSQL installation to take the binaries from. The private development copy is used by
   default; pass `-PostgresDir "C:\Program Files\PostgreSQL\17"` to use another.
 
-`installer/pgsql/` and `installer/output/` are build products and are ignored by git.
+`installer/pgsql/`, `installer/redist/` and `installer/output/` are build products and are ignored by
+git. `build-installer.ps1` fetches `vc_redist.x64.exe` when it is missing.
+
+## Test it before tagging
+
+1. `python -m pytest`, `ruff check .`, `ruff format --check .`, `mypy .` in `backend/`.
+2. `npx prettier --check .`, `npx eslint .`, `npx tsc --noEmit`, `npx vitest run`, `npx vite build`
+   in `frontend/`.
+3. Start the packaged folder and run the smoke script against it:
+
+   ```powershell
+   cd backend
+   python scripts/qa_smoke.py --base-url http://127.0.0.1:59698 --password "<admin password>"
+   ```
+
+4. The clean-VM checklist below. CI (`.github/workflows/ci.yml`) covers steps 1–2 and an end-to-end
+   run against PostgreSQL on every push; the installer itself is only compiled there.
 
 ## Publish it on GitHub
 
 ```powershell
-git tag -a v1.0.0 -m "PingMonitor 1.0.0"
+git tag -a v1.1.0 -m "PingMonitor 1.1.0"
 git push origin main --tags
-gh release create v1.0.0 installer/output/PingMonitor-Setup.exe `
-  --title "PingMonitor 1.0.0" `
-  --notes-file docs/RELEASE-NOTES-1.0.0.md
+gh release create v1.1.0 installer/output/PingMonitor-Setup.exe `
+  --title "PingMonitor 1.1.0" `
+  --notes-file docs/RELEASE-NOTES-1.1.0.md
 ```
 
 Without the GitHub CLI, create the release in the browser and attach the file.
 
-Suggested release notes are in `docs/RELEASE-NOTES-1.0.0.md`.
-
 ## What the installer does
 
-1. Asks for the address to listen on (`0.0.0.0` by default, so the LAN can reach it), the web port
-   (59698 by default) and the administrator password. The port is checked before the page is
-   accepted.
-2. Copies the application to `%ProgramFiles%\PingMonitor` and PostgreSQL beside it.
-3. Runs `initdb` with a generated superuser password, creates the `pingmonitor` role and database,
-   and stores the connection string protected with Windows DPAPI.
-4. Applies the database schema and sets the administrator password.
-5. Registers the service as `LocalService` with an automatic start, opens the firewall port and adds
-   the shortcuts.
-6. On an upgrade, dumps the database first. On uninstall, asks whether to keep the data.
+1. Asks for the address to listen on (a local IPv4 address, `127.0.0.1`, or `0.0.0.0`), the web port
+   (59698 by default) and the administrator password. The address and the port are checked before the
+   page is accepted.
+2. On an upgrade, stops both services and dumps the database through
+   `PingMonitor.exe --backup-database`, which reads the password from the encrypted configuration. If
+   either fails, nothing is changed.
+3. Copies the application to `%ProgramFiles%\PingMonitor` and PostgreSQL beside it.
+4. Runs `initdb` with a generated superuser password on 15432 or the next free port, creates the
+   `pingmonitor` role and database, and stores the connection string protected with Windows DPAPI.
+5. Applies the database schema, sets the administrator password, registers both services as
+   `LocalService` with an automatic start, opens the firewall port (skipped for a loopback-only
+   dashboard), waits for `/healthz` to report `ready`, and adds the shortcuts.
+   An upgrade asks for the administrator password again and sets it; hosts, history and settings are
+   kept, and the services are re-registered so they pick up the new program and configuration.
+6. On a failure at any of those steps, shows the tail of the log, removes the services it registered,
+   and rolls the files back. A failed install no longer looks like a successful one.
+7. On uninstall, removes both services and the firewall rule, and asks whether to keep the data; only
+   an explicit **No** deletes it.
 
 ## Before the first public release, check these on a clean Windows VM
 
-These have **not** been proved yet — the build machine has no administrator rights and no clean VM:
+These are the checks the build machine cannot do:
 
 - [ ] The installer runs to completion and opens the dashboard at `http://localhost:59698/`.
-- [ ] `sc qc PingMonitor` shows `LocalService` and `AUTO_START`.
+- [ ] `sc qc PingMonitor` and `sc qc PingMonitorDatabase` show `LocalService` and `AUTO_START`.
+- [ ] `Invoke-RestMethod http://127.0.0.1:59698/healthz` reports `status: ready`.
 - [ ] Sign in with the password chosen during setup.
-- [ ] Add a host on another machine through the firewall.
-- [ ] Reboot; the service is `Running` and the log in `%ProgramData%\PingMonitor\logs` continues.
-- [ ] Upgrade to a second build; the backup lands in `%ProgramData%\PingMonitor\backup`.
-- [ ] Uninstall both ways: keeping the data, and deleting it.
+- [ ] Add a host from another machine through the firewall (address `0.0.0.0`).
+- [ ] Install again with a specific LAN address; both that address and `localhost` answer.
+- [ ] Reboot; both services are `Running`, `/healthz` is ready and the log continues.
+- [ ] Upgrade from 1.0.2; hosts, history and settings remain and a dump lands in
+      `%ProgramData%\PingMonitor\backup`.
+- [ ] Uninstall keeping the data, reinstall, and find the data.
+- [ ] Uninstall deleting the data; no service, file or firewall rule remains.
+- [ ] Try an address the machine does not own; the wizard refuses it.
+- [ ] Try a port already in use; the wizard refuses it.
 
 ## Known limitations
 
 - **The executable is unsigned.** Windows SmartScreen will warn on first run. A code-signing
-  certificate removes that; until then the release notes should mention it.
+  certificate removes that; until then the release notes mention it.
 - The installer is exercised only on Windows 10 and 11 x64; the script sets `MinVersion=10.0`.
+- The dashboard speaks plain HTTP (ADR-010).
 
 ## Dependencies bundled for the user
 
-- **PostgreSQL 17.9** — `bin`, `lib` and `share` from the build machine's installation.
+- **PostgreSQL 17.9** — `bin`, `lib` and `share` from the build machine's installation. `pgAdmin 4` is
+  not bundled (it is 690 MB on its own).
 - **Microsoft Visual C++ 2015-2022 Redistributable (x64)** — PostgreSQL is built against it and a
-  machine that has never run a Visual C++ application cannot start it. `build-installer.ps1` fetches
-  `vc_redist.x64.exe` into `installer/redist/` (24 MB, ignored by git) and the setup installs it
-  before copying any file, but only when `vcruntime140.dll`, `vcruntime140_1.dll` or `msvcp140.dll`
-  is missing from `System32`. A clean Windows installation is the case this exists for.
-- **WinSW 2.14.2** — the service wrapper.
+  machine that has never run a Visual C++ application cannot start it. Installed only when
+  `vcruntime140.dll`, `vcruntime140_1.dll` or `msvcp140.dll` is missing from `System32`.
+- **WinSW 2.14.2** — the service wrapper for both services.

@@ -21,6 +21,9 @@ Security is part of every task, not a step before release. Numbers marked *(prop
 - Cookies are `HttpOnly` and `SameSite=Strict`, and `Secure` when HTTPS is used.
 - After 5 failed logins, delay further attempts *(proposed)*. Do not reveal why a login failed.
 - Password reset works only on the host machine, for a Windows administrator.
+- Every login, failed login, block and logout is written to the audit log with the source address.
+- The probe `GET /healthz` is the one deliberate exception to "everything needs a session": it answers
+  only on loopback and tells another machine nothing (`404`).
 
 ## Authorization
 
@@ -30,17 +33,26 @@ Security is part of every task, not a step before release. Numbers marked *(prop
 
 ## Web Requests
 
-- Check the `Origin` header on state-changing requests and WebSocket connections.
-- Accept only expected `Host` header values, to block DNS rebinding.
-- Do not enable cross-origin access.
+- Check the `Origin` header on state-changing requests and WebSocket connections. *(Implemented:
+  `app/core/http_guard.py` refuses a mismatch with 403; the WebSocket checks it too.)*
+- Accept only expected `Host` header values, to block DNS rebinding. *(Implemented: an IP literal,
+  `localhost`, the configured address, the machine name, or a name in `PINGMONITOR_EXTRA_HOSTS`.)*
+- Do not enable cross-origin access. *(No CORS middleware is registered.)*
 - Send a Content Security Policy, `X-Content-Type-Options: nosniff` and `frame-ancestors 'none'`.
-- Disable API documentation pages and debug output in production.
+  *(Implemented, with `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a restrictive
+  `Permissions-Policy`.)*
+- Disable API documentation pages and debug output in production. *(Implemented: `/api/docs` and
+  `/api/openapi.json` exist only when `PINGMONITOR_ENABLE_DOCS` is set; an installed copy never sets
+  it.)*
 
 ## Secrets
 
 - Never put secrets in frontend code, Git, logs, command lines or error messages.
 - Generate a random database password and application key for each installation.
 - Encrypt stored secrets with Windows DPAPI **and** restrict the file to administrators and the service account. Encryption alone does not stop other local users.
+  *(Implemented: machine-scope DPAPI because the service runs as `LocalService`; the config folder is
+  restricted with `icacls` to Administrators, SYSTEM and LocalService. The plaintext application
+  password file that 1.0.x left behind is deleted on install.)*
 
 ## Database
 
@@ -66,10 +78,15 @@ Security is part of every task, not a step before release. Numbers marked *(prop
 | Filename | Never used as a file path |
 | Storage | Processed and not kept |
 
+*Implemented: both limits are enforced in `services/importing.py`; a row whose name, group or notes
+is longer than its column is rejected with a reason rather than truncated or crashed.*
+
 ## Abuse Limits
 
 - Limit how many ping and traceroute tools run at once, their duration and packet count.
-- Enforce a minimum ping interval of 1 second.
+  *(Implemented: 1–20 packets, 30 hops, four concurrent runs; a fifth is `429`.)*
+- Enforce a minimum ping interval of 1 second. *(Implemented: the settings model rejects a lower
+  interval or retry with `422`.)*
 
 ## Windows Host
 
@@ -87,6 +104,10 @@ Security is part of every task, not a step before release. Numbers marked *(prop
 ## Logging
 
 Record logins, failed logins, password changes, host changes, imports and tool use, with time and source IP. Never record passwords or session IDs.
+
+*Implemented: `app/core/audit.py` writes one `key=value` line per action to the `pingmonitor.audit`
+logger, which goes to the same rotating file as the rest of the service log. The source address is
+the client the request came from; no password, token or connection string is ever included.*
 
 ## Known Limitation
 

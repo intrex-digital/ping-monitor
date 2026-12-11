@@ -16,7 +16,8 @@ When it finishes, the dashboard is at `http://localhost:59698/` and monitoring r
 service, so it continues with nobody signed in and after a reboot.
 
 What the first screens look like, what the installer does, and the known limitations are in
-[docs/RELEASE-NOTES-1.0.0.md](docs/RELEASE-NOTES-1.0.0.md). To build the installer yourself, see
+[docs/RELEASE-NOTES-1.1.0.md](docs/RELEASE-NOTES-1.1.0.md). To use the product, read
+[docs/USER-GUIDE.md](docs/USER-GUIDE.md). To build the installer yourself, see
 [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Documents
@@ -32,6 +33,8 @@ Read these before writing code. `RULES.md` applies to everyone, human or AI.
 | [docs/RULES.md](docs/RULES.md) | How code is written here |
 | [docs/TASKS.md](docs/TASKS.md) | The work, in dependency order |
 | [docs/MEMORY.md](docs/MEMORY.md) | Current state of the project |
+| [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | How to use the installed product |
+| [docs/GAP-ANALYSIS.md](docs/GAP-ANALYSIS.md) | What was missing before 1.1.0, and what closed it |
 
 ## Stack
 
@@ -171,29 +174,50 @@ python -m scripts.benchmark_ping --hosts 500 --workers 256 --timeout 1000
 `scripts.ping` is the quickest way to confirm a machine is allowed to send ICMP at all.
 Unit tests never send packets; the tests that do are marked and run with `pytest -m live`.
 
-## Windows service
+## Windows services
 
-The service is the packaged app, wrapped by WinSW so Windows can run it as `LocalService` with
-nobody signed in.
+The supported installation path is the installer. Under it, the application is the packaged app
+wrapped by WinSW so Windows can run it as `LocalService` with nobody signed in. The database is a
+second WinSW service running the bundled PostgreSQL as the same account, and the application service
+depends on it.
+
+The scripts the installer calls can also be run by hand, in this order, from an elevated shell:
 
 ```powershell
-# 1. Build the executable (no administrator needed)
 Set-ExecutionPolicy -Scope Process Bypass
-.\installer\scripts\build-service.ps1
 
-# 2. Register and start the service (run PowerShell as Administrator)
-.\installer\scripts\install-service.ps1 -Targets 192.168.1.1,8.8.8.8 -IntervalSeconds 5
+# 1. Build the application folder (no administrator needed)
+.\installer\scripts\build-app.ps1
 
-# 3. After a reboot, check that it is still pinging
-Get-Service PingMonitor
-Get-Content "$env:ProgramFiles\PingMonitor\logs\service.log" -Tail 20
+# 2. Copy it to Program Files and create the database (administrator)
+.\installer\scripts\init-database.ps1 -BinDir "$env:ProgramFiles\PingMonitor\PostgreSQL\bin"
 
-# 4. Remove it
+# 3. Register and start the service (administrator)
+.\installer\scripts\install-service.ps1 -Port 59698 -HostAddress 127.0.0.1
+
+# 4. Check both services and the readiness probe
+Get-Service PingMonitor, PingMonitorDatabase
+Invoke-RestMethod http://127.0.0.1:59698/healthz
+Get-Content "$env:ProgramData\PingMonitor\logs\service.log" -Tail 20
+
+# 5. Remove them
 .\installer\scripts\uninstall-service.ps1
 ```
 
+`/healthz` answers only from the machine itself and reports whether the database and the engine are
+up. It is what `install-service.ps1` waits for before it reports success.
+
 `get-winsw.ps1` downloads the service wrapper on demand; the download is pinned to WinSW 2.14.2 by
 version and SHA256.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+- backend lint, types and the full test suite against PostgreSQL;
+- frontend format, lint, types, tests and a production build;
+- an end-to-end run of `backend/scripts/qa_smoke.py` against a started application;
+- an advisory dependency audit (`pip-audit`, `npm audit`).
 
 ## Workflow
 

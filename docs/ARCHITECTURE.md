@@ -23,29 +23,38 @@ This document describes **how** PingMonitor works. For what it does and why, see
 Browser (React UI)
    |  REST (commands, queries)     ^  WebSocket (live updates)
    v                               |
-PingMonitor service (Python)
+PingMonitor service (Python, LocalService)
+   |- HTTP edge (Host/Origin guard, security headers)
    |- API layer (FastAPI) ---- serves the built React files
-   |- Services (hosts, import, stats, tools, auth)
+   |- Services (hosts, import, stats, tools, auth, audit log)
    |- Monitor engine (scheduler -> pingers -> state tracker -> writer)
    |        |
    |        v
    |   Windows ICMP API  --->  Monitored hosts
    v
-PingMonitorDB service (PostgreSQL, 127.0.0.1 only)
+PingMonitorDatabase service (PostgreSQL, 127.0.0.1 only, LocalService)
 ```
 
-The backend is one process that serves the API, the web UI and the monitoring engine. Node.js is needed only to build the UI, not on the installed machine.
+The backend is one process that serves the API, the web UI and the monitoring engine. Node.js is
+needed only to build the UI, not on the installed machine.
 
-## Windows Services
+## Windows services
 
-| Service | Runs as | Notes |
-|---|---|---|
-| `PingMonitorDB` | `NetworkService` | PostgreSQL on port 15432, or the next free port |
-| `PingMonitor` | `LocalService` | Depends on `PingMonitorDB` |
+| Service | Host | Runs as | Notes |
+|---|---|---|---|
+| `PingMonitorDatabase` | WinSW 2.14.2 | `LocalService` | PostgreSQL, `127.0.0.1` on 15432 or the next free port |
+| `PingMonitor` | WinSW 2.14.2 | `LocalService` | Depends on `PingMonitorDatabase` |
 
-Both start automatically and restart on failure. A desktop shortcut opens the dashboard in the default browser.
+Both start automatically and restart on failure. A desktop shortcut opens the dashboard in the default
+browser. The database is a child of the wrapper rather than a PostgreSQL service because PostgreSQL 16
+removed the built-in Windows service entry point and refuses to start under an administrative token
+(ADR-012).
 
-## Monitor Engine
+The dashboard listens on the configured address. When that address is not a wildcard, the process also
+listens on `127.0.0.1` through a second socket on the same Uvicorn server, so `localhost` works from the
+machine itself (ADR-014).
+
+## Monitor engine
 
 1. **Scheduler** spreads pings across the interval, so 500 hosts do not fire at once.
 2. **Pingers** call the ICMP API from a bounded thread pool (default 256 workers). Default timeout is 1 second.
@@ -53,20 +62,27 @@ Both start automatically and restart on failure. A desktop shortcut opens the da
    - `Up -> Suspect` after one failure. The host is then retried every 2 seconds.
    - `Suspect -> Down` after 3 consecutive failures.
    - `Suspect` or `Down` -> `Up` after one successful reply.
-4. **Writer** inserts results in batches once per second.
-5. **Publisher** sends changes to connected browsers once per second.
+   It also keeps a five-minute window of results per host, which is what the loss-based warning uses.
+4. **Writer** inserts results in batches once per second; the batch is filtered against the hosts that
+   still exist, so a host deleted mid-ping cannot wedge the queue.
+5. **Publisher** sends a complete snapshot to connected browsers once per second, and only while
+   someone is connected.
 
-The faster retry keeps failure detection within the 15-second target. `Suspect` is internal and shows as Up.
+The faster retry keeps failure detection within the 15-second target. `Suspect` is internal and shows
+as Up. A host removed from the list leaves the tracker and its queued results are dropped.
 
-Hostnames are resolved before pinging and cached for 5 minutes. A resolution failure is recorded as a failed ping with its reason. Version 1 supports IPv4.
+Hostnames are resolved before pinging and cached for 5 minutes. A resolution failure is recorded as a
+failed ping with its reason. Version 1 supports IPv4.
 
-## Network Tools
+## Network tools
 
-- **Ping:** same ICMP module as the monitor, with a limited packet count.
+- **Ping:** the monitor's ICMP module, 1 to 20 packets.
 - **Traceroute:** ICMP requests with TTL 1, 2, 3 and so on, up to 30 hops.
-- Results stream to the browser, where they can be searched and filtered.
-
-Neither tool runs shell commands.
+- A hostname is resolved through the same DNS cache before a run starts, so the Tools screen works with
+  a name as well as an address.
+- At most four runs are in flight; a fifth request is refused with `429`.
+- Results stream to the browser over the live channel, where they can be searched and filtered.
+- Neither tool runs shell commands.
 
 ## Database
 
@@ -79,10 +95,15 @@ Neither tool runs shell commands.
 | `users`, `sessions` | Administrator and logins | Sessions expire |
 | `settings` | Interval, timeout, thresholds | Permanent |
 
-- `ping_results` is partitioned by day. Old data is removed by dropping partitions.
-- At 500 hosts and 5 seconds there are about 8.6 million rows a day, or roughly 5 GB for 7 days (estimate).
+- `ping_results` is partitioned by day. Old data is removed by dropping partitions, after the day has
+  been summarised into `ping_hourly`.
+- At 500 hosts and 5 seconds there are about 8.6 million rows a day, or roughly 5 GB for 7 days
+  (estimate). The API's longest window is 7 days, which is why `ping_hourly` is retained for future
+  reporting but is not read yet.
 - TX is the number sent, RX the number of replies. Loss % = (TX - RX) / TX x 100.
 - Average latency is the sum of reply times divided by RX.
+- A latency chart is aggregated into at most 300 buckets over the selected window, so a 24-hour or
+  7-day chart covers the whole window rather than the newest few minutes.
 - Times are stored in UTC and shown in local time.
 
 ## API
@@ -90,39 +111,73 @@ Neither tool runs shell commands.
 | Method and path | Purpose |
 |---|---|
 | `POST /api/auth/login`, `/logout` | Sign in and out |
+| `GET /api/auth/session` | Who is signed in |
 | `GET, POST /api/hosts` | List and add hosts |
 | `PATCH, DELETE /api/hosts/{id}` | Edit, pause, remove |
-| `POST /api/hosts/import/preview` | Validate a CSV or TSV file |
+| `GET /api/hosts/import/sample` | Download the sample CSV |
+| `POST /api/hosts/import/preview` | Validate a CSV or TSV file (2 MB, 2,000 rows) |
 | `POST /api/hosts/import` | Import the valid rows |
-| `GET /api/hosts/{id}/stats` | TX, RX, loss, latency for a time range |
-| `GET /api/events` | Up/down log with filters |
-| `POST /api/tools/ping`, `/traceroute` | Start a network tool |
+| `GET /api/hosts/{id}/statistics` | TX, RX, loss, latency and chart points for a range |
+| `GET /api/events` | Up/down log with host, state and date filters |
+| `POST /api/tools/ping`, `/traceroute` | Start a network tool (1 to 20 packets, 30 hops) |
+| `GET, PUT /api/settings` | Read and change the monitor settings (interval at least 1 s) |
+| `POST /api/settings/password` | Change the administrator password |
 | `WS /api/live` | Live status and tool output |
+| `GET /api/health` | Session-protected API liveness |
+| `GET /healthz` | Loopback-only readiness: database and engine |
 
-## Installer Flow
+## HTTP edge
 
-1. Check Windows version, disk space and administrator rights.
-2. Ask for IP address (optional), port (default 59698) and admin password.
-3. Check that the port is free.
+`app/core/http_guard.py` runs before every route and socket:
+
+- `Host` must be an IP literal, `localhost`, the configured address or this machine's name, on the
+  configured port. A DNS-rebinding name is refused with `400`.
+- `Origin`, when present, must match the request host for `POST`, `PUT`, `PATCH` and `DELETE`.
+- Every response carries `Content-Security-Policy`, `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a restrictive `Permissions-Policy`.
+- `/api/docs` and `/api/openapi.json` exist only when `PINGMONITOR_ENABLE_DOCS` is set (development).
+- An unknown `/api/*` path answers JSON `404`; it is never the single-page app.
+
+## Installer flow
+
+1. Check Windows version and administrator rights; Inno checks disk space before copying.
+2. Ask for an IPv4 address (a local one, `127.0.0.1`, or `0.0.0.0`), the port (default 59698) and an
+   administrator password of at least 12 characters. Both the address and the port are validated
+   before the page is accepted.
+3. On an upgrade: stop both services and dump the database first, through
+   `PingMonitor.exe --backup-database`, which reads the password from the encrypted configuration.
 4. Copy the application and PostgreSQL binaries to `Program Files`.
-5. Initialise the database in `ProgramData`, with a random password.
-6. Run migrations and create the admin account.
-7. Register and start both services.
-8. Add a firewall rule for the web port and create the shortcut.
+5. Initialise the database in `ProgramData` with a generated password, create the role and database,
+   store the connection string under machine-scope DPAPI, and apply migrations.
+6. Set the administrator password.
+7. Register both services as `LocalService` with an automatic start, open the firewall port (skipped
+   when the dashboard is loopback-only), and wait for `/healthz` to report `ready`.
+8. Add the shortcuts.
 
-**Address setting:** if blank, listen on `0.0.0.0` and show the machine's current IP as the link. If entered, listen on that address and on `127.0.0.1`.
+A failure at any step stops the installer, shows the tail of the relevant log, removes the services it
+had registered, and rolls the files back. A failure is never reported as success.
 
-**Upgrade and uninstall:** upgrades back up the database before migrating. Uninstall asks whether to keep the data.
+**Address setting:** the wizard requires a valid local IPv4 address or `0.0.0.0` (ADR-014). When a
+specific address is entered the process also listens on `127.0.0.1`.
+
+**Upgrade and uninstall:** upgrades back up the database before replacing files. The uninstaller removes
+both services and the firewall rule, and asks whether to keep the data; only an explicit **No** deletes
+it.
 
 ## Security
 
-- All API and WebSocket calls require a valid session, except login.
+- All API and WebSocket calls require a valid session, except signing in and the loopback-only probe.
 - Cookies are `HttpOnly` and `SameSite=Strict`. The WebSocket also checks `Origin`.
-- Repeated failed logins are slowed down.
-- The database password is encrypted with Windows DPAPI, and the config file has restricted permissions.
-- The web UI uses plain HTTP in version 1, so use it only on a trusted network. HTTPS should follow.
+- Repeated failed logins are slowed down and then blocked; every attempt is written to the audit log.
+- Login, logout, password changes, host changes, imports and tool runs are recorded with time and
+  source address under the `pingmonitor.audit` logger. Secrets are never recorded.
+- The database password is encrypted with Windows DPAPI, the configuration folder is restricted to
+  administrators and the service account, and no plaintext password file is left behind.
+- The service log rotates at 10 MB with five files kept.
+- The web UI uses plain HTTP in version 1, so use it only on a trusted network. HTTPS should follow
+  (ADR-010).
 
-## Folder Structure
+## Folder structure
 
 ```
 pingmonitor/
@@ -135,7 +190,7 @@ pingmonitor/
 |  |  |- network/        # ICMP, traceroute, DNS
 |  |  |- models/         # database models
 |  |  |- schemas/        # request and response types
-|  |  |- core/           # config, security, logging
+|  |  |- core/           # config, security, logging, HTTP guard, audit
 |  |  `- main.py
 |  |- migrations/
 |  `- tests/
@@ -149,24 +204,40 @@ pingmonitor/
 |     |- types/
 |     `- utils/
 |- installer/            # Inno Setup, service definitions, scripts
+|- .github/workflows/    # CI: backend, frontend, end-to-end, audit
 `- docs/                 # PRD.md, ARCHITECTURE.md
 ```
 
-## Architectural Rules
+## Architectural rules
 
 - UI components do not call the API directly. They use `services/` through feature hooks.
 - API routes contain no business logic.
 - Only `repositories/` accesses the database.
 - Only `network/` calls Windows networking APIs.
 - The monitor engine works without any browser open.
-- A slow or unavailable database must not stop pinging. Results are buffered up to a fixed limit, and dropped data is logged.
+- A slow or unavailable database must not stop pinging. Results are buffered up to a fixed limit, and
+  dropped data is logged. If the database is down at start up the dashboard still starts, and the
+  engine retries in the background until it can load its hosts.
 - All input is validated on the server.
 - Every database change goes through a migration.
 - The network layer sits behind an interface, so tests can use a fake pinger.
 
 ## Testing
 
-- Unit tests: state changes, statistics, CSV and TSV parsing.
-- Integration tests: API with a real PostgreSQL instance.
-- Load test: 500 simulated hosts at a 5-second interval.
-- Installer test: clean Windows machine, reboot, upgrade and uninstall.
+- Unit tests: state changes, statistics, CSV and TSV parsing, the HTTP guard, settings limits.
+- Integration tests: API and repositories with a real PostgreSQL; skipped when none is reachable.
+- End-to-end: `backend/scripts/qa_smoke.py` drives a running application over HTTP and the WebSocket,
+  and runs in CI against PostgreSQL.
+- The backend suite runs with no database (`pytest`), and CI also runs it with one.
+- Load test: 500 simulated hosts at a 5-second interval (`scripts/benchmark_ping.py`).
+- Installer test: compile in CI; a clean Windows machine is still a manual release check
+  (`docs/RELEASING.md`).
+
+## Known limits
+
+- HTTP only (ADR-010), IPv4 only, one administrator account (ADR-009).
+- `ping_hourly` is written and pruned but not yet exposed by the API; the statistics windows stop at
+  7 days.
+- The UI bundle is a single 757 kB chunk because Recharts is imported eagerly. Route-level imports
+  would reduce it; the build warns, and it is tracked in `docs/MEMORY.md`.
+- Code signing is not configured; SmartScreen warns on first run.

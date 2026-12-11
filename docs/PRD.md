@@ -38,9 +38,10 @@ Give one easy-to-install tool that continuously shows which hosts are up, how we
 
 ### 3. Live monitoring
 - Ping all active hosts concurrently using ICMP.
-- Show each host's status (Up, Down, Paused) and current latency.
+- Show each host's status (Up, Down, Warning, Paused) and current latency.
+- Warning means high latency or packet loss over the last five minutes.
 - Update the dashboard without a page refresh.
-- Show a latency graph for each host.
+- Show a latency graph for each host over 1 hour, 24 hours or 7 days.
 
 ### 4. Ping statistics
 - Packets sent (TX) and received (RX).
@@ -66,7 +67,9 @@ Give one easy-to-install tool that continuously shows which hosts are up, how we
 ### 8. Installation and background operation
 - A single installer sets up the application, database and all required packages.
 - The installer creates the database and its credentials.
-- IP address setting: use the entered address, or the host computer's address if left blank.
+- IP address setting: enter one of the host computer's own addresses, `127.0.0.1` for this computer
+  only, or `0.0.0.0` for every interface. A specific address is also reachable as `localhost` on the
+  machine itself.
 - Port setting: default **59698**, or a user-defined port.
 - Monitoring starts automatically with Windows and runs in the background, without anyone signing in.
 

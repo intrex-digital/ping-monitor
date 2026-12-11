@@ -1,5 +1,9 @@
 # QA Report
 
+> **Historical.** This is the 1.0.2 report. Three of the items it lists as unverified — the uninstaller,
+> the upgrade backup and installer failure handling — were later found to be defects. The current
+> report is `docs/QA-REPORT-1.1.0.md`, and the defect list is `docs/GAP-ANALYSIS.md`.
+
 **Date:** 11 December 2026  
 **Scope:** Phases 1 to 9  
 **Build tested:** `installer/output/PingMonitor/PingMonitor.exe` (44.0 MB), built by `installer/scripts/build-app.ps1`

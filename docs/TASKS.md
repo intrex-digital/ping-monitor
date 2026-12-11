@@ -86,8 +86,37 @@ Tasks are in dependency order.
 
 ## Phase 10: Release
 
-- [ ] **TASK-038** End-to-end tests of the main user flows.
-- [ ] **TASK-039** 24-hour load test with 500 hosts.
-- [ ] **TASK-040** Security and accessibility review.
+- [ ] **TASK-038** End-to-end tests of the main user flows. *Partial: `backend/scripts/qa_smoke.py`
+  drives every HTTP surface and the WebSocket, and CI runs it against PostgreSQL. A browser-driven
+  Playwright suite for the rendered screens is still missing.*
+- [ ] **TASK-039** 24-hour load test with 500 hosts. *Not run. `scripts/benchmark_ping.py` measures the
+  pinger (2.61 s for 500 hosts), not a day of writes and retention.*
+- [ ] **TASK-040** Security and accessibility review. *Partial: every `SECURITY.md` HTTP control is
+  implemented and tested; no independent accessibility audit has been done.*
 - [ ] **TASK-041** Test on clean Windows 10, 11 and Server machines.
-- [ ] **TASK-042** Write the user guide, then check every PRD success criterion.
+- [ ] **TASK-042** Write the user guide, then check every PRD success criterion. *Partial: the guide is
+  `docs/USER-GUIDE.md` and every criterion is walked there; criterion 9 (monitoring after a reboot)
+  still depends on the clean-VM run.*
+
+## Phase 11: Production readiness (1.1.0)
+
+- [x] **TASK-043** Fix the uninstaller and prove the installer scripts are valid at build time. *Done:
+  the stray ` = 'name'` statement is gone; `build-installer.ps1` parses every script and rejects an
+  operator at the start of a statement; the installer compiles at 74.6 MB.*
+- [x] **TASK-044** Make the upgrade backup authenticate, stop the services before replacing files, and
+  make every installer failure fatal with a rolled-back install. *Done: `--backup-database` reads the
+  DPAPI URL; `stop-services.ps1`; `AbortInstall` raises after removing partial services.*
+- [x] **TASK-045** Validate the dashboard address, bind loopback as well, choose a free database port,
+  and remove plaintext credentials from disk. *Done.*
+- [x] **TASK-046** Add the HTTP edge controls from `SECURITY.md`: Host, Origin, headers, docs off,
+  loopback probe, audit log, upload and tool limits, interval floor. *Done, with tests.*
+- [x] **TASK-047** Make the monitor resilient: deleted-host results, database-down start up, log
+  rotation. *Done, with tests.*
+- [x] **TASK-048** Finish the design requirements: loss warning, live host state, log date filter,
+  connection indicator, `aria-live`, card layout, 4-second messages, session expiry. *Done, with tests.*
+- [x] **TASK-049** Aggregate the chart over the whole window and resolve hostnames in the tools. *Done,
+  with tests.*
+- [x] **TASK-050** Add CI and the regression tests for every 1.1.0 fix. *Done: backend, frontend,
+  end-to-end and audit jobs; 17 frontend files and the backend suite green without a database.*
+- [x] **TASK-051** Bring the documents back in step with the product and record ADR-012 to ADR-014.
+  *Done.*

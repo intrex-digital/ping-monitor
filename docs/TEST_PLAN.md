@@ -4,6 +4,10 @@ This defines what **working** means for PingMonitor. Tick a box only after seein
 
 **Type:** `Auto` runs in automated tests. `Manual` needs a person, usually on a Windows machine.
 
+**Status:** the 1.1.0 run is recorded in `docs/QA-REPORT-1.1.0.md`. The automated coverage that exists
+is listed at the end of this file; a box stays empty until the test has actually been run for that
+release.
+
 ## Test Setup
 
 - Clean virtual machines: Windows 10, Windows 11 and Windows Server 2019 or later.
@@ -115,3 +119,29 @@ This defines what **working** means for PingMonitor. Tick a box only after seein
 - No known data loss or security failure.
 - All automated tests, lint and type checks pass.
 - Installation tests pass on all supported Windows versions.
+
+## Added in 1.1.0
+
+These cover the defects found after 1.0.2. `Auto` unless marked.
+
+| ID | Test | Expected result | Where |
+|---|---|---|---|
+| INS-13 | Enter an address the machine does not own | The wizard refuses it | Manual |
+| INS-14 | Upgrade from 1.0.2 | The dump exists in `backup` and the data survives | Manual |
+| INS-15 | Force the database step to fail | Setup stops, removes the service and rolls back | Manual |
+| INS-16 | Uninstall and dismiss the keep-data dialog | The data is kept | Manual |
+| SEC-08 | Send `Host: evil.example` and a foreign `Origin` | `400` and `403` | Auto: `tests/test_http_guard.py` |
+| SEC-09 | Request `/api/docs` on an installed copy | `404` | Auto: `tests/test_http_guard.py` |
+| SEC-10 | Sign in, change a host, run a tool | An audit line with time and client address, no secret | Auto: audit assertions |
+| SEC-11 | Upload 2,001 rows | Refused with a clear message | Auto: `tests/test_importing.py` |
+| SEC-12 | Set a 0.5-second interval | `422` | Auto: `tests/test_settings_validation.py` |
+| MON-10 | Delete a host while it is being pinged | Later flushes still succeed | Auto: `tests/monitor/test_writer.py` |
+| MON-11 | Start with the database down | Dashboard serves; `/healthz` is `degraded`; engine retries | Auto/Manual |
+| LOG-05 | Choose a date range in the log | The request carries `start` | Auto: `src/features/logs/LogsPage.test.tsx` |
+| UI-07 | Take a host down with the dashboard open | An `aria-live` region announces it | Auto: dashboard test |
+| UI-08 | Expire the session | The page returns to the login form | Auto: `SessionExpiryGuard.test.tsx` |
+| UI-09 | Watch a host that drops packets but answers | Warning, not Up | Auto: dashboard test |
+| TOOL-05 | Start a fifth tool run | `429` until one finishes | Auto: `tests/test_tools.py` |
+
+`Auto` means the test exists and passes in CI. The `Manual` rows are the clean-VM checks in
+`docs/RELEASING.md`.
