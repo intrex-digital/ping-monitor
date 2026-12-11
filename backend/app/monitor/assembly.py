@@ -13,6 +13,7 @@ from app.monitor.events import (
     load_open_hosts,
     repository_event_persister,
 )
+from app.monitor.live import LiveHub
 from app.monitor.targets import HostTarget
 from app.monitor.writer import BatchWriter, repository_persister
 from app.network.base import Pinger
@@ -39,6 +40,7 @@ async def build_engine(
     *,
     pinger: Pinger | None = None,
     resolver: DnsCache | None = None,
+    hub: LiveHub | None = None,
     config: EngineConfig | None = None,
 ) -> MonitorEngine:
     """Build an engine that writes to `session_factory`, resuming any outage left open.
@@ -57,6 +59,7 @@ async def build_engine(
             open_hosts=open_hosts,
         ),
         resolver=resolver if resolver is not None else DnsCache(),
+        hub=hub,
         config=config,
     )
 

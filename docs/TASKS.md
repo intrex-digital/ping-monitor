@@ -63,12 +63,12 @@ Tasks are in dependency order.
 
 ## Phase 7: Live Dashboard and History
 
-- [ ] **TASK-024** WebSocket live updates with reconnect.
+- [ ] **TASK-024** WebSocket live updates with reconnect. *Server side done: the hub, the socket with session and Origin checks, and a snapshot a second. The browser reconnect is not written yet.*
 - [ ] **TASK-025** Dashboard with summary cards, warning state and live table.
-- [ ] **TASK-026** Statistics API: TX, RX, success, loss, min, average, max.
+- [x] **TASK-026** Statistics API: TX, RX, success, loss, min, average, max. *Done: one window of 1h, 24h or 7d, with the points for the latency chart.*
 - [ ] **TASK-027** Host detail page with latency chart and time ranges.
-- [ ] **TASK-028** Event log API and Logs page with filters and outage duration.
-- [ ] **TASK-029** Settings page: interval, timeout, thresholds and password.
+- [ ] **TASK-028** Event log API and Logs page with filters and outage duration. *API done: filters by host and state, a date range, and each outage measured, including one still running. The Logs page is not written yet.*
+- [ ] **TASK-029** Settings page: interval, timeout, thresholds and password. *API done, applied to the running engine and loaded again at start up. The Settings page is not written yet.*
 
 ## Phase 8: Network Tools
 

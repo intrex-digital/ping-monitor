@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from app.monitor.events import EventRecorder
+from app.monitor.live import HostStatus, LiveHub, snapshot_of
 from app.monitor.scheduler import DEFAULT_INTERVAL_SECONDS, Scheduler
 from app.monitor.state import StateTracker
 from app.monitor.targets import HostTarget
@@ -73,6 +74,7 @@ class MonitorEngine:
         resolver: DnsCache | None = None,
         tracker: StateTracker | None = None,
         scheduler: Scheduler | None = None,
+        hub: LiveHub | None = None,
         config: EngineConfig | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -80,6 +82,7 @@ class MonitorEngine:
         self._writer = writer
         self._recorder = recorder
         self._resolver = resolver
+        self._hub = hub
         self._tracker = tracker if tracker is not None else StateTracker()
         self._scheduler = scheduler if scheduler is not None else Scheduler()
         self._config = config if config is not None else EngineConfig()
@@ -108,6 +111,40 @@ class MonitorEngine:
         if self._recorder is None:
             return frozenset()
         return self._recorder.open_hosts
+
+    def statuses(self) -> list[HostStatus]:
+        """The current state of every host, as the live channel sends it."""
+        return [
+            HostStatus(
+                host_id=host_id,
+                state=self._tracker.display_state(host_id).value,
+                rtt_ms=self._tracker.last_rtt_ms(host_id),
+                failures=self._tracker.failure_count(host_id),
+            )
+            for host_id in self._tracker.hosts()
+        ]
+
+    def apply_settings(
+        self, *, interval_seconds: float, retry_seconds: float, timeout_ms: int
+    ) -> None:
+        """Take a new interval, retry or timeout without restarting the engine."""
+        self._config = EngineConfig(
+            interval_seconds=interval_seconds,
+            retry_seconds=retry_seconds,
+            timeout_ms=timeout_ms,
+            workers=self._config.workers,
+            tick_seconds=self._config.tick_seconds,
+            flush_seconds=self._config.flush_seconds,
+        )
+
+        now = self._clock()
+        for host_id in self._tracker.hosts():
+            delay = (
+                self._config.retry_seconds
+                if self._tracker.should_retry_soon(host_id)
+                else self._config.interval_seconds
+            )
+            self._scheduler.schedule(host_id, now=now, delay_seconds=delay)
 
     def set_targets(self, targets: Iterable[HostTarget]) -> None:
         """Apply the host list. Safe to call while the engine is running.
@@ -144,6 +181,7 @@ class MonitorEngine:
             async with asyncio.TaskGroup() as group:
                 group.create_task(self._dispatch_loop(stop, loop, pool))
                 group.create_task(self._persist_loop(stop))
+                group.create_task(self._publish_loop(stop))
         finally:
             pool.shutdown(wait=False)
             await self._flush_once()
@@ -176,6 +214,15 @@ class MonitorEngine:
         await self._writer.flush()
         if self._recorder is not None:
             await self._recorder.flush()
+
+    async def _publish_loop(self, stop: asyncio.Event) -> None:
+        """Send the current state to the browsers once a second, and only if anyone is watching."""
+        while not stop.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=self._config.flush_seconds)
+
+            if self._hub is not None and self._hub.subscriber_count > 0:
+                self._hub.publish(snapshot_of(self.statuses()))
 
     def _start_probe(
         self,

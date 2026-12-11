@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.database import dispose_engine
 from app.monitor.assembly import build_engine, load_targets
 from app.monitor.engine import EngineConfig, MonitorEngine
+from app.monitor.live import LiveHub
 from app.monitor.maintenance import MaintenanceService
 from app.network.base import Pinger
 from app.network.dns import DnsCache
@@ -33,18 +34,45 @@ class EngineRunner:
         config: EngineConfig | None = None,
         pinger: Pinger | None = None,
         resolver: DnsCache | None = None,
+        hub: LiveHub | None = None,
         run_maintenance: bool = True,
     ) -> None:
         self._session_factory = session_factory
         self._config = config
         self._pinger = pinger
         self._resolver = resolver
+        self._hub = hub
         self._run_maintenance = run_maintenance
 
         self._engine: MonitorEngine | None = None
         self._stop: asyncio.Event | None = None
         self._engine_task: asyncio.Task[None] | None = None
         self._maintenance_task: asyncio.Task[None] | None = None
+
+    def apply_settings(
+        self,
+        *,
+        interval_seconds: float,
+        retry_seconds: float,
+        timeout_ms: int,
+        failure_threshold: int,
+    ) -> None:
+        """Change the timing and the failure threshold while the engine runs."""
+        if self._engine is None:
+            return
+
+        self._engine.tracker.set_failure_threshold(failure_threshold)
+        self._engine.apply_settings(
+            interval_seconds=interval_seconds,
+            retry_seconds=retry_seconds,
+            timeout_ms=timeout_ms,
+        )
+        logger.info(
+            "settings applied: %g s interval, %d ms timeout, %d failure(s) before down",
+            interval_seconds,
+            timeout_ms,
+            failure_threshold,
+        )
 
     @property
     def engine(self) -> MonitorEngine | None:
@@ -66,6 +94,7 @@ class EngineRunner:
             self._session_factory,
             pinger=self._pinger,
             resolver=self._resolver,
+            hub=self._hub,
             config=self._config,
         )
 

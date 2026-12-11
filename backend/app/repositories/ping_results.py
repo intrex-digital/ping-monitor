@@ -25,6 +25,26 @@ class NewPingResult:
     error: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class PingSummary:
+    """What a window of results adds up to."""
+
+    sent: int
+    received: int
+    min_rtt_ms: float | None
+    avg_rtt_ms: float | None
+    max_rtt_ms: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class LatencyPoint:
+    """One point on the latency chart."""
+
+    sent_at: datetime
+    outcome: str
+    rtt_ms: float | None
+
+
 class PingResultRepository:
     """Writes and reads raw ping results."""
 
@@ -59,6 +79,53 @@ class PingResultRepository:
         )
         result = await self._session.execute(statement)
         return result.scalars().all()
+
+    async def summary_between(self, host_id: int, *, start: datetime, end: datetime) -> PingSummary:
+        """TX, RX and the latency range for a window."""
+        statement = (
+            select(
+                func.count().label("sent"),
+                func.count().filter(PingRecord.outcome == "reply").label("received"),
+                func.min(PingRecord.rtt_ms).label("min_rtt"),
+                func.avg(PingRecord.rtt_ms).label("avg_rtt"),
+                func.max(PingRecord.rtt_ms).label("max_rtt"),
+            )
+            .where(PingRecord.host_id == host_id)
+            .where(PingRecord.sent_at >= start)
+            .where(PingRecord.sent_at < end)
+        )
+        row = (await self._session.execute(statement)).one()
+
+        return PingSummary(
+            sent=int(row.sent),
+            received=int(row.received),
+            min_rtt_ms=None if row.min_rtt is None else float(row.min_rtt),
+            avg_rtt_ms=None if row.avg_rtt is None else float(row.avg_rtt),
+            max_rtt_ms=None if row.max_rtt is None else float(row.max_rtt),
+        )
+
+    async def latency_between(
+        self, host_id: int, *, start: datetime, end: datetime, limit: int = 300
+    ) -> Sequence[LatencyPoint]:
+        """The points of a latency chart, oldest first.
+
+        A window can hold thousands of results, so only the newest `limit` are returned: the chart
+        needs the shape, not every packet.
+        """
+        statement = (
+            select(PingRecord.sent_at, PingRecord.outcome, PingRecord.rtt_ms)
+            .where(PingRecord.host_id == host_id)
+            .where(PingRecord.sent_at >= start)
+            .where(PingRecord.sent_at < end)
+            .order_by(PingRecord.sent_at.desc())
+            .limit(limit)
+        )
+        rows = (await self._session.execute(statement)).all()
+
+        return [
+            LatencyPoint(sent_at=row.sent_at, outcome=row.outcome, rtt_ms=row.rtt_ms)
+            for row in reversed(rows)
+        ]
 
     async def count_between(
         self, host_id: int, *, start: datetime, end: datetime

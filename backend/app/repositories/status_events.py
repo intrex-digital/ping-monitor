@@ -49,6 +49,33 @@ class StatusEventRepository:
         )
         return len(result.scalars().all())
 
+    async def list_filtered(
+        self,
+        *,
+        host_id: int | None = None,
+        open_only: bool | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        limit: int = 200,
+    ) -> Sequence[StatusEvent]:
+        """The log, newest first, with the filters the Logs screen offers."""
+        statement = select(StatusEvent)
+
+        if host_id is not None:
+            statement = statement.where(StatusEvent.host_id == host_id)
+        if open_only is True:
+            statement = statement.where(StatusEvent.up_at.is_(None))
+        elif open_only is False:
+            statement = statement.where(StatusEvent.up_at.is_not(None))
+        if start is not None:
+            statement = statement.where(StatusEvent.down_at >= start)
+        if end is not None:
+            statement = statement.where(StatusEvent.down_at < end)
+
+        statement = statement.order_by(StatusEvent.down_at.desc()).limit(limit)
+        result = await self._session.execute(statement)
+        return result.scalars().all()
+
     async def list_open(self) -> Sequence[StatusEvent]:
         """Every outage that has not been closed, which is what a restart has to reconcile."""
         statement = (

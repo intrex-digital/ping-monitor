@@ -16,11 +16,16 @@ from app.api.auth import router as auth_router
 from app.api.deps import get_current_user
 from app.api.health import router as health_router
 from app.api.hosts import router as hosts_router
+from app.api.live import router as live_router
+from app.api.monitoring import router as monitoring_router
 from app.core.database import get_session_factory
+from app.monitor.live import LiveHub
 from app.monitor.runner import EngineRunner
 from app.services.auth import Authenticator, AuthService
+from app.services.history import HistoryService
 from app.services.hosts import HostService
 from app.services.importing import HostImportService
+from app.services.settings import SettingsService
 from app.services.throttle import LoginThrottle
 
 __all__ = ["app", "create_app"]
@@ -33,12 +38,25 @@ API_PREFIX = "/api"
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     """Start the engine with the API and stop it when the API stops."""
     runner: EngineRunner | None = getattr(application.state, "runner", None)
+    settings_service: SettingsService | None = getattr(application.state, "settings", None)
 
     if runner is None:
         yield
         return
 
     await runner.start()
+
+    # The engine starts on its defaults, so the stored settings are applied straight after, which is
+    # why a restart keeps the interval and thresholds that were saved.
+    if settings_service is not None:
+        stored = await settings_service.read()
+        runner.apply_settings(
+            interval_seconds=stored.interval_seconds,
+            retry_seconds=stored.retry_seconds,
+            timeout_ms=stored.timeout_ms,
+            failure_threshold=stored.failure_threshold,
+        )
+
     try:
         yield
     finally:
@@ -51,11 +69,14 @@ def create_app(
     runner: EngineRunner | None = None,
     host_service: HostService | None = None,
     import_service: HostImportService | None = None,
+    history_service: HistoryService | None = None,
+    settings_service: SettingsService | None = None,
+    live_hub: LiveHub | None = None,
 ) -> FastAPI:
     """Build the application.
 
     A factory keeps importing this module free of side effects, and lets a test pass its own
-    authenticator, services and runner instead of talking to a real database or sending packets.
+    authenticator, services and hub instead of talking to a real database or sending packets.
     """
     application = FastAPI(
         title="PingMonitor",
@@ -66,13 +87,15 @@ def create_app(
     )
 
     session_factory = get_session_factory()
-    resolved_runner = runner if runner is not None else EngineRunner(session_factory)
+    hub = live_hub if live_hub is not None else LiveHub()
+    resolved_runner = runner if runner is not None else EngineRunner(session_factory, hub=hub)
 
     application.state.auth = (
         authenticator if authenticator is not None else AuthService(session_factory)
     )
     application.state.throttle = throttle if throttle is not None else LoginThrottle()
     application.state.runner = resolved_runner
+    application.state.live = hub
     application.state.hosts = (
         host_service
         if host_service is not None
@@ -83,13 +106,23 @@ def create_app(
         if import_service is not None
         else HostImportService(session_factory, monitor=resolved_runner)
     )
+    application.state.history = (
+        history_service if history_service is not None else HistoryService(session_factory)
+    )
+    application.state.settings = (
+        settings_service
+        if settings_service is not None
+        else SettingsService(session_factory, runner=resolved_runner)
+    )
 
     application.include_router(auth_router, prefix=API_PREFIX)
+    application.include_router(live_router, prefix=API_PREFIX)
     # Health is behind the session too: ARCHITECTURE.md allows only signing in without one.
     application.include_router(
         health_router, prefix=API_PREFIX, dependencies=[Depends(get_current_user)]
     )
     application.include_router(hosts_router, prefix=API_PREFIX)
+    application.include_router(monitoring_router, prefix=API_PREFIX)
     return application
 
 

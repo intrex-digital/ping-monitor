@@ -15,7 +15,7 @@ CSV/TSV import.
 The engine now starts with the API (its lifespan), so monitoring happens with no browser open and a
 host change is picked up without a restart.
 
-Next is Phase 7 (live dashboard and history), starting with TASK-024.
+Phase 7 is half done: the backend exists and is tested — the live hub and WebSocket, the statistics API, the event log API and the settings API — but none of the four Phase 7 screens is written, and the browser-side reconnect is part of that missing work.
 
 ## Completed
 

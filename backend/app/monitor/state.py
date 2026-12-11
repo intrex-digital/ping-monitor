@@ -68,6 +68,12 @@ class StateTracker:
         """How many consecutive failures mark a host down."""
         return self._failure_threshold
 
+    def set_failure_threshold(self, threshold: int) -> None:
+        """Change how many failures mark a host down, without losing current state."""
+        if threshold < 1:
+            raise ValueError("the failure threshold must be at least 1")
+        self._failure_threshold = threshold
+
     def register(self, host_id: int, *, paused: bool = False) -> None:
         """Start tracking a host. An existing host keeps its state."""
         if host_id in self._statuses:
