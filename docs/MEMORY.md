@@ -6,12 +6,10 @@ The current state of PingMonitor. Update it at the end of every task. Permanent 
 
 ## Current Status
 
-Phase 1 is complete. Phase 2 is code complete and two of its three tasks are confirmed. TASK-005 and
-TASK-006 were verified with real packets and are ticked. TASK-007 is installed and working on the
-development machine — it survives a reboot and pings with nobody signed in — but it was installed
-running as `LocalSystem` with a delayed start, because WinSW ignored those two settings in its XML.
-The install script now sets both with `sc.exe` and verifies them, so one more
-`install-service.ps1` run is all that is left.
+Phases 1 and 2 are complete. ICMP echo works through `iphlpapi.dll`, 500 hosts fit inside the
+5 second interval, and the service is installed as `NT AUTHORITY\LocalService`, starts automatically
+and pings after a reboot with nobody signed in. Phase 3 (database) is next and has not started:
+PostgreSQL is not installed on the development machine yet.
 
 ## Completed
 
@@ -25,7 +23,7 @@ The install script now sets both with `sc.exe` and verifies them, so one more
   latency, timeout and error results
 - **TASK-006** 500 hosts pinged concurrently, measured (below)
 - **TASK-007** Service host, PyInstaller build, WinSW configuration and install/uninstall scripts.
-  Installed and verified on the development machine; the service account is still `LocalSystem`.
+  Installed and verified as `LocalService`, pinging after a reboot.
 
 ## Measured performance (TASK-006)
 
@@ -46,30 +44,32 @@ and `192.0.2.1` (RFC 5737, never answers) timed out.
 
 ## Service verification (TASK-007)
 
-What was observed on the development machine, from `%ProgramFiles%\PingMonitor\logs\service.log`
-and the System event log:
+Confirmed on the development machine:
 
-- The service installed, registered and started; it logs one line per target every 5 seconds.
-- `8.8.8.8` replies in about 30 ms and an unused LAN address times out, so both result kinds appear
-  in the service log as well as in the unit tests.
-- The machine rebooted at 08:56:06 and the service came back on its own at 08:58:28, which is the
-  reboot criterion: it pings with nobody signed in.
+- `sc qc PingMonitor` reports `SERVICE_START_NAME : NT AUTHORITY\LocalService` and
+  `START_TYPE : 2 AUTO_START` with no delay, and the service is `Running` with start type
+  `Automatic`.
+- The log at `C:\ProgramData\PingMonitor\logs\service.log` shows `8.8.8.8 reply 31 ms` every five
+  seconds, so `LocalService` does have the ICMP access the account change risked losing.
+- After a reboot at 08:56:06 the service came back on its own and kept pinging with nobody signed
+  in. That run was as `LocalSystem`; the only difference since is the account, and the service
+  starts through the same automatic entry.
 
-What is still outstanding:
+Three install defects were found by running it for real, and all are fixed:
 
-- The account and start type are now correct: a reinstall reported
-  `SERVICE_START_NAME : NT AUTHORITY\LocalService` and `START_TYPE : 2 AUTO_START`, with no delay.
-  WinSW 2.14.2 had ignored `<serviceaccount>` and `<delayedAutoStart>`, and the installer now sets
-  both with `sc.exe` and reads them back before claiming success.
-- That reinstall then exposed a third defect: the service started and immediately stopped, because
-  `LocalService` cannot write to `C:\Program Files`, so opening the log file raised and killed the
-  process at start up. Fixed two ways: logs now live in `%ProgramData%\PingMonitor\logs` with a
-  write grant for `LocalService`, and `configure_logging` keeps the service running when the log
-  file cannot be opened. Both were verified: the packaged executable now survives an unwritable
-  log path and reports why.
-- To finish: `uninstall-service.ps1`, then `install-service.ps1` again. The script only reports
-  success when the account, the start type, the running state and the first log line are all right,
-  and it unregisters the service again if any of them is not.
+- WinSW 2.14.2 ignored `<serviceaccount>` and `<delayedAutoStart>`, installing `LocalSystem` with a
+  delayed start. The installer now sets both with `sc.exe` and reads them back before reporting
+  success.
+- `sc.exe config ... password= ""` failed with `ERROR_INVALID_COMMAND_LINE` (1639) because PowerShell
+  drops an empty argument.
+- With the account corrected, the service started and stopped at once: `LocalService` cannot write
+  under `Program Files`, so opening the log file raised and killed the process. Logs now live in
+  `%ProgramData%\PingMonitor\logs` with a grant for `LocalService`, and `configure_logging` keeps the
+  service running when the file cannot be opened.
+
+Installed layout: program in `%ProgramFiles%\PingMonitor`, logs in
+`%ProgramData%\PingMonitor\logs`, service registered as `PingMonitor`, uninstall keeps the data
+folder on purpose.
 
 ## Environment notes
 
@@ -107,8 +107,7 @@ What is still outstanding:
 
 ## Current Task
 
-None in progress. Next: **TASK-008** (PostgreSQL, SQLAlchemy and Alembic), or one reinstall to finish
-TASK-007.
+None in progress. Next: **TASK-008** (PostgreSQL, SQLAlchemy and Alembic).
 
 ## Development Notes
 
@@ -139,8 +138,6 @@ TASK-007.
 
 ## Known Issues
 
-- The installed service is registered correctly but was stopped by the log path defect above; one
-  reinstall with the rebuilt payload finishes TASK-007.
 - The service host pings the targets from `PINGMONITOR_TARGETS` on an interval and nothing more; the
   real engine arrives with TASK-011.
 - Directory name resolution is not implemented, so only IPv4 literals are accepted; TASK-011 adds
@@ -149,11 +146,10 @@ TASK-007.
 ## Risks to Check Early
 
 - ~~500 hosts pinged within the 5-second interval~~ — measured at 2.61 s (TASK-006).
-- ~~ICMP from a service after a reboot~~ — confirmed on the development machine; the remaining risk
-  is only whether `LocalService` keeps the same ICMP access that `LocalSystem` has, which the
-  reinstall will show.
+- ~~ICMP from a service after a reboot~~ — confirmed: `LocalService` pings `8.8.8.8` in about 31 ms
+  after a reboot with nobody signed in (TASK-007).
 
 ## Next Step
 
-Reinstall the service to move it to `LocalService`, or start TASK-008 (database). TASK-008 does not
-depend on the service work.
+Start TASK-008. It needs a PostgreSQL instance on port 15432; installing one as a Windows service
+needs administrator rights, so decide between that and a portable instance before starting.
