@@ -53,6 +53,9 @@ Source: "scripts\test-port.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\init-database.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\install-service.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\uninstall-service.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+; PostgreSQL will not start without the Microsoft Visual C++ runtime. It ships inside the setup and
+; is installed only when it is missing, before a single file is copied.
+Source: "redist\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Icons]
 Name: "{group}\PingMonitor"; Filename: "http://localhost:{code:GetPort}/"
@@ -166,6 +169,48 @@ begin
   end;
 end;
 
+{ PostgreSQL is built against the Microsoft Visual C++ runtime, and a machine that has never had a
+  Visual C++ application cannot start it. Windows 10 and 11 usually have it; a clean virtual machine
+  often does not, which is why it is bundled rather than assumed. }
+function VcRuntimeMissing: Boolean;
+var
+  System32: String;
+begin
+  System32 := ExpandConstant('{sys}\');
+  Result :=
+    (not FileExists(System32 + 'vcruntime140.dll')) or
+    (not FileExists(System32 + 'vcruntime140_1.dll')) or
+    (not FileExists(System32 + 'msvcp140.dll'));
+end;
+
+{ Returns an empty string on success, or the reason the runtime could not be installed. }
+function InstallVcRuntime: String;
+var
+  Code: Integer;
+  Redist: String;
+begin
+  Result := '';
+
+  if not VcRuntimeMissing then
+    Exit;
+
+  ExtractTemporaryFile('vc_redist.x64.exe');
+  Redist := ExpandConstant('{tmp}\vc_redist.x64.exe');
+
+  WizardForm.StatusLabel.Caption := 'Installing the Microsoft Visual C++ runtime...';
+
+  if not Exec(Redist, '/install /quiet /norestart', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+  begin
+    Result := 'The Microsoft Visual C++ runtime could not be started.';
+    Exit;
+  end;
+
+  { 0 installed, 3010 installed and a restart is pending, 1638 a newer version is already present. }
+  if (Code <> 0) and (Code <> 3010) and (Code <> 1638) then
+    Result := 'The Microsoft Visual C++ runtime could not be installed (code ' + IntToStr(Code) +
+      '). PostgreSQL cannot start without it.';
+end;
+
 { Upgrade path: if this is an upgrade, a database dump is taken first, so an interrupted upgrade can
   be rolled back by hand. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -174,6 +219,13 @@ var
   DataRoot, Backup, PgDump, Args: String;
 begin
   Result := '';
+
+  { Checked before anything is copied, so a machine that cannot run PostgreSQL is caught while the
+    install can still stop cleanly. }
+  Result := InstallVcRuntime;
+  if Result <> '' then
+    Exit;
+
   DataRoot := ExpandConstant('{commonappdata}\{#AppName}');
 
   if FileExists(ExpandConstant('{app}\PingMonitorService.exe')) then

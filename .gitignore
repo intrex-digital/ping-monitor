@@ -49,3 +49,6 @@ Desktop.ini
 
 # Bundled PostgreSQL, copied in by installer/scripts/build-installer.ps1
 installer/pgsql/
+
+# The Visual C++ redistributable, downloaded by installer/scripts/build-installer.ps1
+installer/redist/

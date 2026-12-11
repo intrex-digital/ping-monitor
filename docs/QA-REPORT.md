@@ -84,13 +84,26 @@ These need something this machine does not have. They are **not** claimed as wor
 
 | Item | Blocked by | How to verify |
 |---|---|---|
-| Inno Setup script compiles | Inno Setup 6 is not installed | `iscc installer\pingmonitor.iss`, then install on a clean VM |
-| Service registers as `LocalService` and survives a reboot | no administrator rights | `installer/scripts/install-service.ps1`, reboot, `sc qc PingMonitor` |
+| Inno Setup script compiles | ~~Inno Setup 6 is not installed~~ — resolved: extracted portably with `/PORTABLE=1`, and it compiles with no warnings | `installer/scripts/build-installer.ps1` |
+| A clean machine can install it | no administrator rights; **one clean-VM attempt has been made and failed at PostgreSQL start** — the Microsoft Visual C++ runtime was missing. The redistributable is now bundled and installed before any file is copied, so this needs a retest. | install on a clean VM, confirm the dashboard opens |
+| Service registers as `LocalService` and survives a reboot | no administrator rights | `sc qc PingMonitor` after install, then reboot |
 | Firewall rule admits the port from another machine | no administrator rights | `netsh advfirewall firewall show rule name="PingMonitor"` |
-| `initdb` and the generated credentials on a fresh machine | no administrator rights | run the installer on a clean VM |
 | Upgrade backup, uninstall with keep-data | needs an installed copy | install, upgrade with a second build, then uninstall twice |
 | 24-hour run and the load test (TASK-041) | time | run for a day with 500 hosts and compare with the 2.61 s baseline |
 | Accessibility and security review (TASK-039, 040) | not started | see Phase 10 |
+
+### Field evidence from that clean-VM attempt
+
+The install ran, copied its files and reached the database step, then stopped because PostgreSQL
+would not start. That is useful: it shows the wizard, the file copy and the step ordering work, and it
+found the one dependency that a build machine always hides — its own Visual C++ runtime. Two changes
+came out of it:
+
+- `vc_redist.x64.exe` (14.44.35211) is bundled and installed from `PrepareToInstall`, before any file
+  is copied, so a failure leaves the machine untouched. It runs only when `vcruntime140.dll`,
+  `vcruntime140_1.dll` or `msvcp140.dll` is missing.
+- `init-database.ps1` checks the same three files and fails with a sentence a person can act on,
+  instead of "the database server could not be started".
 
 ## 6. Conclusion
 

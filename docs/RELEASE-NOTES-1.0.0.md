@@ -43,8 +43,6 @@ keeps watching with nobody signed in and starts again after a reboot.
 ## Known limitations
 
 - **The installer is not code-signed.** SmartScreen warns on first run; the steps above get past it.
-- The Microsoft Visual C++ runtime is normally already present on Windows 10 and 11. If PostgreSQL
-  will not start, install `vc_redist.x64.exe` from Microsoft.
 - Only one administrator account exists, by design.
 - The dashboard speaks plain HTTP on the local network. Do not expose port 59698 to the internet.
 

@@ -265,6 +265,13 @@ Decisions worth knowing:
   implementation. `websockets==17.4` is now pinned and in the build. Found by starting the packaged
   application, not by a test — see `docs/QA-REPORT.md`.
 - **An upgrade dumps the database before replacing files**, and the uninstaller asks about the data.
+- **The Microsoft Visual C++ runtime is bundled and installed only when it is missing.** PostgreSQL is
+  built against it, and a clean Windows installation does not have it: the first attempt at running
+  the installer on a virtual machine failed exactly there, with PostgreSQL refusing to start.
+  `vc_redist.x64.exe` is fetched into `installer/redist/` by `build-installer.ps1`, marked `dontcopy`,
+  and installed from `PrepareToInstall` — before a single file is copied — after checking
+  `vcruntime140.dll`, `vcruntime140_1.dll` and `msvcp140.dll`. `init-database.ps1` repeats the check so
+  a manual run fails with a sentence rather than a bare start-up error.
 - **The installer compiles to `installer/output/PingMonitor-Setup.exe`, about 53 MB**, with Inno Setup
   6.7.4 extracted portably (`/PORTABLE=1`, no administrator rights needed) and PostgreSQL 17.9
   reduced to `bin`, `lib` and `share` — the `pgAdmin 4` folder alone is 690 MB and is not bundled.

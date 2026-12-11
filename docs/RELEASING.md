@@ -71,7 +71,14 @@ These have **not** been proved yet — the build machine has no administrator ri
 
 - **The executable is unsigned.** Windows SmartScreen will warn on first run. A code-signing
   certificate removes that; until then the release notes should mention it.
-- **The Microsoft Visual C++ runtime may be needed.** If PostgreSQL fails to start on a clean
-  Windows installation, install `vc_redist.x64.exe` from Microsoft, or bundle it in the installer
-  and run it before `initdb`.
 - The installer is exercised only on Windows 10 and 11 x64; the script sets `MinVersion=10.0`.
+
+## Dependencies bundled for the user
+
+- **PostgreSQL 17.9** — `bin`, `lib` and `share` from the build machine's installation.
+- **Microsoft Visual C++ 2015-2022 Redistributable (x64)** — PostgreSQL is built against it and a
+  machine that has never run a Visual C++ application cannot start it. `build-installer.ps1` fetches
+  `vc_redist.x64.exe` into `installer/redist/` (24 MB, ignored by git) and the setup installs it
+  before copying any file, but only when `vcruntime140.dll`, `vcruntime140_1.dll` or `msvcp140.dll`
+  is missing from `System32`. A clean Windows installation is the case this exists for.
+- **WinSW 2.14.2** — the service wrapper.

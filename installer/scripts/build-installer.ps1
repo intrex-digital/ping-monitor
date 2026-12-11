@@ -33,6 +33,21 @@ $installerDir = Join-Path $repoRoot 'installer'
 $staged = Join-Path $installerDir 'pgsql'
 $output = Join-Path $installerDir 'output\PingMonitor-Setup.exe'
 
+# The Visual C++ runtime ships inside the setup, because PostgreSQL will not start without it and a
+# clean machine often lacks it. It is 24 MB, so it is fetched once and ignored by git.
+$redist = Join-Path $installerDir 'redist\vc_redist.x64.exe'
+if (-not (Test-Path -LiteralPath $redist)) {
+    Write-Host '=== 0. fetching the Visual C++ redistributable (24 MB) ==='
+    New-Item -ItemType Directory -Path (Split-Path $redist) -Force | Out-Null
+    $previous = [Net.ServicePointManager]::SecurityProtocol
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    try {
+        Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $redist -UseBasicParsing -TimeoutSec 300
+    } finally {
+        [Net.ServicePointManager]::SecurityProtocol = $previous
+    }
+}
+
 if (-not (Test-Path -LiteralPath $Iscc)) {
     $known = @(
         (Join-Path ${env:ProgramFiles} 'Inno Setup 6\ISCC.exe'),

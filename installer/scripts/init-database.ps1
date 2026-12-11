@@ -38,6 +38,15 @@ if (-not (Test-Path -LiteralPath $initdb)) {
     throw "initdb.exe was not found in $BinDir"
 }
 
+# PostgreSQL will not start without the Visual C++ runtime. The setup installs it before this script
+# runs; the check stays here so a manual run fails with a clear sentence instead of a bare
+# "the database server could not be started".
+$missingRuntime = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') |
+    Where-Object { -not (Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32\$_")) }
+if ($missingRuntime) {
+    throw "The Microsoft Visual C++ runtime is missing ($($missingRuntime -join ', ')). Install vc_redist.x64.exe, which the setup bundles, and run this script again."
+}
+
 New-Item -ItemType Directory -Path (Join-Path $DataRoot 'logs') -Force | Out-Null
 New-Item -ItemType Directory -Path $configDir -Force | Out-Null
 
