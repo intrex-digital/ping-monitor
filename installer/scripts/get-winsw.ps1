@@ -14,7 +14,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Destination = (Join-Path $PSScriptRoot '..\services\bin\WinSW-x64.exe'),
+    [string]$Destination = '',
 
     # WinSW 2.14.2 is the version this project was built and tested against.
     [string]$Url = 'https://github.com/winsw/winsw/releases/download/v2.14.2/WinSW-x64.exe',
@@ -22,6 +22,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+if (-not $Destination) {
+    $Destination = Join-Path $PSScriptRoot '..\services\bin\WinSW-x64.exe'
+}
 
 $target = [IO.Path]::GetFullPath($Destination)
 

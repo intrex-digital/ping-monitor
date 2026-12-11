@@ -1,16 +1,19 @@
 <#
-.SYNOPSIS
-    Stops and unregisters the PingMonitor service and closes the firewall port.
-
-.DESCRIPTION
-    Only the service, the firewall rule and the program files are touched. The monitoring history and
-    the encrypted settings under ProgramData are left for the uninstaller to ask about, so this script
-    is safe to run on its own.
-
-    Must run as an administrator.
-
-.EXAMPLE
-    pwsh -File installer/scripts/uninstall-service.ps1
+# .SYNOPSIS
+#     Stops and unregisters the PingMonitor services and closes the firewall port.
+#
+# .DESCRIPTION
+#     Removes both the application service (PingMonitor) and the database service
+#     (PingMonitorDatabase). It is idempotent: a service that is not installed is skipped, so it can
+#     be run from the uninstaller, from a failed install, or by hand.
+#
+#     Only the services and the firewall rule are touched. The monitoring history and the encrypted
+#     settings under ProgramData are left for the uninstaller to ask about.
+#
+#     Must run as an administrator.
+#
+# .EXAMPLE
+#     pwsh -File installer/scripts/uninstall-service.ps1
 #>
 #Requires -RunAsAdministrator
 [CmdletBinding()]
@@ -20,41 +23,59 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$serviceName = 'PingMonitor'
-# The application service is not much use without it, so it goes too.
- = 'PingMonitorDatabase'
-$serviceExe = Join-Path $InstallRoot 'PingMonitorService.exe'
+# The database service first: the application service depends on it, and Windows refuses to delete a
+# service another service still depends on.
+$services = @(
+    @{ Name = 'PingMonitor'; Wrapper = 'PingMonitorService.exe' },
+    @{ Name = 'PingMonitorDatabase'; Wrapper = 'PingMonitorDatabase.exe' }
+)
 
-if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
-    Write-Host "Stopping $serviceName"
-    Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
+function Wait-ServiceGone {
+    param([string]$Name, [int]$Seconds = 15)
 
-    if (Test-Path -LiteralPath $serviceExe) {
-        & $serviceExe uninstall 2>&1 | Write-Host
-    } else {
-        & sc.exe delete $serviceName | Write-Host
+    for ($i = 0; $i -lt ($Seconds * 2); $i++) {
+        if ($null -eq (Get-Service -Name $Name -ErrorAction SilentlyContinue)) {
+            return $true
+        }
+        Start-Sleep -Milliseconds 500
     }
-
-    # sc.exe returns 1060 when the service was not there, which is fine here.
-    if ($LASTEXITCODE -notin 0, 1060) {
-        throw "Could not remove the service (exit code $LASTEXITCODE)"
-    }
-} else {
-    Write-Host "No $serviceName service is installed."
+    return $false
 }
 
-if (Get-Service -Name $databaseService -ErrorAction SilentlyContinue) {
-    Write-Host "Stopping and removing $databaseService"
-    Stop-Service -Name $databaseService -Force -ErrorAction SilentlyContinue
-    & sc.exe delete $databaseService | Out-Null
-    if ($LASTEXITCODE -notin 0, 1060) {
-        Write-Warning "Could not remove $databaseService (exit code $LASTEXITCODE)"
+$failed = @()
+
+foreach ($service in $services) {
+    $name = $service.Name
+    $existing = Get-Service -Name $name -ErrorAction SilentlyContinue
+    if ($null -eq $existing) {
+        Write-Host "No $name service is installed."
+        continue
+    }
+
+    Write-Host "Stopping $name"
+    Stop-Service -Name $name -Force -ErrorAction SilentlyContinue
+
+    # The WinSW wrapper unregisters cleanly when it is still there; sc.exe is the fallback for an
+    # install that stopped before the wrapper was copied.
+    $wrapper = Join-Path $InstallRoot $service.Wrapper
+    if (Test-Path -LiteralPath $wrapper) {
+        & $wrapper uninstall 2>&1 | Write-Host
+    }
+    if ($null -ne (Get-Service -Name $name -ErrorAction SilentlyContinue)) {
+        & sc.exe delete $name 2>&1 | Write-Host
+    }
+
+    if (-not (Wait-ServiceGone -Name $name)) {
+        $failed += $name
     }
 }
 
-if (-not $PSBoundParameters.ContainsKey('InstallRoot')) {
-    Write-Host 'Removing the firewall rule'
-    & netsh.exe advfirewall firewall delete rule name="PingMonitor" | Out-Null
+Write-Host 'Removing the firewall rule'
+& netsh.exe advfirewall firewall delete rule name="PingMonitor" 2>&1 | Out-Null
+
+if ($failed.Count -gt 0) {
+    throw "The service(s) $($failed -join ', ') are still registered. A reboot may be needed before they can be removed."
 }
 
-Write-Host 'The service is gone. Data under ProgramData was left alone.'
+Write-Host 'The services are gone. Data under ProgramData was left alone.'
+exit 0

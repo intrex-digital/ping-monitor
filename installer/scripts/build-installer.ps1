@@ -18,7 +18,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Python = (Join-Path $PSScriptRoot '..\..\backend\.venv\Scripts\python.exe'),
+    [string]$Python = '',
     [string]$Iscc = (Join-Path $env:LOCALAPPDATA 'Programs\InnoSetup\ISCC.exe'),
     #: An installed PostgreSQL to take bin, lib and share from. The private development copy is the
     #: default so a first build works on a machine that followed README.md.
@@ -27,6 +27,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# $PSScriptRoot is empty while parameter defaults are bound in Windows PowerShell 5.1, so the
+# interpreter path is filled in here instead of in the param block.
+if (-not $Python) {
+    $Python = Join-Path $PSScriptRoot '..\..\backend\.venv\Scripts\python.exe'
+}
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $installerDir = Join-Path $repoRoot 'installer'
@@ -66,6 +72,36 @@ if (-not $SkipApp) {
     & (Join-Path $PSScriptRoot 'build-app.ps1') -Python $Python
     if ($LASTEXITCODE -ne 0) { throw "The application build failed with exit code $LASTEXITCODE" }
 }
+
+Write-Host '=== 2a. checking every installer script parses ==='
+# A missing variable name in a script is a runtime error at the worst possible moment. Parsing them
+# here turns it into a build failure instead.
+$parseFailed = $false
+foreach ($script in Get-ChildItem -Path (Join-Path $installerDir 'scripts') -Filter *.ps1) {
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors)
+    if ($errors.Count -gt 0) {
+        $parseFailed = $true
+        foreach ($parseError in $errors) {
+            Write-Host "  $($script.Name): line $($parseError.Extent.StartLineNumber): $($parseError.Message)"
+        }
+    }
+
+    # PowerShell parses a line such as ` = 'name'` as a *command* named `=`, so a missing variable
+    # name is not a parse error. It fails at run time, which is how a broken uninstaller shipped.
+    $badCommands = $ast.FindAll({
+        param($node)
+        $node -is [System.Management.Automation.Language.CommandAst] -and
+            $node.GetCommandName() -match '^[=+\-*/%!&|]+$'
+    }, $true)
+    foreach ($bad in $badCommands) {
+        $parseFailed = $true
+        Write-Host "  $($script.Name): line $($bad.Extent.StartLineNumber): a statement starts with the operator '$($bad.GetCommandName())'"
+    }
+}
+if ($parseFailed) { throw 'At least one installer script does not parse; fix it before building.' }
+Write-Host 'All installer scripts parse.'
 
 Write-Host '=== 2. staging PostgreSQL ==='
 if (-not (Test-Path -LiteralPath (Join-Path $PostgresDir 'bin\initdb.exe'))) {

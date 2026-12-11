@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PingMonitor"
-#define AppVersion "1.0.2"
+#define AppVersion "1.1.0"
 #define AppPublisher "PingMonitor"
 #define ServiceName "PingMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=1.0.2.0
+VersionInfoVersion=1.1.0.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -43,6 +43,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 UninstallDisplayName={#AppName}
 CloseApplications=yes
+; The program, PostgreSQL and a week of results. Inno checks it before copying a file.
+ExtraDiskSpaceRequired=419430400
 
 [Files]
 Source: "output\PingMonitor\*"; DestDir: "{app}\PingMonitor"; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -50,6 +52,8 @@ Source: "pgsql\*"; DestDir: "{app}\PostgreSQL"; Flags: recursesubdirs createalls
 Source: "services\bin\WinSW-x64.exe"; DestDir: "{app}"; DestName: "PingMonitorService.exe"
 Source: "services\PingMonitor.xml"; DestDir: "{app}"; DestName: "PingMonitorService.xml"
 Source: "scripts\test-port.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "scripts\test-address.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "scripts\stop-services.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\init-database.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\install-service.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\uninstall-service.ps1"; DestDir: "{app}"
@@ -168,6 +172,19 @@ begin
     begin
       MsgBox('Enter an address, or 0.0.0.0 to listen everywhere.', mbError, MB_OK);
       Result := False;
+      Exit;
+    end;
+
+    ExtractTemporaryFile('test-address.ps1');
+    Script := ExpandConstant('{tmp}\test-address.ps1');
+    if RunPowerShell(Script, '-Address "' + Trim(AddressPage.Values[0]) + '"', Code) and (Code <> 0) then
+    begin
+      if Code = 1 then
+        MsgBox('That is not an IPv4 address. Enter an address such as 192.168.1.20, 127.0.0.1 or 0.0.0.0.', mbError, MB_OK)
+      else
+        MsgBox('This machine does not have the address ' + Trim(AddressPage.Values[0]) + '. Enter one of its own addresses, 127.0.0.1, or 0.0.0.0.', mbError, MB_OK);
+      Result := False;
+      Exit;
     end;
   end
   else if CurPageID = PortPage.ID then
@@ -245,12 +262,31 @@ begin
       '). PostgreSQL cannot start without it.';
 end;
 
-{ Upgrade path: if this is an upgrade, a database dump is taken first, so an interrupted upgrade can
-  be rolled back by hand. }
+{ Removes the services a failed install left behind, so the machine is not left with a service
+  pointing at files that the rollback is about to delete. }
+procedure RemovePartialInstall;
+var
+  Code: Integer;
+  Script: String;
+begin
+  Script := ExpandConstant('{app}\uninstall-service.ps1');
+  if FileExists(Script) then
+    RunPowerShell(Script, '', Code);
+end;
+
+{ Stops the install with an explanation and takes the partial install with it. }
+procedure AbortInstall(Message: String);
+begin
+  RemovePartialInstall;
+  RaiseException(Message);
+end;
+
+{ Upgrade path: if this is an upgrade, stop the services, dump the database, and only then let the
+  installer replace files. A failure here leaves the machine exactly as it was. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
-  DataRoot, Backup, PgDump, Args: String;
+  DataRoot, Backup, PgDump, AppExe, Script, Detail: String;
 begin
   Result := '';
 
@@ -261,22 +297,40 @@ begin
     Exit;
 
   DataRoot := ExpandConstant('{commonappdata}\{#AppName}');
+  AppExe := ExpandConstant('{app}\PingMonitor\PingMonitor.exe');
+  PgDump := ExpandConstant('{app}\PostgreSQL\bin\pg_dump.exe');
 
-  if FileExists(ExpandConstant('{app}\PingMonitorService.exe')) then
+  if FileExists(AppExe) then
   begin
     ForceDirectories(DataRoot + '\backup');
     Backup := DataRoot + '\backup\before-upgrade-' +
       GetDateTimeString('yyyymmdd-hhnnss', '-', ':') + '.dump';
-    PgDump := ExpandConstant('{app}\PostgreSQL\bin\pg_dump.exe');
 
-    if FileExists(PgDump) then
+    if not FileExists(PgDump) then
     begin
-      Args := '-h 127.0.0.1 -p 15432 -U pingmonitor -Fc -f "' + Backup + '" pingmonitor';
-      if not Exec(PgDump, Args, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-      begin
-        Result := 'The backup before upgrading failed, so nothing was changed. See ' + Backup + '.';
-        Exit;
-      end;
+      Result := 'The application is installed but its pg_dump was not found, so the database could not be backed up. Nothing was changed.';
+      Exit;
+    end;
+
+    { The application owns the connection string and its password, so it takes the dump; the password
+      is passed to pg_dump through the child process environment, never on a command line. }
+    if not Exec(AppExe,
+        '--backup-database --pg-dump "' + PgDump + '" --output "' + Backup + '"',
+        '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    begin
+      Result := 'The backup before upgrading failed, so nothing was changed.';
+      Exit;
+    end;
+
+    { A running service cannot be replaced, and stopping it after the file copy is too late. }
+    ExtractTemporaryFile('stop-services.ps1');
+    Script := ExpandConstant('{tmp}\stop-services.ps1');
+    if not RunPowerShell(Script, '', Code) or (Code <> 0) then
+    begin
+      Detail := LogTail(DataRoot + '\logs\service.log', 10);
+      Result := 'The running services could not be stopped, so nothing was changed.' +
+        LineBreak + LineBreak + Detail;
+      Exit;
     end;
   end;
 end;
@@ -299,11 +353,11 @@ begin
       character codes, because the preprocessor would read it as a directive. }
     LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\init-database.log';
     Detail := LogTail(LogPath, 10);
-    MsgBox('The database could not be created, so monitoring will not work yet.' + LineBreak + LineBreak +
+    MsgBox('The database could not be created, so monitoring will not work.' + LineBreak + LineBreak +
       Detail + LineBreak + LineBreak +
-      'Full log: ' + LogPath + LineBreak + LineBreak +
-      'Run this setup again after fixing the cause; it picks up where it left off.',
+      'Full log: ' + LogPath,
       mbError, MB_OK);
+    AbortInstall('Setup stopped because the database step failed.');
   end;
 
   { The administrator password goes through a temporary file, never a command line that could end
@@ -311,26 +365,30 @@ begin
   AdminFile := ExpandConstant('{tmp}\admin-password.txt');
   PasswordFile := ExpandConstant('{app}\PingMonitor\PingMonitor.exe');
   SaveStringToFile(AdminFile, PasswordPage.Values[0], False);
-  Exec(PasswordFile, '--set-admin-password --password-file "' + AdminFile + '"', '',
-    SW_HIDE, ewWaitUntilTerminated, Code);
+  if not Exec(PasswordFile, '--set-admin-password --password-file "' + AdminFile + '"', '',
+      SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+  begin
+    DeleteFile(AdminFile);
+    MsgBox('Setting the administrator password failed, so setup stopped.', mbError, MB_OK);
+    AbortInstall('Setup stopped because the administrator password could not be set.');
+  end;
   DeleteFile(AdminFile);
-  if Code <> 0 then
-    MsgBox('Setting the administrator password failed. Run the installer again, or use ' +
-      'PingMonitor.exe --set-admin-password.', mbError, MB_OK);
 
-  { The service, the firewall rule and the shortcuts. }
+  { The service, the firewall rule and the shortcuts. The shortcuts are created by [Icons] above, so
+    the script is told not to create a second one. }
   ExtractTemporaryFile('install-service.ps1');
   Script := ExpandConstant('{tmp}\install-service.ps1');
   if not RunPowerShell(Script,
-      '-Port ' + PortPage.Values[0] + ' -HostAddress "' + AddressPage.Values[0] + '"',
+      '-Port ' + PortPage.Values[0] + ' -HostAddress "' + AddressPage.Values[0] + '" -SkipShortcut',
       Code) or (Code <> 0) then
   begin
     LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\service.log';
     Detail := LogTail(LogPath, 10);
-    MsgBox('The service could not be installed, so monitoring will not start yet.' + LineBreak + LineBreak +
+    MsgBox('The service could not be installed, so monitoring will not start.' + LineBreak + LineBreak +
       Detail + LineBreak + LineBreak +
-      'Everything else is installed. Run this setup again to retry that step.',
+      'Full log: ' + LogPath,
       mbError, MB_OK);
+    AbortInstall('Setup stopped because the service could not be installed.');
   end;
 end;
 
@@ -354,9 +412,11 @@ begin
   else if CurUninstallStep = usPostUninstall then
   begin
     DataRoot := ExpandConstant('{commonappdata}\{#AppName}');
+    { Only an explicit No deletes the history. Closing the dialog, or a silent uninstall, keeps it:
+      losing a year of monitoring data because a dialog was dismissed is not acceptable. }
     KeepData := MsgBox('Keep the monitoring history and settings?' + #13#10 + #13#10 +
       'Choose Yes to keep them, so a later install finds the data. Choose No to delete everything.',
-      mbConfirmation, MB_YESNO) = IDYES;
+      mbConfirmation, MB_YESNO) <> IDNO;
 
     if not KeepData then
     begin

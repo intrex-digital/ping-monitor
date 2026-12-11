@@ -31,7 +31,6 @@ param(
     [switch]$SkipFirewall,
     [switch]$SkipShortcut
 )
-
 $ErrorActionPreference = 'Stop'
 
 $serviceName = 'PingMonitor'
@@ -45,6 +44,14 @@ $appExe = Join-Path $appFolder 'PingMonitor.exe'
 $wrapperExe = Join-Path $InstallRoot 'PingMonitorService.exe'
 $wrapperXml = Join-Path $InstallRoot 'PingMonitorService.xml'
 
+if ($Port -lt 1 -or $Port -gt 65535) {
+    throw "Port $Port is not a valid TCP port."
+}
+
+if ([string]::IsNullOrWhiteSpace($HostAddress)) {
+    $HostAddress = '0.0.0.0'
+}
+
 function Resolve-Template {
     # The installer lays the XML down next to the wrapper; a developer run uses the repository copy.
     if (Test-Path -LiteralPath $wrapperXml) { return $wrapperXml }
@@ -53,6 +60,24 @@ function Resolve-Template {
     if (Test-Path -LiteralPath $fromRepo) { return $fromRepo }
 
     throw 'PingMonitorService.xml was not found next to the service wrapper or in the repository.'
+}
+
+function Wait-DashboardReady {
+    # /healthz is loopback-only and reports whether the database and the engine are up. A service
+    # that is "Running" but cannot reach its database is not installed, it is just alive.
+    param([int]$Port, [int]$Seconds = 60)
+
+    for ($i = 0; $i -lt $Seconds; $i++) {
+        try {
+            $response = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 3
+            $body = $response.Content | ConvertFrom-Json
+            if ($body.status -eq 'ready') { return $true }
+        } catch {
+            # Not listening yet, or answering 503 while the engine starts; both mean "keep waiting".
+        }
+        Start-Sleep -Seconds 1
+    }
+    return $false
 }
 
 Write-Host "Installing to $InstallRoot"
@@ -79,17 +104,39 @@ if (-not (Test-Path -LiteralPath $wrapperExe)) {
 }
 
 if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
-    throw "A service named $serviceName already exists. Run 'installer/scripts/uninstall-service.ps1' first, then run this script again."
+    # An upgrade leaves the service registered but stopped. Removing the old registration is required:
+    # WinSW writes its configuration on install, and the new one has a different version and possibly a
+    # different address or port. The database is untouched.
+    Write-Host 'Removing the previous service registration so it picks up the new configuration'
+    Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $wrapperExe) {
+        & $wrapperExe uninstall 2>&1 | Write-Host
+    }
+    if ($null -ne (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
+        & sc.exe delete $serviceName 2>&1 | Write-Host
+    }
+
+    for ($i = 0; $i -lt 30; $i++) {
+        if ($null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($null -ne (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
+        throw "The previous $serviceName service could not be removed; a reboot may be needed."
+    }
 }
 
 # Logs and the encrypted configuration live in ProgramData: Program Files is read only for
-# LocalService, and a log file it cannot open stops the service at start up.
+# LocalService, and a log file it cannot open stops the service at start up. The folder is restricted
+# to the service accounts and administrators, so a standard user cannot read the host list or the logs.
 Write-Host "Creating $DataRoot and giving LocalService write access"
 New-Item -ItemType Directory -Path (Join-Path $DataRoot 'logs') -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $DataRoot 'config') -Force | Out-Null
-& icacls.exe $DataRoot /grant "${localServiceSid}:(OI)(CI)M" /T /Q | Out-Null
+& icacls.exe $DataRoot /inheritance:r `
+    /grant '*S-1-5-32-544:(OI)(CI)F' `
+    /grant '*S-1-5-18:(OI)(CI)F' `
+    /grant "${localServiceSid}:(OI)(CI)M" /T /Q | Out-Null
 if ($LASTEXITCODE -ne 0) {
-    throw "Could not grant LocalService access to $DataRoot (icacls exit code $LASTEXITCODE)"
+    throw "Could not restrict $DataRoot (icacls exit code $LASTEXITCODE)"
 }
 
 # WinSW reads its XML from the file named after the executable, so it is written next to the wrapper.
@@ -98,11 +145,7 @@ $config = Get-Content -LiteralPath $template -Raw
 $config = $config.Replace('{{HOST}}', $HostAddress)
 $config = $config.Replace('{{PORT}}', $Port.ToString())
 $config = $config.Replace('{{DATAROOT}}', $DataRoot)
-if (Test-Path -LiteralPath $wrapperXml) {
-    Set-Content -LiteralPath $wrapperXml -Value $config -Encoding UTF8
-} else {
-    Set-Content -LiteralPath $wrapperXml -Value $config -Encoding UTF8
-}
+Set-Content -LiteralPath $wrapperXml -Value $config -Encoding UTF8
 
 Write-Host 'Registering the service'
 & $wrapperExe install
@@ -140,19 +183,37 @@ try {
     }
 
     if (-not $SkipFirewall) {
-        Write-Host "Opening the firewall for port $Port"
-        & netsh.exe advfirewall firewall delete rule name="PingMonitor" | Out-Null
-        & netsh.exe advfirewall firewall add rule name="PingMonitor" dir=in action=allow protocol=TCP localport=$Port profile=domain,private | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Could not add the firewall rule (exit code $LASTEXITCODE)" }
+        # Delete first even when the new configuration needs no rule: an upgrade from a LAN address to
+        # loopback must close the port the previous install opened.
+        & netsh.exe advfirewall firewall delete rule name="PingMonitor" 2>&1 | Out-Null
+
+        if ($HostAddress -eq '127.0.0.1') {
+            # Nothing outside this machine can reach a loopback-only dashboard, so a firewall rule
+            # would only widen the surface the person deliberately narrowed.
+            Write-Host 'The dashboard listens on loopback only, so no firewall rule is needed.'
+        } else {
+            Write-Host "Opening the firewall for port $Port"
+            & netsh.exe advfirewall firewall add rule name="PingMonitor" dir=in action=allow protocol=TCP localport=$Port profile=domain,private | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Could not add the firewall rule (exit code $LASTEXITCODE)" }
+        }
     }
 
     Write-Host 'Starting the service'
     Start-Service -Name $serviceName
-    Start-Sleep -Seconds 6
+    Start-Sleep -Seconds 3
 
     $service = Get-Service -Name $serviceName
     if ($service.Status -ne 'Running') {
-        throw "The service was $($service.Status) six seconds after starting. See $DataRoot\logs."
+        throw "The service was $($service.Status) three seconds after starting. See $DataRoot\logs."
+    }
+
+    Write-Host 'Waiting for the dashboard and its database to report ready'
+    if (-not (Wait-DashboardReady -Port $Port)) {
+        $log = Join-Path $DataRoot 'logs\service.log'
+        $tail = if (Test-Path -LiteralPath $log) {
+            (Get-Content -LiteralPath $log -Tail 10) -join [Environment]::NewLine
+        } else { '(no service log was written)' }
+        throw "The service is running but the dashboard is not ready at http://127.0.0.1:$Port/. Its log says:`n$tail"
     }
 } catch {
     Write-Warning "Install failed: $($_.Exception.Message)"

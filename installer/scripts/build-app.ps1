@@ -14,12 +14,20 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Python = (Join-Path $PSScriptRoot '..\..\backend\.venv\Scripts\python.exe'),
-    [string]$OutputRoot = (Join-Path $PSScriptRoot '..\output'),
-    [string]$WorkRoot = (Join-Path $PSScriptRoot '..\tmp')
+    [string]$Python = '',
+    [string]$OutputRoot = '',
+    [string]$WorkRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
+
+# $PSScriptRoot is empty while parameter defaults are bound in Windows PowerShell 5.1, so the paths
+# are filled in here instead of in the param block.
+if (-not $Python) {
+    $Python = Join-Path $PSScriptRoot '..\..\backend\.venv\Scripts\python.exe'
+}
+if (-not $OutputRoot) { $OutputRoot = Join-Path $PSScriptRoot '..\output' }
+if (-not $WorkRoot) { $WorkRoot = Join-Path $PSScriptRoot '..\tmp' }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $backend = Join-Path $repoRoot 'backend'

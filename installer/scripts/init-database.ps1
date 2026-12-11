@@ -26,7 +26,9 @@
 param(
     [Parameter(Mandatory = $true)][string]$BinDir,
     [string]$DataRoot = (Join-Path $env:ProgramData 'PingMonitor'),
-    [int]$Port = 15432,
+    # 0 means "use 15432 when it is free, otherwise the next free port". ARCHITECTURE.md promises the
+    # database is not blocked by another instance already using the port.
+    [int]$Port = 0,
     [string]$ServiceName = 'PingMonitorDatabase',
     [string]$ApplicationName = 'pingmonitor'
 )
@@ -39,10 +41,13 @@ $pgData = Join-Path $DataRoot 'pgdata'
 $configDir = Join-Path $DataRoot 'config'
 $pgLog = Join-Path $logDir 'postgres.log'
 $superuserFile = Join-Path $configDir 'postgres-superuser.txt'
-$applicationPasswordFile = Join-Path $configDir 'application-password.txt'
+#: Written by 1.0.x and no longer used: the application password is generated in memory and only the
+#: DPAPI-protected connection string is kept. Removed so a plaintext secret does not outlive setup.
+$legacyPasswordFile = Join-Path $configDir 'application-password.txt'
 
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 New-Item -ItemType Directory -Path $configDir -Force | Out-Null
+Remove-Item -LiteralPath $legacyPasswordFile -Force -ErrorAction SilentlyContinue
 
 $transcript = $false
 try {
@@ -87,6 +92,40 @@ function Read-Secret {
     $value = New-Secret -Length $Length
     Set-Content -LiteralPath $Path -Value $value -NoNewline -Encoding ascii
     return $value
+}
+
+function Test-PortFree {
+    param([int]$Candidate)
+    $listener = $null
+    try {
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Candidate)
+        $listener.Start()
+        return $true
+    } catch {
+        return $false
+    } finally {
+        if ($null -ne $listener) { $listener.Stop() }
+    }
+}
+
+function Resolve-Port {
+    param([int]$Preferred, [string]$Conf)
+    # An existing cluster keeps the port it was created with, even when the caller passes 0.
+    if (Test-Path -LiteralPath $Conf) {
+        $match = Select-String -LiteralPath $Conf -Pattern '^\s*port\s*=\s*(\d+)' | Select-Object -Last 1
+        if ($match) {
+            $fromConf = [int]$match.Matches[0].Groups[1].Value
+            Write-Host "the existing cluster uses port $fromConf"
+            return $fromConf
+        }
+    }
+
+    $start = if ($Preferred -gt 0) { $Preferred } else { 15432 }
+    for ($candidate = $start; $candidate -lt ($start + 20); $candidate++) {
+        if (Test-PortFree -Candidate $candidate) { return $candidate }
+        Write-Host "port $candidate is in use; trying the next one"
+    }
+    Fail "no free port between $start and $($start + 19) for the database"
 }
 
 function Restrict-ToAdministrators {
@@ -140,7 +179,9 @@ try {
     Write-Host 'the runtime is present'
 
     Write-Step "preparing $pgData"
-    $freshCluster = $false
+    $confFile = Join-Path $pgData 'postgresql.conf'
+    $Port = Resolve-Port -Preferred $Port -Conf $confFile
+    Write-Host "database port: $Port"
     if (-not (Test-Path -LiteralPath (Join-Path $pgData 'PG_VERSION'))) {
         if (Test-Path -LiteralPath $pgData) {
             Write-Host 'removing a partial data directory from an earlier attempt'
@@ -175,19 +216,44 @@ port = $Port
 listen_addresses = '127.0.0.1'
 "@
         Write-Host "configured port $Port on 127.0.0.1"
-        $freshCluster = $true
     } else {
         Write-Host 'the data directory already exists, so it was left alone'
+
+        # A previous attempt may have stopped between initdb and writing the configuration. Repair
+        # that instead of leaving PostgreSQL on its default port while the installer expects $Port.
+        $confPath = Join-Path $pgData 'postgresql.conf'
+        $missing = @()
+        if (-not (Select-String -LiteralPath $confPath -Pattern '^\s*port\s*=' -Quiet)) {
+            $missing += "port = $Port"
+        }
+        if (-not (Select-String -LiteralPath $confPath -Pattern '^\s*listen_addresses\s*=' -Quiet)) {
+            $missing += "listen_addresses = '127.0.0.1'"
+        }
+        if ($missing.Count -gt 0) {
+            Add-Content -LiteralPath $confPath -Encoding utf8 -Value ("`n# PingMonitor: repaired by a re-run.`n" + ($missing -join "`n"))
+            Write-Host "repaired the configuration: $($missing -join ', ')"
+        }
     }
 
     Write-Step 'giving LocalService access'
     # The database and the application both run as LocalService. *S-1-5-19 is that account's well known
-    # SID, so this works whatever the display language is.
-    foreach ($path in @($pgData, $logDir, $configDir)) {
-        & icacls.exe $path /grant '*S-1-5-19:(OI)(CI)M' /T /Q | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "icacls could not grant LocalService access to $path (exit $LASTEXITCODE)"
-        }
+    # SID, so this works whatever the display language is. The folder holds the database, the logs and
+    # the encrypted credentials, so the inherited "Users: read" on ProgramData is removed: a standard
+    # user must not be able to read the monitored network map.
+    & icacls.exe $DataRoot /inheritance:r `
+        /grant '*S-1-5-32-544:(OI)(CI)F' `
+        /grant '*S-1-5-18:(OI)(CI)F' `
+        /grant '*S-1-5-19:(OI)(CI)M' /T /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "icacls could not restrict $DataRoot (exit $LASTEXITCODE)"
+    }
+
+    # The configuration folder holds the DPAPI blob and the superuser password file. Only the two
+    # service accounts and administrators may read it; LocalService needs modify so the application
+    # can write the blob on a re-run.
+    & icacls.exe $configDir /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' /grant '*S-1-5-18:(OI)(CI)F' /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "icacls could not restrict $configDir (exit $LASTEXITCODE)"
     }
 
     Write-Step "registering the $ServiceName service"
@@ -264,7 +330,8 @@ listen_addresses = '127.0.0.1'
 
     Write-Step 'creating the role and database'
     $superuserPassword = Read-Secret -Path $superuserFile
-    $applicationPassword = Read-Secret -Path $applicationPasswordFile -Length 40
+    # Generated in memory only: the DPAPI-protected connection string is the one copy that is kept.
+    $applicationPassword = New-Secret -Length 40
 
     $env:PGPASSWORD = $superuserPassword
     try {
