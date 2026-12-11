@@ -1,0 +1,100 @@
+# QA Report
+
+**Date:** 11 December 2026  
+**Scope:** Phases 1 to 9  
+**Build tested:** `installer/output/PingMonitor/PingMonitor.exe` (44.0 MB), built by `installer/scripts/build-app.ps1`
+
+This records what was checked, how, and what could not be checked on the machine the build was made
+on. A claim is only made here for something that actually ran.
+
+## 1. Automated suites
+
+| Suite | Command | Result |
+|---|---|---|
+| Backend tests | `python -m pytest` | **318 passed**, 3 deselected (live and integration markers) |
+| Backend types | `python -m mypy .` | **clean**, 103 files, strict |
+| Backend style | `python -m ruff check .` and `ruff format --check` | **clean**, 105 files |
+| Frontend tests | `vitest run` | **58 passed**, 14 files |
+| Frontend types | `tsc --noEmit` | **clean** |
+| Frontend style | `eslint .` and `prettier --check` | **clean** |
+| Frontend build | `vite build` | **succeeded**, 752 kB bundle |
+
+The integration tests that need PostgreSQL were run against the development instance on
+`127.0.0.1:15432`; the `live` tests that send real packets are excluded from the default run by
+`addopts` and were exercised separately by the engine and tool tests.
+
+## 2. Packaged application
+
+Started the built executable and fetched each surface with `curl`:
+
+| Request | Expected | Result |
+|---|---|---|
+| `GET /` | the dashboard | **200**, `text/html`, contains `<div id="root">` |
+| `GET /hosts` | the dashboard (client route) | **200**, `text/html` |
+| `GET /assets/<built>.js` | the real file | **200**, `text/javascript` |
+| `GET /api/auth/session` | refused without a session | **401** |
+
+## 3. End-to-end walk-through
+
+`backend/scripts/qa_smoke.py` drives the running packaged application the way the browser does — HTTP
+with the session cookie, plus the live WebSocket. **All 16 checks passed:**
+
+```
+PASS  an anonymous visitor is refused — 401
+PASS  the administrator can sign in — 200
+PASS  the session is then accepted — 200
+PASS  a host can be added — 201
+PASS  the host is listed — 200
+PASS  the statistics answer — 200
+PASS  a host can be paused — 200
+PASS  the event log answers — 200
+PASS  the settings can be read and saved — 200
+PASS  an import can be previewed — 200
+PASS  the host can be removed — 204
+PASS  the session can be signed out — 204
+PASS  the old session no longer works — 401
+PASS  the live channel sends status snapshots — 1 snapshot
+PASS  a ping can be started over the API — 202
+PASS  the ping output arrives on the same socket — 3 events
+```
+
+The import check sends a real `multipart/form-data` upload, not JSON, so it exercises the same path
+the screen uses. The host the check adds uses a free `127.0.0.x` address and is removed again.
+
+Re-run it with:
+
+```
+python backend/scripts/qa_smoke.py --base-url http://127.0.0.1:59698 --password "<admin password>"
+```
+
+## 4. Defects found and fixed while testing
+
+| Defect | Why it mattered | Fix |
+|---|---|---|
+| **No WebSocket implementation was installed** (`uvicorn` without `websockets` or `wsproto`) | The live dashboard, the whole of Phase 7, would have failed on a real server with "Unsupported upgrade request". The test suite missed it because Starlette's `TestClient` supplies its own implementation. | `websockets==17.4` added and pinned; package rebuilt at 44.0 MB |
+| `--migrate` looked for the migrations one directory too high | The installer's migration step would have failed on every fresh install | Path corrected and the command run successfully |
+| `/health` was served by the UI catch-all | A test asserted the old 404 behaviour | The test now asserts the path is never the API answer |
+
+The first one is exactly the kind of fault a unit test cannot see: it lives in the gap between the
+test client and the real server. It was found by starting the packaged build.
+
+## 5. Not verified here
+
+These need something this machine does not have. They are **not** claimed as working.
+
+| Item | Blocked by | How to verify |
+|---|---|---|
+| Inno Setup script compiles | Inno Setup 6 is not installed | `iscc installer\pingmonitor.iss`, then install on a clean VM |
+| Service registers as `LocalService` and survives a reboot | no administrator rights | `installer/scripts/install-service.ps1`, reboot, `sc qc PingMonitor` |
+| Firewall rule admits the port from another machine | no administrator rights | `netsh advfirewall firewall show rule name="PingMonitor"` |
+| `initdb` and the generated credentials on a fresh machine | no administrator rights | run the installer on a clean VM |
+| Upgrade backup, uninstall with keep-data | needs an installed copy | install, upgrade with a second build, then uninstall twice |
+| 24-hour run and the load test (TASK-041) | time | run for a day with 500 hosts and compare with the 2.61 s baseline |
+| Accessibility and security review (TASK-039, 040) | not started | see Phase 10 |
+
+## 6. Conclusion
+
+Phases 1 to 8 are implemented and verified by automated suites and by driving the running application
+end to end. Phase 9's application changes — the single distributable, the DPAPI-protected credentials
+and the setup modes — are implemented and verified. Phase 9's installer scripts are complete but have
+never been compiled or run, because that needs Inno Setup and administrator rights on this machine.

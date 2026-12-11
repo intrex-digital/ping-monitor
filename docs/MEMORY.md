@@ -23,6 +23,9 @@ has no Inno Setup and no administrator rights. Everything else in Phase 9 was ru
 Next is Phase 10 (release): the end-to-end tests, the 24-hour load run, the security and
 accessibility review, clean-machine testing and the user guide.
 
+The results of the checks that were run are in `docs/QA-REPORT.md`, including what could not be
+verified on this machine.
+
 ## Completed
 
 - PRD.md, ARCHITECTURE.md, DESIGN.md, DECISIONS.md, RULES.md, TASKS.md
@@ -256,6 +259,11 @@ Decisions worth knowing:
   `--migrate` was run against the development database as a check.
 - **The service account and start type are set with `sc.exe` and read back**, because the WinSW build
   this project ships ignores the XML for both.
+- **The live channel needed a WebSocket library that was never installed.** `uvicorn` was plain, with
+  neither `websockets` nor `wsproto`, so the live dashboard would have failed on a real server with
+  "Unsupported upgrade request". Every test passed because Starlette's `TestClient` supplies its own
+  implementation. `websockets==17.4` is now pinned and in the build. Found by starting the packaged
+  application, not by a test — see `docs/QA-REPORT.md`.
 - **An upgrade dumps the database before replacing files**, and the uninstaller asks about the data.
 
 ## Findings worth keeping
@@ -310,17 +318,23 @@ None in progress. Next: **TASK-011** (scheduler and DNS cache).
 
 ## Known Issues
 
+- **The installer has never been compiled or run.** Inno Setup is not installed on the build machine
+  and registering the service needs administrator rights. Everything the installer calls was tested
+  on its own, but the installer itself is unproven until it runs on a clean machine.
 - The development database is a portable instance that is not started automatically; it must be
-  running before the engine or the integration tests will work. It has stopped twice unprompted and
-  needed a restart.
-- The dashboard, logs and tools screens are placeholders; the hosts screen is the only working one
-  besides the login.
+  running before the engine or the integration tests will work. It has stopped unprompted several
+  times and needed a restart.
+- The frontend bundle is 752 kB because Recharts is imported eagerly; the build warns about it.
+  Route-level `import()` would fix it.
 - `ping_hourly` is only written by the retention job, so a host's hourly history appears a week
   after the fact rather than live. That matches ARCHITECTURE.md but is worth remembering when the
-  statistics API is built in TASK-026.
+  statistics API grows.
 - The failed-login guard resets on restart and counts per address, so a determined attacker on
   another machine can start again after a service restart.
-- The hosts screen has no live state yet, so it cannot show which hosts are up.
+- The dashboard's warning state uses latency only; the loss-based warning from DESIGN.md needs a
+  window of history and is not applied to the live table.
+- `npm run <script>` reports exit code 1 in this shell while the underlying tool succeeds. Check the
+  tool's own output, not npm's exit code.
 
 ## Risks to Check Early
 
