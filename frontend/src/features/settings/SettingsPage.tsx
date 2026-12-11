@@ -12,12 +12,42 @@ import type { Settings } from '@/types/monitoring'
 import { useChangePassword, useSaveSettings, useSettings } from './useSettings'
 
 const FIELDS: { key: keyof Settings; label: string; hint: string; step: string }[] = [
-  { key: 'interval_seconds', label: 'Interval (seconds)', hint: 'How often each host is pinged', step: '1' },
-  { key: 'retry_seconds', label: 'Retry (seconds)', hint: 'How often a suspect host is retried', step: '0.5' },
-  { key: 'timeout_ms', label: 'Timeout (milliseconds)', hint: 'How long to wait for a reply', step: '50' },
-  { key: 'failure_threshold', label: 'Failures before Down', hint: 'Consecutive failures that mark a host down', step: '1' },
-  { key: 'warning_latency_ms', label: 'Warning above (ms)', hint: 'Latency that shows a warning', step: '10' },
-  { key: 'warning_loss_percent', label: 'Warning above (%)', hint: 'Loss that shows a warning', step: '0.5' },
+  {
+    key: 'interval_seconds',
+    label: 'Interval (seconds)',
+    hint: 'How often each host is pinged',
+    step: '1',
+  },
+  {
+    key: 'retry_seconds',
+    label: 'Retry (seconds)',
+    hint: 'How often a suspect host is retried',
+    step: '0.5',
+  },
+  {
+    key: 'timeout_ms',
+    label: 'Timeout (milliseconds)',
+    hint: 'How long to wait for a reply',
+    step: '50',
+  },
+  {
+    key: 'failure_threshold',
+    label: 'Failures before Down',
+    hint: 'Consecutive failures that mark a host down',
+    step: '1',
+  },
+  {
+    key: 'warning_latency_ms',
+    label: 'Warning above (ms)',
+    hint: 'Latency that shows a warning',
+    step: '10',
+  },
+  {
+    key: 'warning_loss_percent',
+    label: 'Warning above (%)',
+    hint: 'Loss that shows a warning',
+    step: '0.5',
+  },
 ]
 
 export function SettingsPage() {
@@ -38,7 +68,6 @@ export function SettingsPage() {
   const [newPassword, setNewPassword] = useState('')
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null)
   const [passwordError, setPasswordError] = useState<string | null>(null)
-
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -105,9 +134,7 @@ export function SettingsPage() {
               <Button type="submit" isLoading={save.isPending} disabled={effective === null}>
                 Save settings
               </Button>
-              {saved ? (
-                <span className="text-label text-status-up">Saved and applied.</span>
-              ) : null}
+              {saved ? <span className="text-label text-status-up">Saved and applied.</span> : null}
               {error ? <span className="text-label text-status-down">{error}</span> : null}
             </div>
           </form>

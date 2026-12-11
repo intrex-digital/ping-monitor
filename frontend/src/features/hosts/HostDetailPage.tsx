@@ -177,9 +177,7 @@ export function HostDetailPage() {
                         formatTime(event.up_at)
                       )}
                     </td>
-                    <td className="px-2 tabular-nums">
-                      {formatDuration(event.duration_seconds)}
-                    </td>
+                    <td className="px-2 tabular-nums">{formatDuration(event.duration_seconds)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -73,7 +73,7 @@ describe('useLiveStatus', () => {
       latest().deliver(SNAPSHOT)
     })
 
-    expect(result.current.snapshot?.hosts[0].state).toBe('up')
+    expect(result.current.snapshot?.hosts[0]?.state).toBe('up')
   })
 
   it('ignores a frame it cannot read, because the next one is complete', () => {

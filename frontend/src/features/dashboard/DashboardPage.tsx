@@ -112,9 +112,7 @@ export function DashboardPage() {
                 className="text-left"
               >
                 <Card
-                  className={
-                    filter === option.value ? 'ring-2 ring-accent' : 'hover:bg-background'
-                  }
+                  className={filter === option.value ? 'ring-2 ring-accent' : 'hover:bg-background'}
                 >
                   <p className="text-label font-medium text-muted">{option.label}</p>
                   <p className="text-summary tabular-nums">{value}</p>
@@ -178,9 +176,7 @@ export function DashboardPage() {
                     <td className="px-3">
                       <Badge tone={TONE[row.state]}>{WORD[row.state]}</Badge>
                     </td>
-                    <td className="px-3 text-right tabular-nums">
-                      {formatLatency(row.rttMs)}
-                    </td>
+                    <td className="px-3 text-right tabular-nums">{formatLatency(row.rttMs)}</td>
                   </tr>
                 ))}
               </tbody>

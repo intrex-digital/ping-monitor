@@ -1,17 +1,9 @@
 /** Statistics, the up and down log, and the settings. */
 
 import { request } from './api'
-import type {
-  HostStatistics,
-  LogEvent,
-  Settings,
-  StatisticsRange,
-} from '@/types/monitoring'
+import type { HostStatistics, LogEvent, Settings, StatisticsRange } from '@/types/monitoring'
 
-export function fetchStatistics(
-  hostId: number,
-  range: StatisticsRange,
-): Promise<HostStatistics> {
+export function fetchStatistics(hostId: number, range: StatisticsRange): Promise<HostStatistics> {
   return request<HostStatistics>(
     `/api/hosts/${String(hostId)}/statistics?range=${encodeURIComponent(range)}`,
   )

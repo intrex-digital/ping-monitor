@@ -43,7 +43,9 @@ export function formatDuration(seconds: number | null): string {
   if (total < 3600) {
     const minutes = Math.floor(total / 60)
     const remainder = total % 60
-    return remainder === 0 ? `${String(minutes)} min` : `${String(minutes)} min ${String(remainder)} s`
+    return remainder === 0
+      ? `${String(minutes)} min`
+      : `${String(minutes)} min ${String(remainder)} s`
   }
 
   const hours = Math.floor(total / 3600)
