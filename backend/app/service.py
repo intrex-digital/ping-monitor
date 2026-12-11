@@ -35,8 +35,9 @@ import uvicorn
 from sqlalchemy.engine import make_url
 
 from app.core.config import Settings, get_settings
+from app.core.credentials import CredentialError
 from app.core.logging import configure_logging
-from app.main import APP_VERSION, create_app
+from app.version import APP_VERSION
 
 logger = logging.getLogger("pingmonitor.server")
 
@@ -202,6 +203,10 @@ def _listening_sockets(settings: Settings) -> list[socket.socket]:
 
 def _serve(settings: Settings) -> int:
     """Run the API on every configured address until the process stops."""
+    # Imported here so the setup and diagnostic modes do not build the application, which needs the
+    # protected configuration. That is what lets a standard user run --version.
+    from app.main import create_app
+
     application = create_app()
 
     try:
@@ -255,7 +260,11 @@ def main(argv: list[str] | None = None) -> int:
         except (ValueError, IndexError) as error:
             print(f"refused: {error}")
             return 2
-        return backup_database(pg_dump, output)
+        try:
+            return backup_database(pg_dump, output)
+        except (CredentialError, PermissionError, OSError) as error:
+            print(f"refused: {error}")
+            return 1
 
     if "--store-database-url" in arguments:
         try:
@@ -284,7 +293,17 @@ def main(argv: list[str] | None = None) -> int:
         print("the administrator account is ready")
         return 0
 
-    return _serve(get_settings())
+    try:
+        return _serve(get_settings())
+    except CredentialError as error:
+        print(f"refused: {error}")
+        return 1
+    except PermissionError as error:
+        print(
+            "refused: the configuration in %ProgramData%\\PingMonitor\\config is not readable by "
+            f"this account ({error}). Start the service or run this as an administrator."
+        )
+        return 1
 
 
 if __name__ == "__main__":

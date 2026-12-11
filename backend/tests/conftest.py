@@ -17,7 +17,18 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 # Set before app.core.config is imported anywhere: get_settings() reads the environment once.
+# A test process must not read the installed product's protected configuration (it is unreadable to
+# a standard user, and an installed machine would otherwise break the suite), so it gets its own
+# empty config directory and a database URL.
 os.environ.setdefault("PINGMONITOR_EXTRA_HOSTS", "testserver")
+os.environ.setdefault(
+    "PINGMONITOR_CONFIG_DIR",
+    str(Path(__file__).resolve().parent / "_config"),
+)
+os.environ.setdefault(
+    "PINGMONITOR_DATABASE_URL",
+    "postgresql+asyncpg://pingmonitor:pingmonitor@127.0.0.1:15432/pingmonitor",
+)
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker

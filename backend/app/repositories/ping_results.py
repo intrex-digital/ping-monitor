@@ -9,9 +9,9 @@ many to send.
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final
+from typing import Any, Final
 
-from sqlalchemy import func, insert, literal, select
+from sqlalchemy import Select, func, insert, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import PingRecord
@@ -61,6 +61,38 @@ def bucket_width_seconds(start: datetime, end: datetime, buckets: int) -> float:
 
     span = max((end - start).total_seconds(), 1.0)
     return max(span / buckets, 1.0)
+
+
+def latency_bucket_statement(
+    host_id: int, *, start: datetime, end: datetime, limit: int = DEFAULT_BUCKETS
+) -> Select[Any]:
+    """The aggregation behind a latency chart.
+
+    `make_interval` takes its parts positionally in PostgreSQL; the named `secs =>` form is not
+    something SQLAlchemy's `func` can build, which is why the bucket width is passed as the seventh
+    argument. Building the statement here (rather than inside the async method) lets a unit test
+    compile it without a database.
+    """
+    width = bucket_width_seconds(start, end, limit)
+    bucket = func.date_bin(
+        func.make_interval(0, 0, 0, 0, 0, 0, literal(width)),
+        PingRecord.sent_at,
+        literal(start, type_=PingRecord.sent_at.type),
+    ).label("bucket")
+
+    return (
+        select(
+            bucket,
+            func.count().label("sent"),
+            func.count().filter(PingRecord.outcome == "reply").label("received"),
+            func.avg(PingRecord.rtt_ms).label("avg_rtt"),
+        )
+        .where(PingRecord.host_id == host_id)
+        .where(PingRecord.sent_at >= start)
+        .where(PingRecord.sent_at < end)
+        .group_by(bucket)
+        .order_by(bucket)
+    )
 
 
 class PingResultRepository:
@@ -128,30 +160,10 @@ class PingResultRepository:
         """The points of a latency chart, oldest first.
 
         The window is divided into at most `limit` buckets and each bucket is averaged, so a 24-hour
-        or 7-day chart still covers the whole window instead of the newest few minutes. A
-        bucket with
-        no reply is reported as a failure, which the chart draws as a gap with a marker.
+        or 7-day chart still covers the whole window instead of the newest few minutes. A bucket
+        with no reply is reported as a failure, which the chart draws as a gap with a marker.
         """
-        width = bucket_width_seconds(start, end, limit)
-        bucket = func.date_bin(
-            func.make_interval(secs=literal(width)),
-            PingRecord.sent_at,
-            literal(start, type_=PingRecord.sent_at.type),
-        ).label("bucket")
-
-        statement = (
-            select(
-                bucket,
-                func.count().label("sent"),
-                func.count().filter(PingRecord.outcome == "reply").label("received"),
-                func.avg(PingRecord.rtt_ms).label("avg_rtt"),
-            )
-            .where(PingRecord.host_id == host_id)
-            .where(PingRecord.sent_at >= start)
-            .where(PingRecord.sent_at < end)
-            .group_by(bucket)
-            .order_by(bucket)
-        )
+        statement = latency_bucket_statement(host_id, start=start, end=end, limit=limit)
         rows = (await self._session.execute(statement)).all()
 
         points: list[LatencyPoint] = []

@@ -38,15 +38,14 @@ from app.services.importing import HostImportService
 from app.services.settings import SettingsService
 from app.services.throttle import LoginThrottle
 from app.services.tools import ToolService
+from app.version import APP_VERSION
 
-__all__ = ["app", "create_app"]
+__all__ = ["APP_VERSION", "create_app"]
 
 logger = logging.getLogger(__name__)
 
 # The API lives under /api so the built web UI can own every other path.
 API_PREFIX = "/api"
-#: One place for the version the API reports, so it cannot drift from the installer again.
-APP_VERSION = "1.1.1"
 
 
 @asynccontextmanager
@@ -189,4 +188,16 @@ def _mount_web_ui(application: FastAPI, static_dir: Path | None) -> None:
         return FileResponse(index)
 
 
-app = create_app()
+def __getattr__(name: str) -> object:
+    """Build the ASGI application only when something asks for `app`.
+
+    `uvicorn app.main:app` still works, but importing this module for `create_app` (the tests, the
+    service host, the setup modes) no longer reads the installed configuration. That read is denied
+    to a standard user, and it used to make even `PingMonitor.exe --version` crash on an installed
+    machine.
+    """
+    if name == "app":
+        application = create_app()
+        globals()["app"] = application
+        return application
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
