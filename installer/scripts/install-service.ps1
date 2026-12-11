@@ -7,10 +7,13 @@
     configuration, registers the service, forces the account and start type to the values
     ARCHITECTURE.md requires, checks them, and starts the service.
 
+    If any step after registration fails, the service is unregistered again, so the script can be
+    run a second time without a half-installed service in the way.
+
     Must run as an administrator. Build the payload first with build-service.ps1.
 
 .EXAMPLE
-    pwsh -File installer/scripts/install-service.ps1 -Targets 192.168.1.1,8.8.8.8
+    pwsh -File installer/scripts/install-service.ps1 -Targets 8.8.8.8
 #>
 #Requires -RunAsAdministrator
 [CmdletBinding()]
@@ -41,7 +44,7 @@ if (-not (Test-Path -LiteralPath $winsw)) {
 }
 
 if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
-    throw "A service named $serviceName already exists. Run uninstall-service.ps1 first."
+    throw "A service named $serviceName already exists. Run 'installer/scripts/uninstall-service.ps1' first, then run this script again."
 }
 
 Write-Host "Installing to $InstallRoot"
@@ -63,46 +66,69 @@ Write-Host 'Registering the service'
 & $serviceExe install
 if ($LASTEXITCODE -ne 0) { throw "WinSW install failed with exit code $LASTEXITCODE" }
 
-# The account and the start type are set here rather than trusted to the wrapper's XML: the WinSW
-# build this project ships installed LocalSystem with a delayed start even when the XML asked
-# otherwise. Both are then read back, so a wrong install fails loudly instead of silently.
-Write-Host "Setting the service account to $serviceAccount"
-& sc.exe config $serviceName obj= $serviceAccount password= '' | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Could not set the service account (exit code $LASTEXITCODE)" }
+try {
+    # The account and the start type are set here rather than trusted to the wrapper's XML: the
+    # WinSW build this project ships installed LocalSystem with a delayed start even when the XML
+    # asked otherwise. Both are read back afterwards, so a wrong install fails loudly.
+    #
+    # `password= '""'` is deliberate. `sc.exe` wants the password as its own argument, and
+    # PowerShell drops a plain empty string, leaving `sc` with `password=` and no value, which
+    # fails with ERROR_INVALID_COMMAND_LINE (1639). Two quote characters survive as an argument.
+    Write-Host "Setting the service account to $serviceAccount"
+    $accountOutput = & sc.exe config $serviceName obj= $serviceAccount password= '""' 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw @"
+Could not set the service account (exit code $LASTEXITCODE).
+sc.exe said: $($accountOutput -join ' ')
 
-Write-Host 'Setting the service to start automatically and immediately'
-& sc.exe config $serviceName start= auto | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Could not set the start type (exit code $LASTEXITCODE)" }
+If it keeps failing, run this by hand and then run the script again:
+  sc.exe config $serviceName obj= $serviceAccount password= ""
+"@
+    }
 
-# Restarting on failure is part of the service contract in ARCHITECTURE.md.
-& sc.exe failure $serviceName reset= 86400 actions= restart/10000/restart/30000// | Out-Null
+    Write-Host 'Setting the service to start automatically and immediately'
+    $startOutput = & sc.exe config $serviceName start= auto 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not set the start type (exit code $LASTEXITCODE). sc.exe said: $($startOutput -join ' ')"
+    }
 
-$query = (& sc.exe qc $serviceName) -join "`n"
+    # Restarting on failure is part of the service contract in ARCHITECTURE.md.
+    & sc.exe failure $serviceName reset= 86400 actions= restart/10000/restart/30000// | Out-Null
 
-if ($query -notmatch 'SERVICE_START_NAME\s*:\s*NT AUTHORITY\\LocalService') {
-    throw "The service account is not LocalService. sc qc reported:`n$query"
-}
-if ($query -notmatch 'AUTO_START') {
-    throw "The service does not start automatically. sc qc reported:`n$query"
-}
-if ($query -match 'AUTO_START\s*\(DELAYED\)') {
-    throw "The service start is delayed. sc qc reported:`n$query"
-}
+    $query = (& sc.exe qc $serviceName) -join "`n"
 
-Write-Host 'Starting the service'
-Start-Service -Name $serviceName
+    if ($query -notmatch 'SERVICE_START_NAME\s*:\s*NT AUTHORITY\\LocalService') {
+        throw "The service account is not LocalService. sc qc reported:`n$query"
+    }
+    if ($query -notmatch 'AUTO_START') {
+        throw "The service does not start automatically. sc qc reported:`n$query"
+    }
+    if ($query -match 'AUTO_START\s*\(DELAYED\)') {
+        throw "The service start is delayed. sc qc reported:`n$query"
+    }
 
-$service = Get-Service -Name $serviceName
-if ($service.Status -ne 'Running') {
-    throw "The service is $($service.Status) instead of Running."
-}
+    Write-Host 'Starting the service'
+    Start-Service -Name $serviceName
 
-# A running service that never logs is not proof of anything, so wait for the first log line.
-$log = Join-Path $InstallRoot 'logs\service.log'
-$deadline = (Get-Date).AddSeconds(30)
-while ((Get-Date) -lt $deadline) {
-    if ((Test-Path -LiteralPath $log) -and (Get-Item -LiteralPath $log).Length -gt 0) { break }
-    Start-Sleep -Seconds 2
+    $service = Get-Service -Name $serviceName
+    if ($service.Status -ne 'Running') {
+        throw "The service is $($service.Status) instead of Running."
+    }
+
+    # A running service that never logs is not proof of anything, so wait for the first log line.
+    $log = Join-Path $InstallRoot 'logs\service.log'
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline) {
+        if ((Test-Path -LiteralPath $log) -and (Get-Item -LiteralPath $log).Length -gt 0) { break }
+        Start-Sleep -Seconds 2
+    }
+} catch {
+    Write-Warning "Install failed: $($_.Exception.Message)"
+    if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
+        Write-Host 'Removing the partly installed service so this script can be run again.'
+        & $serviceExe uninstall 2>&1 | Write-Host
+    }
+    throw
 }
 
 Get-Service -Name $serviceName | Select-Object Name, Status, StartType | Format-Table -AutoSize

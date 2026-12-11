@@ -65,6 +65,8 @@ What is still wrong:
   `sc.exe`, reads them back with `sc qc`, and throws if either is wrong. The guards were run against
   the current install and correctly reject it.
 - To finish: `uninstall-service.ps1`, then `install-service.ps1` again, then `sc qc PingMonitor`.
+  The first attempt at this reinstall stopped at `sc.exe config` with exit code 1639, which is the
+  quoting trap in the findings below; that is fixed.
 
 ## Environment notes
 
@@ -90,6 +92,12 @@ What is still wrong:
   pins those offsets.
 - WinSW 2.14.2's `<serviceaccount>` and `<delayedAutoStart>` were both ignored on this machine. Set
   the account and start type with `sc.exe` and verify them; do not trust the wrapper's XML.
+- `sc.exe config <name> obj= <account> password= ""` fails from PowerShell with
+  `ERROR_INVALID_COMMAND_LINE` (1639) because PowerShell drops the empty argument, leaving `password=`
+  with no value. Writing `password= '""'` survives as an empty argument. Any script that passes an
+  empty argument to a native tool has the same trap.
+- The installer unregisters the service when a step after registration fails, because a half
+  installed service otherwise blocks the next attempt.
 
 ## Current Task
 
