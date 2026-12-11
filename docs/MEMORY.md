@@ -15,7 +15,7 @@ CSV/TSV import.
 The engine now starts with the API (its lifespan), so monitoring happens with no browser open and a
 host change is picked up without a restart.
 
-Phase 7 is half done: the backend exists and is tested — the live hub and WebSocket, the statistics API, the event log API and the settings API — but none of the four Phase 7 screens is written, and the browser-side reconnect is part of that missing work.
+Phases 1 to 7 are complete: the dashboard is live over a WebSocket, hosts have a detail page with a latency chart and statistics, the outage log is filterable, and the settings change the running engine.
 
 ## Completed
 
@@ -182,6 +182,27 @@ Decisions worth knowing:
   served by the API so it cannot drift from the parser.
 - **The hosts screen says "Watching" and "Paused"**, not Up and Down: it knows whether monitoring is
   on, not whether the host answers. TASK-025 adds the live state from the engine.
+
+## Live dashboard and history (Phase 7)
+
+- **One snapshot a second, not deltas.** Each message is the complete state of every host, so a
+  dropped frame costs a second of staleness and nothing else. A subscriber that cannot keep up has
+  its queue replaced rather than grown (`app/monitor/live.py`).
+- **The engine publishes only when someone is watching.** The hub counts its subscribers and the
+  publish loop skips the work when the count is zero.
+- **Reconnect doubles from one second to thirty, and starts over once a connection opens**, so a
+  blip recovers at once and a server that is down is not hammered. Tested against a stub socket.
+- **Warning is computed in the browser** from `warning_latency_ms` in the settings: Up plus a latency
+  above the threshold. The loss-based warning from DESIGN.md needs a window of history and is not
+  applied to the live table yet.
+- **The latency chart draws failures as gaps with red markers on the axis**, because a failed ping
+  must never look like a latency of zero.
+- **An outage that is still running is measured to now**, so the log never shows a blank duration for
+  the host that is down at the moment the page is opened.
+- **A password change signs every session out**, including the one that made it, so the settings
+  screen sends the browser back to the login page.
+- The settings are applied to the running engine immediately *and* read again at start up, so a
+  restart keeps them.
 
 ## Findings worth keeping
 

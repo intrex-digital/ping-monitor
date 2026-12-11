@@ -5,7 +5,10 @@ import { AppLayout } from '@/app/AppLayout'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RequireSession } from '@/features/auth/RequireSession'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
+import { HostDetailPage } from '@/features/hosts/HostDetailPage'
 import { HostsPage } from '@/features/hosts/HostsPage'
+import { LogsPage } from '@/features/logs/LogsPage'
+import { SettingsPage } from '@/features/settings/SettingsPage'
 import { ImportPage } from '@/features/import/ImportPage'
 
 import { queryClient } from './queryClient'
@@ -41,6 +44,30 @@ export function App() {
                 <AppLayout title="Import hosts">
                   <ImportPage />
                 </AppLayout>
+              </RequireSession>
+            }
+          />
+          <Route
+            path="/hosts/:id"
+            element={
+              <RequireSession>
+                <HostDetailPage />
+              </RequireSession>
+            }
+          />
+          <Route
+            path="/logs"
+            element={
+              <RequireSession>
+                <LogsPage />
+              </RequireSession>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <RequireSession>
+                <SettingsPage />
               </RequireSession>
             }
           />

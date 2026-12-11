@@ -1,0 +1,53 @@
+/** Statistics, the up and down log, and the settings. */
+
+import { request } from './api'
+import type {
+  HostStatistics,
+  LogEvent,
+  Settings,
+  StatisticsRange,
+} from '@/types/monitoring'
+
+export function fetchStatistics(
+  hostId: number,
+  range: StatisticsRange,
+): Promise<HostStatistics> {
+  return request<HostStatistics>(
+    `/api/hosts/${String(hostId)}/statistics?range=${encodeURIComponent(range)}`,
+  )
+}
+
+export interface EventFilters {
+  hostId?: number
+  state?: 'open' | 'closed'
+  limit?: number
+}
+
+export function fetchEvents(filters: EventFilters = {}): Promise<LogEvent[]> {
+  const query = new URLSearchParams()
+
+  if (filters.hostId !== undefined) query.set('host_id', String(filters.hostId))
+  if (filters.state !== undefined) query.set('state', filters.state)
+  if (filters.limit !== undefined) query.set('limit', String(filters.limit))
+
+  const suffix = query.size > 0 ? `?${query.toString()}` : ''
+  return request<LogEvent[]>(`/api/events${suffix}`)
+}
+
+export function fetchSettings(): Promise<Settings> {
+  return request<Settings>('/api/settings')
+}
+
+export function saveSettings(settings: Settings): Promise<Settings> {
+  return request<Settings>('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+  })
+}
+
+export function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  return request<void>('/api/settings/password', {
+    method: 'POST',
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  })
+}

@@ -1,0 +1,196 @@
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import {
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
+
+import { AppLayout } from '@/app/AppLayout'
+import { Badge, Button, Card } from '@/components'
+import { useHosts } from '@/features/hosts/useHosts'
+import type { StatisticsRange } from '@/types/monitoring'
+import {
+  formatDuration,
+  formatLatency,
+  formatPercent,
+  formatShortTime,
+  formatTime,
+} from '@/utils/format'
+
+import { useEvents, useStatistics } from '../history/useHistory'
+
+const RANGES: { value: StatisticsRange; label: string }[] = [
+  { value: '1h', label: '1 hour' },
+  { value: '24h', label: '24 hours' },
+  { value: '7d', label: '7 days' },
+]
+
+interface ChartPoint {
+  at: string
+  rtt: number | null
+  failure: number | null
+}
+
+export function HostDetailPage() {
+  const params = useParams<{ id: string }>()
+  const hostId = Number(params.id)
+  const [range, setRange] = useState<StatisticsRange>('24h')
+
+  const hosts = useHosts()
+  const statistics = useStatistics(hostId, range)
+  const events = useEvents({ hostId, limit: 20 })
+
+  const host = hosts.data?.find((candidate) => candidate.id === hostId)
+
+  const points: ChartPoint[] = (statistics.data?.latency ?? []).map((point) => ({
+    at: formatShortTime(point.sent_at),
+    rtt: point.outcome === 'reply' ? point.rtt_ms : null,
+    // A failed ping is drawn as a marker on the axis, with a gap in the line above it.
+    failure: point.outcome === 'reply' ? null : 0,
+  }))
+
+  return (
+    <AppLayout title={host?.name ?? `Host ${String(hostId)}`}>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="font-mono text-body text-muted">{host?.address ?? '—'}</span>
+            {host && !host.enabled ? <Badge tone="paused">Paused</Badge> : null}
+          </div>
+          <div className="flex gap-1" role="group" aria-label="Time range">
+            {RANGES.map((option) => (
+              <Button
+                key={option.value}
+                size="touch"
+                variant={range === option.value ? 'primary' : 'secondary'}
+                aria-pressed={range === option.value}
+                onClick={() => setRange(option.value)}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {statistics.isPending ? <p className="text-body text-muted">Loading statistics…</p> : null}
+
+        {statistics.isError ? (
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-body text-status-down">Could not load the statistics.</p>
+            <Button variant="secondary" onClick={() => void statistics.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : null}
+
+        {statistics.data ? (
+          <>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+              {[
+                ['Sent', String(statistics.data.sent)],
+                ['Received', String(statistics.data.received)],
+                ['Success', formatPercent(statistics.data.success_percent)],
+                ['Loss', formatPercent(statistics.data.loss_percent)],
+                ['Min', formatLatency(statistics.data.min_rtt_ms)],
+                ['Average', formatLatency(statistics.data.avg_rtt_ms)],
+                ['Max', formatLatency(statistics.data.max_rtt_ms)],
+              ].map(([label, value]) => (
+                <Card key={label}>
+                  <p className="text-label font-medium text-muted">{label}</p>
+                  <p className="text-section-title tabular-nums">{value}</p>
+                </Card>
+              ))}
+            </div>
+
+            <Card>
+              <p className="mb-2 text-section-title">Latency</p>
+              {points.length === 0 ? (
+                <p className="text-body text-muted">
+                  No results in this window yet. The engine writes once a second.
+                </p>
+              ) : (
+                <ResponsiveContainer width="100%" height={240}>
+                  <ComposedChart data={points} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                    <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" />
+                    <XAxis dataKey="at" tick={{ fontSize: 11 }} interval="preserveStartEnd" />
+                    <YAxis tick={{ fontSize: 11 }} width={56} unit=" ms" />
+                    <Tooltip />
+                    <Line
+                      type="monotone"
+                      dataKey="rtt"
+                      name="Latency"
+                      stroke="var(--color-accent)"
+                      strokeWidth={2}
+                      dot={false}
+                      connectNulls={false}
+                      isAnimationActive={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="failure"
+                      name="No reply"
+                      stroke="none"
+                      dot={{ r: 3, fill: 'var(--color-status-down)' }}
+                      isAnimationActive={false}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              )}
+            </Card>
+          </>
+        ) : null}
+
+        <Card>
+          <p className="mb-2 text-section-title">Outage history</p>
+          {events.isPending ? <p className="text-body text-muted">Loading…</p> : null}
+          {events.isSuccess && events.data.length === 0 ? (
+            <p className="text-body text-muted">This host has not gone down.</p>
+          ) : null}
+          {events.isSuccess && events.data.length > 0 ? (
+            <table className="w-full border-collapse text-body">
+              <thead>
+                <tr>
+                  {['Went down', 'Recovered', 'Duration'].map((heading) => (
+                    <th
+                      key={heading}
+                      scope="col"
+                      className="px-2 text-left text-label font-medium text-muted"
+                    >
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {events.data.map((event) => (
+                  <tr key={event.id} className="h-11 border-b border-border last:border-0">
+                    <td className="px-2">{formatTime(event.down_at)}</td>
+                    <td className="px-2">
+                      {event.up_at === null ? (
+                        <Badge tone="down">Still down</Badge>
+                      ) : (
+                        formatTime(event.up_at)
+                      )}
+                    </td>
+                    <td className="px-2 tabular-nums">
+                      {formatDuration(event.duration_seconds)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+        </Card>
+
+        <Link to="/hosts" className="text-body text-primary underline-offset-2 hover:underline">
+          Back to hosts
+        </Link>
+      </div>
+    </AppLayout>
+  )
+}

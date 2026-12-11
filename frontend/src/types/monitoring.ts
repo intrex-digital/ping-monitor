@@ -1,0 +1,55 @@
+/** The shapes the live channel, statistics, logs and settings return. */
+
+export type HostLiveState = 'up' | 'down' | 'paused'
+
+export interface HostStatus {
+  readonly host_id: number
+  readonly state: HostLiveState
+  readonly rtt_ms: number | null
+  readonly failures: number
+}
+
+export interface Snapshot {
+  readonly at: string
+  readonly hosts: readonly HostStatus[]
+}
+
+export interface LatencyPoint {
+  readonly sent_at: string
+  readonly outcome: string
+  readonly rtt_ms: number | null
+}
+
+export type StatisticsRange = '1h' | '24h' | '7d'
+
+export interface HostStatistics {
+  readonly host_id: number
+  readonly start: string
+  readonly end: string
+  readonly sent: number
+  readonly received: number
+  readonly success_percent: number
+  readonly loss_percent: number
+  readonly min_rtt_ms: number | null
+  readonly avg_rtt_ms: number | null
+  readonly max_rtt_ms: number | null
+  readonly latency: readonly LatencyPoint[]
+}
+
+export interface LogEvent {
+  readonly id: number
+  readonly host_id: number
+  readonly host_name: string
+  readonly down_at: string
+  readonly up_at: string | null
+  readonly duration_seconds: number | null
+}
+
+export interface Settings {
+  interval_seconds: number
+  retry_seconds: number
+  timeout_ms: number
+  failure_threshold: number
+  warning_latency_ms: number
+  warning_loss_percent: number
+}

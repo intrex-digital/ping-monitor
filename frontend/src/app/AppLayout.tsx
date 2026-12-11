@@ -30,9 +30,9 @@ const DESTINATIONS: Destination[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/hosts', label: 'Hosts', icon: ListOrdered },
   { to: '/hosts/import', label: 'Import', icon: FileUp },
-  { to: '/logs', label: 'Logs', icon: Activity, ready: false },
+  { to: '/logs', label: 'Logs', icon: Activity },
   { to: '/tools', label: 'Tools', icon: Wrench, ready: false },
-  { to: '/settings', label: 'Settings', icon: Settings, ready: false },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ]
 
 interface AppLayoutProps {
