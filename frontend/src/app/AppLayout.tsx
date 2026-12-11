@@ -15,6 +15,7 @@ import { NavLink, useNavigate } from 'react-router-dom'
 
 import { Button } from '@/components'
 import { useSession } from '@/features/auth/useSession'
+import { useLiveConnected } from '@/features/live/useLiveStatus'
 import { logout } from '@/services/auth'
 import { cn } from '@/lib/cn'
 
@@ -22,8 +23,6 @@ interface Destination {
   to: string
   label: string
   icon: typeof LayoutDashboard
-  /** False while the screen behind it does not exist yet. */
-  ready?: boolean
 }
 
 const DESTINATIONS: Destination[] = [
@@ -49,6 +48,7 @@ interface AppLayoutProps {
  */
 export function AppLayout({ title, children }: AppLayoutProps) {
   const session = useSession()
+  const isConnected = useLiveConnected()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [isMenuOpen, setMenuOpen] = useState(false)
@@ -83,7 +83,6 @@ export function AppLayout({ title, children }: AppLayoutProps) {
                   isActive
                     ? 'bg-background font-medium text-primary'
                     : 'text-ink hover:bg-background',
-                  !destination.ready && 'text-muted',
                 )
               }
             >
@@ -109,6 +108,23 @@ export function AppLayout({ title, children }: AppLayoutProps) {
             <h1 className="text-page-title">{title}</h1>
           </div>
           <div className="flex items-center gap-3">
+            <span
+              className="flex items-center gap-1.5 text-label text-muted"
+              title={
+                isConnected
+                  ? 'The live channel is connected'
+                  : 'The live channel is reconnecting; values on the page are old'
+              }
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'size-2 shrink-0 rounded-full',
+                  isConnected ? 'bg-status-up' : 'bg-status-down',
+                )}
+              />
+              {isConnected ? 'Live' : 'Offline'}
+            </span>
             <span className="text-label text-muted">{session.data?.username}</span>
             <Button variant="ghost" onClick={handleSignOut}>
               <LogOut aria-hidden="true" className="size-4" />

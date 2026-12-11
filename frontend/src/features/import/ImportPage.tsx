@@ -151,7 +151,11 @@ export function ImportPage() {
       ) : null}
 
       {importHosts.isError ? (
-        <p className="text-body text-status-down">Could not import the file.</p>
+        <p className="text-body text-status-down">
+          {importHosts.error instanceof Error
+            ? importHosts.error.message
+            : 'Could not import the file.'}
+        </p>
       ) : null}
     </div>
   )

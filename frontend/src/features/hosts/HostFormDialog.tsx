@@ -70,6 +70,11 @@ export function HostFormDialog({ host, onClose }: HostFormDialogProps) {
       }
     >
       <form id="host-form" className="flex flex-col gap-3" onSubmit={handleSubmit} noValidate>
+        {error ? (
+          <p role="alert" className="text-label text-status-down">
+            {error}
+          </p>
+        ) : null}
         <Input
           label="Name"
           value={name}
@@ -81,7 +86,6 @@ export function HostFormDialog({ host, onClose }: HostFormDialogProps) {
           label="Address"
           value={address}
           hint="An IPv4 address or a hostname"
-          error={error ?? undefined}
           onChange={(event) => setAddress(event.target.value)}
           disabled={isSaving}
         />

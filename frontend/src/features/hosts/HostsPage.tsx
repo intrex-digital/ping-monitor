@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { Badge, Button, Dialog, Input } from '@/components'
+import { useNarrowLayout } from '@/lib/useMediaQuery'
 import type { Host } from '@/types/host'
 
 import { HostFormDialog } from './HostFormDialog'
@@ -28,6 +29,7 @@ export function HostsPage() {
   const hosts = useHosts()
   const deleteHost = useDeleteHost()
   const updateHost = useUpdateHost()
+  const isNarrow = useNarrowLayout()
 
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
@@ -154,7 +156,7 @@ export function HostsPage() {
         </div>
       ) : null}
 
-      {visible.length > 0 ? (
+      {visible.length > 0 && !isNarrow ? (
         <div className="overflow-x-auto rounded-card border border-border bg-surface">
           <table className="w-full border-collapse text-body">
             <thead>
@@ -231,6 +233,46 @@ export function HostsPage() {
             </tbody>
           </table>
         </div>
+      ) : null}
+
+      {/* Under 768px each row becomes a card with the same actions (DESIGN.md). */}
+      {visible.length > 0 && isNarrow ? (
+        <ul className="flex flex-col gap-2">
+          {visible.map((host) => (
+            <li key={host.id} className="rounded-card border border-border bg-surface p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium">{host.name}</span>
+                <Badge tone={host.enabled ? 'up' : 'paused'}>
+                  {host.enabled ? 'Watching' : 'Paused'}
+                </Badge>
+              </div>
+              <p className="mt-1 font-mono text-label text-muted">{host.address}</p>
+              {host.group_name ? (
+                <p className="text-label text-muted">Group: {host.group_name}</p>
+              ) : null}
+              <div className="mt-2 flex flex-wrap gap-1">
+                <Button size="touch" variant="ghost" onClick={() => openEdit(host)}>
+                  Edit
+                </Button>
+                <Button
+                  size="touch"
+                  variant="ghost"
+                  onClick={() =>
+                    void updateHost.mutateAsync({
+                      id: host.id,
+                      input: { enabled: !host.enabled },
+                    })
+                  }
+                >
+                  {host.enabled ? 'Pause' : 'Resume'}
+                </Button>
+                <Button size="touch" variant="ghost" onClick={() => setRemoving(host)}>
+                  Remove
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
       ) : null}
 
       {formOpen ? (

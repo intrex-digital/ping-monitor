@@ -15,7 +15,11 @@ const useLiveStatusMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/services/hosts', () => ({ fetchHosts: fetchHostsMock }))
 vi.mock('@/services/monitoring', () => ({ fetchSettings: fetchSettingsMock }))
-vi.mock('@/features/live/useLiveStatus', () => ({ useLiveStatus: useLiveStatusMock }))
+vi.mock('@/features/live/useLiveStatus', () => ({
+  useLiveStatus: useLiveStatusMock,
+  // The layout shows the connection indicator; the dashboard test is not about it.
+  useLiveConnected: () => true,
+}))
 vi.mock('@/services/auth', () => ({ fetchSession: vi.fn(), login: vi.fn(), logout: vi.fn() }))
 
 const HOSTS: Host[] = [
@@ -117,6 +121,22 @@ describe('DashboardPage', () => {
       snapshot: {
         at: SNAPSHOT.at,
         hosts: [{ host_id: 1, state: 'up', rtt_ms: 400, failures: 0 }],
+      },
+      isConnected: true,
+    })
+    renderDashboard()
+    await screen.findByText('core-1')
+
+    const table = within(screen.getByRole('table'))
+    expect(table.getByText('Warning')).toBeInTheDocument()
+  })
+
+  it('warns when an up host is dropping packets', async () => {
+    // DESIGN.md: a warning is high latency or loss, not latency only.
+    useLiveStatusMock.mockReturnValue({
+      snapshot: {
+        at: SNAPSHOT.at,
+        hosts: [{ host_id: 1, state: 'up', rtt_ms: 10, failures: 0, loss_percent: 8 }],
       },
       isConnected: true,
     })

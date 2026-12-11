@@ -12,6 +12,8 @@ export function fetchStatistics(hostId: number, range: StatisticsRange): Promise
 export interface EventFilters {
   hostId?: number
   state?: 'open' | 'closed'
+  /** ISO timestamp; only events that started at or after it. */
+  start?: string
   limit?: number
 }
 
@@ -20,6 +22,7 @@ export function fetchEvents(filters: EventFilters = {}): Promise<LogEvent[]> {
 
   if (filters.hostId !== undefined) query.set('host_id', String(filters.hostId))
   if (filters.state !== undefined) query.set('state', filters.state)
+  if (filters.start !== undefined) query.set('start', filters.start)
   if (filters.limit !== undefined) query.set('limit', String(filters.limit))
 
   const suffix = query.size > 0 ? `?${query.toString()}` : ''

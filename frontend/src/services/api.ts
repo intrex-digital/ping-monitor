@@ -5,6 +5,8 @@
  * requires and what keeps the credentials and error handling in one place.
  */
 
+import { notifyUnauthorized } from './sessionEvents'
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -51,6 +53,12 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   const body = await response.json().catch(() => null)
 
   if (!response.ok) {
+    // A wrong password is a normal 401 with a message to show; any other 401 means the session
+    // expired, which is a different problem and is handled once, by the session guard.
+    if (response.status === 401 && !path.startsWith('/api/auth/login')) {
+      notifyUnauthorized()
+    }
+
     throw new ApiError(
       response.status,
       messageFrom(body) ?? `The server answered with ${String(response.status)}`,

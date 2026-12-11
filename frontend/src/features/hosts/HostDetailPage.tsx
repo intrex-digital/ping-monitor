@@ -13,6 +13,7 @@ import {
 import { AppLayout } from '@/app/AppLayout'
 import { Badge, Button, Card } from '@/components'
 import { useHosts } from '@/features/hosts/useHosts'
+import { useLiveStatus } from '@/features/live/useLiveStatus'
 import type { StatisticsRange } from '@/types/monitoring'
 import {
   formatDuration,
@@ -44,8 +45,13 @@ export function HostDetailPage() {
   const hosts = useHosts()
   const statistics = useStatistics(hostId, range)
   const events = useEvents({ hostId, limit: 20 })
+  const { snapshot } = useLiveStatus()
 
   const host = hosts.data?.find((candidate) => candidate.id === hostId)
+  const live = snapshot?.hosts.find((status) => status.host_id === hostId)
+  const state = host !== undefined && !host.enabled ? 'paused' : (live?.state ?? null)
+  const tone = state === 'down' ? 'down' : state === 'paused' ? 'paused' : 'up'
+  const word = state === 'down' ? 'Down' : state === 'paused' ? 'Paused' : 'Up'
 
   const points: ChartPoint[] = (statistics.data?.latency ?? []).map((point) => ({
     at: formatShortTime(point.sent_at),
@@ -60,7 +66,12 @@ export function HostDetailPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="font-mono text-body text-muted">{host?.address ?? '—'}</span>
-            {host && !host.enabled ? <Badge tone="paused">Paused</Badge> : null}
+            {state !== null ? <Badge tone={tone}>{word}</Badge> : null}
+            {live?.rtt_ms !== null && live?.rtt_ms !== undefined ? (
+              <span className="text-label tabular-nums text-muted">
+                {formatLatency(live.rtt_ms)}
+              </span>
+            ) : null}
           </div>
           <div className="flex gap-1" role="group" aria-label="Time range">
             {RANGES.map((option) => (

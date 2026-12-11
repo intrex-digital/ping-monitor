@@ -7,6 +7,8 @@ export interface HostStatus {
   readonly state: HostLiveState
   readonly rtt_ms: number | null
   readonly failures: number
+  /** Loss over the last five minutes; absent from an older server. */
+  readonly loss_percent?: number
 }
 
 export interface Snapshot {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
@@ -63,6 +63,15 @@ export function SettingsPage() {
   const effective = draft ?? settings.data ?? null
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // DESIGN.md: a success message disappears after four seconds.
+  useEffect(() => {
+    if (!saved) {
+      return
+    }
+    const timer = setTimeout(() => setSaved(false), 4000)
+    return () => clearTimeout(timer)
+  }, [saved])
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')

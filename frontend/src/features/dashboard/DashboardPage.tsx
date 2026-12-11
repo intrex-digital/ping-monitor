@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { AppLayout } from '@/app/AppLayout'
@@ -6,6 +6,7 @@ import { Badge, Button, Card } from '@/components'
 import { useHosts } from '@/features/hosts/useHosts'
 import { useLiveStatus } from '@/features/live/useLiveStatus'
 import { useSettings } from '@/features/settings/useSettings'
+import { useNarrowLayout } from '@/lib/useMediaQuery'
 import type { Host } from '@/types/host'
 import type { HostLiveState } from '@/types/monitoring'
 import { formatLatency, formatShortTime } from '@/utils/format'
@@ -48,9 +49,11 @@ export function DashboardPage() {
   const hosts = useHosts()
   const settings = useSettings()
   const { snapshot, isConnected } = useLiveStatus()
+  const isNarrow = useNarrowLayout()
   const [filter, setFilter] = useState<Filter>('all')
 
   const warningMs = settings.data?.warning_latency_ms ?? 150
+  const warningLoss = settings.data?.warning_loss_percent ?? 2
 
   const rows = useMemo<Row[]>(() => {
     const live = new Map((snapshot?.hosts ?? []).map((status) => [status.host_id, status]))
@@ -65,7 +68,10 @@ export function DashboardPage() {
         return { host, state: 'unknown', rttMs: null, failures: 0 }
       }
 
-      const warns = status.state === 'up' && status.rtt_ms !== null && status.rtt_ms > warningMs
+      // DESIGN.md warns on high latency *or* loss; Down still takes priority.
+      const slow = status.rtt_ms !== null && status.rtt_ms > warningMs
+      const lossy = (status.loss_percent ?? 0) > warningLoss
+      const warns = status.state === 'up' && (slow || lossy)
 
       return {
         host,
@@ -74,7 +80,30 @@ export function DashboardPage() {
         failures: status.failures,
       }
     })
-  }, [hosts.data, snapshot, warningMs])
+  }, [hosts.data, snapshot, warningMs, warningLoss])
+
+  // Screen readers get the Up and Down changes, not every latency refresh (DESIGN.md). The text is
+  // written into the live region directly: a state update for an announcement would re-render the
+  // whole table once more for something only a screen reader reads.
+  const previousStates = useRef(new Map<number, RowState>())
+  const announcementRef = useRef<HTMLParagraphElement>(null)
+
+  useEffect(() => {
+    const changes: string[] = []
+
+    for (const row of rows) {
+      const previous = previousStates.current.get(row.host.id)
+      if (previous !== undefined && previous !== row.state) {
+        if (row.state === 'down') changes.push(`${row.host.name} is down`)
+        if (row.state === 'up' && previous === 'down') changes.push(`${row.host.name} is up`)
+      }
+    }
+
+    previousStates.current = new Map(rows.map((row) => [row.host.id, row.state]))
+    if (changes.length > 0 && announcementRef.current !== null) {
+      announcementRef.current.textContent = changes.join('. ')
+    }
+  }, [rows])
 
   const counts = useMemo(() => {
     const total = rows.length
@@ -92,6 +121,8 @@ export function DashboardPage() {
   return (
     <AppLayout title="Dashboard">
       <div className="flex flex-col gap-4">
+        <p ref={announcementRef} className="sr-only" role="status" aria-live="polite" />
+
         {!isConnected && snapshot !== null ? (
           <p className="rounded-card border border-status-warning bg-status-warning-bg px-3 py-2 text-body text-status-warning">
             Connection lost. Showing data from {formatShortTime(snapshot.at)}.
@@ -145,7 +176,7 @@ export function DashboardPage() {
           </Card>
         ) : null}
 
-        {visible.length > 0 ? (
+        {visible.length > 0 && !isNarrow ? (
           <div className="overflow-x-auto rounded-card border border-border bg-surface">
             <table className="w-full border-collapse text-body">
               <thead>
@@ -182,6 +213,29 @@ export function DashboardPage() {
               </tbody>
             </table>
           </div>
+        ) : null}
+
+        {/* Under 768px the table becomes this card list (DESIGN.md). */}
+        {visible.length > 0 && isNarrow ? (
+          <ul className="flex flex-col gap-2">
+            {visible.map((row) => (
+              <li key={row.host.id} className="rounded-card border border-border bg-surface p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Link
+                    to={`/hosts/${String(row.host.id)}`}
+                    className="font-medium text-primary underline-offset-2 hover:underline"
+                  >
+                    {row.host.name}
+                  </Link>
+                  <Badge tone={TONE[row.state]}>{WORD[row.state]}</Badge>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2 text-label text-muted">
+                  <span className="font-mono">{row.host.address}</span>
+                  <span className="tabular-nums">{formatLatency(row.rttMs)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
         ) : null}
 
         {hosts.isSuccess && hosts.data.length > 0 && visible.length === 0 ? (
