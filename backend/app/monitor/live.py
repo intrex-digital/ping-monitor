@@ -24,6 +24,8 @@ class HostStatus:
     state: str
     rtt_ms: float | None
     failures: int
+    #: Packet loss over the last five minutes, which drives the loss-based warning in DESIGN.md.
+    loss_percent: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +46,7 @@ class Snapshot:
                     "state": status.state,
                     "rtt_ms": status.rtt_ms,
                     "failures": status.failures,
+                    "loss_percent": status.loss_percent,
                 }
                 for status in self.hosts
             ],

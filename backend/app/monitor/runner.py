@@ -3,6 +3,9 @@
 ADR-004 puts the API and the engine in one process, so the application starts the engine in its
 lifespan and it runs until the process stops. A host change goes through `reload`, so adding or
 pausing a host takes effect without restarting anything.
+
+A database that is not ready yet must not stop the dashboard: `start` retries in the background and
+`/healthz` reports the gap, so an operator can see why nothing is being pinged.
 """
 
 import asyncio
@@ -22,6 +25,8 @@ from app.network.dns import DnsCache
 logger = logging.getLogger(__name__)
 
 STOP_TIMEOUT_SECONDS = 10
+#: How long to wait before trying to build the engine again when the database is not ready.
+RETRY_START_SECONDS = 5.0
 
 
 class EngineRunner:
@@ -48,6 +53,8 @@ class EngineRunner:
         self._stop: asyncio.Event | None = None
         self._engine_task: asyncio.Task[None] | None = None
         self._maintenance_task: asyncio.Task[None] | None = None
+        self._retry_task: asyncio.Task[None] | None = None
+        self._last_error: str | None = None
 
     def apply_settings(
         self,
@@ -81,39 +88,80 @@ class EngineRunner:
 
     @property
     def is_running(self) -> bool:
-        """True once `start` has launched the engine."""
+        """True once the engine has been built and its task is alive."""
         return self._engine_task is not None and not self._engine_task.done()
 
+    @property
+    def last_error(self) -> str | None:
+        """Why the engine is not running, for the health probe."""
+        return self._last_error
+
     async def start(self) -> None:
-        """Build the engine from the database and start it."""
-        if self._engine_task is not None:
+        """Build the engine, retrying in the background if the database is not ready."""
+        if self._engine_task is not None or self._retry_task is not None:
             return
 
         self._stop = asyncio.Event()
-        self._engine = await build_engine(
+
+        try:
+            await self._build_and_run()
+        except Exception as error:
+            self._last_error = str(error)
+            logger.warning(
+                "the monitor engine could not start yet (%s); retrying every %g s while the "
+                "dashboard stays available",
+                error,
+                RETRY_START_SECONDS,
+            )
+            self._retry_task = asyncio.create_task(self._retry_forever(), name="monitor-start")
+
+    async def _build_and_run(self) -> None:
+        """Build the engine from the database and start its task. Raises if the database is down."""
+        if self._stop is None:
+            self._stop = asyncio.Event()
+
+        engine = await build_engine(
             self._session_factory,
             pinger=self._pinger,
             resolver=self._resolver,
             hub=self._hub,
             config=self._config,
         )
+        self._engine = engine
+        self._engine_task = asyncio.create_task(engine.run(self._stop), name="monitor-engine")
 
-        self._engine_task = asyncio.create_task(self._engine.run(self._stop), name="monitor-engine")
-
-        if self._run_maintenance and self._stop is not None:
+        if self._run_maintenance:
             maintenance = MaintenanceService(self._session_factory)
             self._maintenance_task = asyncio.create_task(
                 maintenance.run_forever(self._stop), name="maintenance"
             )
 
-        logger.info("engine started with %d host(s)", self._engine.scheduled_hosts)
+        self._last_error = None
+        logger.info("engine started with %d host(s)", engine.scheduled_hosts)
+
+    async def _retry_forever(self) -> None:
+        """Try to build the engine until it works or the process stops."""
+        assert self._stop is not None
+        while not self._stop.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stop.wait(), timeout=RETRY_START_SECONDS)
+            if self._stop.is_set():
+                return
+
+            try:
+                await self._build_and_run()
+            except Exception as error:
+                self._last_error = str(error)
+                logger.warning("the monitor engine still cannot start: %s", error)
+            else:
+                return
 
     async def stop(self) -> None:
         """Stop the engine and everything running with it."""
         if self._stop is not None:
             self._stop.set()
 
-        for task in (self._engine_task, self._maintenance_task):
+        for task in (self._retry_task, self._engine_task, self._maintenance_task):
             if task is None:
                 continue
             with contextlib.suppress(TimeoutError, asyncio.CancelledError, Exception):
@@ -121,6 +169,7 @@ class EngineRunner:
 
         self._engine_task = None
         self._maintenance_task = None
+        self._retry_task = None
         self._engine = None
         self._stop = None
 

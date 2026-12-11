@@ -11,6 +11,7 @@ from app.services.tools import (
     MAX_HOPS,
     MAX_PING_COUNT,
     InvalidTargetError,
+    ToolBusyError,
     ToolService,
     validate_count,
     validate_target,
@@ -147,7 +148,7 @@ def test_start_ping_returns_an_id_and_streams_to_the_hub() -> None:
     service = ToolService(ScriptedPinger(), hub=hub, interval_seconds=0)
 
     async def scenario() -> str:
-        run_id = service.start_ping("10.0.0.1", 1)
+        run_id = await service.start_ping("10.0.0.1", 1)
         for _ in range(200):
             if hub.events and hub.events[-1]["event"] == "finished":
                 break
@@ -165,6 +166,67 @@ def test_an_invalid_target_is_refused_before_a_run_starts() -> None:
     service = ToolService(ScriptedPinger())
 
     with pytest.raises(InvalidTargetError):
-        service.start_ping("not an address", 1)
+        asyncio.run(service.start_ping("not an address", 1))
 
     assert service.running == 0
+
+
+class StubResolver:
+    """Resolves one name and refuses another, recording what it was asked."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def resolve(self, host: str) -> object:
+        from app.network.dns import Resolution
+
+        self.asked.append(host)
+        if host == "router.lan":
+            return Resolution(address="10.0.0.1")
+        return Resolution(error=f"could not resolve {host}")
+
+
+def test_a_hostname_is_resolved_before_the_ping_runs() -> None:
+    resolver = StubResolver()
+    pinger = ScriptedPinger()
+    service = ToolService(pinger, resolver=resolver)  # type: ignore[arg-type]
+
+    async def scenario() -> None:
+        await service.start_ping("router.lan", 1)
+        for _ in range(100):
+            if service.running == 0:
+                return
+            await asyncio.sleep(0.01)
+
+    asyncio.run(scenario())
+
+    assert resolver.asked == ["router.lan"]
+    assert pinger.calls
+    assert pinger.calls[0][0] == "10.0.0.1"
+
+
+def test_a_hostname_that_does_not_resolve_is_refused() -> None:
+    service = ToolService(ScriptedPinger(), resolver=StubResolver())  # type: ignore[arg-type]
+
+    with pytest.raises(InvalidTargetError, match="could not resolve"):
+        asyncio.run(service.start_ping("nowhere.invalid", 1))
+
+
+def test_too_many_runs_at_once_are_refused() -> None:
+    class SlowPinger(ScriptedPinger):
+        def ping(self, address: str, *, timeout_ms: int = 1000, ttl: int | None = None):  # type: ignore[no-untyped-def]
+            import time
+
+            time.sleep(0.2)
+            return super().ping(address, timeout_ms=timeout_ms, ttl=ttl)
+
+    service = ToolService(SlowPinger(), interval_seconds=0, max_concurrent=2)
+
+    async def scenario() -> None:
+        await service.start_ping("10.0.0.1", 1)
+        await service.start_ping("10.0.0.2", 1)
+        with pytest.raises(ToolBusyError):
+            await service.start_ping("10.0.0.3", 1)
+        await service.stop()
+
+    asyncio.run(scenario())

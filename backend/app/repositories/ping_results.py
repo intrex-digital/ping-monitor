@@ -1,17 +1,23 @@
 """The ping_results table.
 
 The monitor engine inserts in batches once a second, so the batch insert here takes a sequence and
-sends one statement.
+sends one statement. The chart reads a fixed number of buckets rather than every raw row: a 7-day
+window at a 5-second interval is 120,000 rows for one host, which is both too many to draw and too
+many to send.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Final
 
-from sqlalchemy import func, insert, select
+from sqlalchemy import func, insert, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import PingRecord
+
+#: How many points a chart gets, whatever window it asks for.
+DEFAULT_BUCKETS: Final = 300
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +49,18 @@ class LatencyPoint:
     sent_at: datetime
     outcome: str
     rtt_ms: float | None
+
+
+def bucket_width_seconds(start: datetime, end: datetime, buckets: int) -> float:
+    """The width of one chart bucket, in seconds, with a one-second floor.
+
+    A window shorter than `buckets` seconds would otherwise ask PostgreSQL for a zero-width bucket.
+    """
+    if buckets < 1:
+        raise ValueError("at least one bucket is needed")
+
+    span = max((end - start).total_seconds(), 1.0)
+    return max(span / buckets, 1.0)
 
 
 class PingResultRepository:
@@ -105,27 +123,48 @@ class PingResultRepository:
         )
 
     async def latency_between(
-        self, host_id: int, *, start: datetime, end: datetime, limit: int = 300
+        self, host_id: int, *, start: datetime, end: datetime, limit: int = DEFAULT_BUCKETS
     ) -> Sequence[LatencyPoint]:
         """The points of a latency chart, oldest first.
 
-        A window can hold thousands of results, so only the newest `limit` are returned: the chart
-        needs the shape, not every packet.
+        The window is divided into at most `limit` buckets and each bucket is averaged, so a 24-hour
+        or 7-day chart still covers the whole window instead of the newest few minutes. A
+        bucket with
+        no reply is reported as a failure, which the chart draws as a gap with a marker.
         """
+        width = bucket_width_seconds(start, end, limit)
+        bucket = func.date_bin(
+            func.make_interval(secs=literal(width)),
+            PingRecord.sent_at,
+            literal(start, type_=PingRecord.sent_at.type),
+        ).label("bucket")
+
         statement = (
-            select(PingRecord.sent_at, PingRecord.outcome, PingRecord.rtt_ms)
+            select(
+                bucket,
+                func.count().label("sent"),
+                func.count().filter(PingRecord.outcome == "reply").label("received"),
+                func.avg(PingRecord.rtt_ms).label("avg_rtt"),
+            )
             .where(PingRecord.host_id == host_id)
             .where(PingRecord.sent_at >= start)
             .where(PingRecord.sent_at < end)
-            .order_by(PingRecord.sent_at.desc())
-            .limit(limit)
+            .group_by(bucket)
+            .order_by(bucket)
         )
         rows = (await self._session.execute(statement)).all()
 
-        return [
-            LatencyPoint(sent_at=row.sent_at, outcome=row.outcome, rtt_ms=row.rtt_ms)
-            for row in reversed(rows)
-        ]
+        points: list[LatencyPoint] = []
+        for row in rows:
+            replied = int(row.received) > 0
+            points.append(
+                LatencyPoint(
+                    sent_at=row.bucket,
+                    outcome="reply" if replied else "timeout",
+                    rtt_ms=None if row.avg_rtt is None else round(float(row.avg_rtt), 2),
+                )
+            )
+        return points
 
     async def count_between(
         self, host_id: int, *, start: datetime, end: datetime

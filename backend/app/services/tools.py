@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from app.network.base import DEFAULT_TIMEOUT_MS, Pinger
+from app.network.dns import DnsCache
 from app.network.ip_status import IP_SUCCESS, IP_TTL_EXPIRED_TRANSIT
 from app.network.results import PingOutcome, PingResult
 
@@ -24,6 +25,9 @@ MIN_PING_COUNT = 1
 MAX_PING_COUNT = 20
 MAX_HOPS = 30
 MAX_ADDRESS_LENGTH = 253
+#: SECURITY.md: limit how many tools run at once. Four is enough for a person and small enough that
+#: a handful of requests cannot exhaust the thread pool the monitor shares.
+MAX_CONCURRENT_RUNS = 4
 
 EmitEvent = Callable[[dict[str, Any]], None]
 
@@ -42,6 +46,10 @@ class ToolError(Exception):
 
 class InvalidTargetError(ToolError):
     """The address is not usable."""
+
+
+class ToolBusyError(ToolError):
+    """Too many tools are already running."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,13 +130,19 @@ class ToolService:
         pinger: Pinger,
         *,
         hub: Hub | None = None,
+        resolver: DnsCache | None = None,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
         interval_seconds: float = 1.0,
+        max_concurrent: int = MAX_CONCURRENT_RUNS,
     ) -> None:
+        if max_concurrent < 1:
+            raise ValueError("at least one tool run must be allowed")
         self._pinger = pinger
         self._hub = hub
+        self._resolver = resolver
         self._timeout_ms = timeout_ms
         self._interval_seconds = interval_seconds
+        self._max_concurrent = max_concurrent
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
     @property
@@ -136,16 +150,33 @@ class ToolService:
         """How many tool runs are in flight."""
         return len(self._tasks)
 
-    def start_ping(self, address: str, count: int) -> str:
-        """Begin a ping and return the run id the browser watches for."""
+    async def start_ping(self, address: str, count: int) -> str:
+        """Begin a ping and return the run id the browser watches for.
+
+        A hostname is resolved before the run starts, in a worker thread, so the event loop keeps
+        serving the dashboard while the lookup happens. A name that will not resolve is a refusal
+        the person can read, not one red line inside the output.
+        """
         target = validate_target(address)
         packets = validate_count(count)
-        return self._start("ping", self.run_ping, target, packets)
+        resolved = await self._resolve(target)
+        return self._start("ping", self.run_ping, resolved, packets)
 
-    def start_traceroute(self, address: str) -> str:
+    async def start_traceroute(self, address: str) -> str:
         """Begin a traceroute and return the run id."""
         target = validate_target(address)
-        return self._start("traceroute", self.run_traceroute, target)
+        resolved = await self._resolve(target)
+        return self._start("traceroute", self.run_traceroute, resolved)
+
+    async def _resolve(self, target: str) -> str:
+        """Turn a hostname into an address, or raise `InvalidTargetError`."""
+        if self._resolver is None:
+            return target
+
+        resolution = await asyncio.to_thread(self._resolver.resolve, target)
+        if not resolution.ok:
+            raise InvalidTargetError(resolution.error or f"could not resolve {target}")
+        return resolution.address or target
 
     async def run_ping(self, run_id: str, address: str, count: int, emit: EmitEvent) -> None:
         """Send `count` echo requests, one line each."""
@@ -198,6 +229,11 @@ class ToolService:
         )
 
     def _start(self, tool: str, runner: Callable[..., Awaitable[None]], *args: object) -> str:
+        if len(self._tasks) >= self._max_concurrent:
+            raise ToolBusyError(
+                f"{self._max_concurrent} tools are already running; wait for one to finish"
+            )
+
         run_id = uuid.uuid4().hex
 
         async def run() -> None:
@@ -256,12 +292,14 @@ def _hop_from(hop: int, result: PingResult) -> HopLine:
 
 
 __all__ = [
+    "MAX_CONCURRENT_RUNS",
     "MAX_HOPS",
     "MAX_PING_COUNT",
     "MIN_PING_COUNT",
     "HopLine",
     "InvalidTargetError",
     "PingLine",
+    "ToolBusyError",
     "ToolError",
     "ToolService",
     "validate_count",

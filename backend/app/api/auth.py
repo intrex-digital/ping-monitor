@@ -15,6 +15,7 @@ from app.api.deps import (
     get_throttle,
     set_session_cookie,
 )
+from app.core.audit import audit
 from app.models import User
 from app.services.auth import Authenticator, InvalidCredentialsError
 from app.services.throttle import LoginThrottle
@@ -55,6 +56,7 @@ async def login(
     decision = throttle.check(key)
 
     if decision.blocked:
+        audit("login.blocked", client=key, retry_after=round(decision.retry_after_seconds))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed attempts. Try again in a few minutes.",
@@ -68,6 +70,7 @@ async def login(
         grant = await authenticator.login(payload.password)
     except InvalidCredentialsError as error:
         throttle.record_failure(key)
+        audit("login.failed", client=key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="The password is not correct.",
@@ -75,6 +78,7 @@ async def login(
 
     throttle.record_success(key)
     set_session_cookie(response, grant.token, grant.expires_at)
+    audit("login.succeeded", client=key, username=grant.username)
     return SessionResponse(username=grant.username)
 
 
@@ -94,6 +98,7 @@ async def logout(
         await authenticator.logout(token)
 
     clear_session_cookie(response)
+    audit("logout", client=client_key(request))
 
 
 @router.get(

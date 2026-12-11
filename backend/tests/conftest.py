@@ -3,6 +3,10 @@
 Unit tests never touch anything external. The tests that need PostgreSQL are marked `integration`
 and skip themselves when the database is not reachable, so the whole suite still runs on a machine
 that has no database.
+
+The application refuses a request whose `Host` header is not this machine. Starlette's test client
+uses `testserver`, so that name is added to the allowlist here, before any application module reads
+its settings.
 """
 
 import asyncio
@@ -11,6 +15,9 @@ import subprocess
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
+
+# Set before app.core.config is imported anywhere: get_settings() reads the environment once.
+os.environ.setdefault("PINGMONITOR_EXTRA_HOSTS", "testserver")
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker

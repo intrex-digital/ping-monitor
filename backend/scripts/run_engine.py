@@ -8,8 +8,8 @@ Usage, from the backend folder:
 
     python -m scripts.run_engine --seconds 15 --interval 2
 
-Add hosts first (the API for that arrives with TASK-019); a quick way to try it out is
-`scripts.add_demo_hosts`.
+Add hosts with the API or the dashboard first; `scripts.add_demo_hosts` is a quick way to seed a
+development database.
 """
 
 import argparse

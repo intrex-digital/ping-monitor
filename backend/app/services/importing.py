@@ -24,6 +24,15 @@ from app.services.hosts import InvalidHostError, MonitorReloader, validate_addre
 
 #: A file of 500 hosts is a few tens of kilobytes; anything past this is not a host list.
 MAX_UPLOAD_BYTES: Final = 2 * 1024 * 1024
+#: SECURITY.md caps a file at 2,000 rows. The byte cap alone would allow a 2 MB file of short
+#: rows to
+#: hold tens of thousands of them, each one a round trip to the database.
+MAX_ROWS: Final = 2_000
+#: Column widths, which mirror the database schema. A row that is too long is reported as invalid
+#: rather than truncated, because silently changing a name is worse than refusing it.
+MAX_NAME_LENGTH: Final = 200
+MAX_GROUP_LENGTH: Final = 100
+MAX_NOTES_LENGTH: Final = 2_000
 
 #: utf-8-sig first, because it also reads plain UTF-8 and strips a byte order mark if there is one.
 ENCODINGS: Final = ("utf-8-sig", "cp1252")
@@ -193,6 +202,11 @@ class HostImportService:
         delimiter = detect_delimiter(text, filename)
         rows, had_header = parse_rows(text, delimiter)
 
+        if len(rows) > MAX_ROWS:
+            raise ImportFileError(
+                f"The file has {len(rows)} rows; the limit is {MAX_ROWS}. Split it up"
+            )
+
         async with session_scope(self._session_factory) as session:
             existing = {host.address for host in await HostRepository(session).list_all()}
 
@@ -254,6 +268,36 @@ def _classify(rows: Sequence[ImportRow], existing: set[str]) -> list[ImportRow]:
             )
             continue
 
+        if len(name) > MAX_NAME_LENGTH:
+            classified.append(
+                replace(
+                    row,
+                    status=ImportStatus.INVALID,
+                    reason=f"The name is longer than {MAX_NAME_LENGTH} characters",
+                )
+            )
+            continue
+
+        if row.group_name is not None and len(row.group_name) > MAX_GROUP_LENGTH:
+            classified.append(
+                replace(
+                    row,
+                    status=ImportStatus.INVALID,
+                    reason=f"The group is longer than {MAX_GROUP_LENGTH} characters",
+                )
+            )
+            continue
+
+        if row.notes is not None and len(row.notes) > MAX_NOTES_LENGTH:
+            classified.append(
+                replace(
+                    row,
+                    status=ImportStatus.INVALID,
+                    reason=f"The notes are longer than {MAX_NOTES_LENGTH} characters",
+                )
+            )
+            continue
+
         try:
             address = validate_address(row.address)
         except InvalidHostError as error:
@@ -307,6 +351,10 @@ def _optional(value: str) -> str | None:
 
 
 __all__ = [
+    "MAX_GROUP_LENGTH",
+    "MAX_NAME_LENGTH",
+    "MAX_NOTES_LENGTH",
+    "MAX_ROWS",
     "MAX_UPLOAD_BYTES",
     "HostImportService",
     "ImportFileError",

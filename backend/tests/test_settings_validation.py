@@ -1,0 +1,42 @@
+"""Tests for the request models that enforce SECURITY.md limits."""
+
+import pytest
+from pydantic import ValidationError
+
+from app.api.monitoring import SettingsUpdate
+
+
+def settings_payload(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "interval_seconds": 5.0,
+        "retry_seconds": 2.0,
+        "timeout_ms": 1000,
+        "failure_threshold": 3,
+        "warning_latency_ms": 150,
+        "warning_loss_percent": 2.0,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_the_documented_defaults_are_valid() -> None:
+    model = SettingsUpdate.model_validate(settings_payload())
+
+    assert model.interval_seconds == 5.0
+
+
+@pytest.mark.parametrize("interval", [0, 0.5, -1])
+def test_an_interval_below_one_second_is_refused(interval: float) -> None:
+    with pytest.raises(ValidationError):
+        SettingsUpdate.model_validate(settings_payload(interval_seconds=interval))
+
+
+@pytest.mark.parametrize("retry", [0, 0.5, -1])
+def test_a_retry_below_one_second_is_refused(retry: float) -> None:
+    with pytest.raises(ValidationError):
+        SettingsUpdate.model_validate(settings_payload(retry_seconds=retry))
+
+
+def test_an_interval_above_an_hour_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        SettingsUpdate.model_validate(settings_payload(interval_seconds=3601))

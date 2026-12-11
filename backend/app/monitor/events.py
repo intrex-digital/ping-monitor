@@ -15,9 +15,11 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import session_scope
+from app.models import Host
 from app.monitor.state import HostState, Transition
 from app.repositories import StatusEventRepository
 
@@ -104,6 +106,17 @@ class EventRecorder:
             self._open_hosts.discard(transition.host_id)
             self._enqueue(EventIntent(EventKind.CLOSE, transition.host_id, transition.at))
 
+    def forget_host(self, host_id: int) -> None:
+        """Forget a deleted host, and drop anything queued for it.
+
+        A deleted host may have an open outage row that the foreign key cascade removed. Keeping it
+        in the open set would make a later recovery search for an event that no longer exists.
+        """
+        self._open_hosts.discard(host_id)
+        kept = deque(intent for intent in self._buffer if intent.host_id != host_id)
+        if len(kept) != len(self._buffer):
+            self._buffer = kept
+
     async def flush(self) -> int:
         """Write the queued events and return how many were written."""
         if not self._buffer:
@@ -168,9 +181,17 @@ def repository_event_persister(
     """A persister that writes through the status event repository."""
 
     async def persist(batch: Sequence[EventIntent]) -> int:
+        # A deleted host takes its events with it (the foreign key cascades). Filtering here keeps a
+        # restart-safe recorder from retrying an event for a host that is gone.
+        ids = {intent.host_id for intent in batch}
         async with session_scope(session_factory) as session:
+            existing = set(
+                (await session.execute(select(Host.id).where(Host.id.in_(ids)))).scalars()
+            )
             repository = StatusEventRepository(session)
             for intent in batch:
+                if intent.host_id not in existing:
+                    continue
                 if intent.kind is EventKind.OPEN:
                     await repository.open(intent.host_id, down_at=intent.at)
                 else:

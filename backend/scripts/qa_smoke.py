@@ -110,8 +110,10 @@ def _multipart_csv(content: str, field_name: str = "file") -> tuple[bytes, str]:
     return body, f"multipart/form-data; boundary={boundary}"
 
 
-async def watch_live(base_url: str, cookie: str, seconds: float) -> list[dict[str, Any]]:
-    """Collect messages from the live channel, and ask for a ping while watching."""
+async def watch_live(
+    base_url: str, cookie: str, seconds: float, *, start_tool: bool = True
+) -> list[dict[str, Any]]:
+    """Collect messages from the live channel, and optionally ask for a ping while watching."""
     from websockets.asyncio.client import connect
 
     host = base_url.split("://", 1)[1]
@@ -120,17 +122,20 @@ async def watch_live(base_url: str, cookie: str, seconds: float) -> list[dict[st
 
     async with connect(f"{scheme}://{host}/api/live", additional_headers={"Cookie": cookie}) as ws:
         # The socket only publishes status while someone is subscribed, so a ping is started from
-        # inside the connection to prove the tool output travels over the same channel.
-        client = Client(base_url)
-        client.cookie = cookie
-        started = await asyncio.to_thread(
-            client.request, "POST", "/api/tools/ping", {"address": "127.0.0.1", "count": 2}
-        )
-        run_id = started[1].get("run_id") if isinstance(started[1], dict) else None
-        messages.append({"type": "run", "status": started[0], "run_id": run_id})
+        # inside the connection to prove the tool output travels over the same channel. On a machine
+        # that may not send ICMP (a Linux CI runner) the tool half is skipped; the status half still
+        # proves the socket works.
+        if start_tool:
+            client = Client(base_url)
+            client.cookie = cookie
+            started = await asyncio.to_thread(
+                client.request, "POST", "/api/tools/ping", {"address": "127.0.0.1", "count": 2}
+            )
+            run_id = started[1].get("run_id") if isinstance(started[1], dict) else None
+            messages.append({"type": "run", "status": started[0], "run_id": run_id})
 
         deadline = asyncio.get_running_loop().time() + seconds
-        finished = False
+        finished = not start_tool
         while not finished and asyncio.get_running_loop().time() < deadline:
             try:
                 raw = await asyncio.wait_for(
@@ -221,6 +226,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--base-url", default="http://127.0.0.1:59698")
     parser.add_argument("--password", required=True, help="the administrator password")
     parser.add_argument("--skip-live", action="store_true", help="do not open the WebSocket")
+    parser.add_argument(
+        "--skip-tool",
+        action="store_true",
+        help=(
+            "watch the live status only; a machine that may not send ICMP cannot run the tool half"
+        ),
+    )
     parser.add_argument("--live-seconds", type=float, default=15.0)
     args = parser.parse_args(argv)
 
@@ -230,7 +242,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.skip_live:
         client = Client(args.base_url)
         client.request("POST", "/api/auth/login", {"password": args.password})
-        messages = asyncio.run(watch_live(args.base_url, client.cookie, args.live_seconds))
+        messages = asyncio.run(
+            watch_live(
+                args.base_url, client.cookie, args.live_seconds, start_tool=not args.skip_tool
+            )
+        )
 
         statuses = [message for message in messages if message.get("type") == "status"]
         tools = [message for message in messages if message.get("type") == "tool"]
@@ -242,16 +258,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             len(statuses) > 0,
             f"{len(statuses)} snapshot(s)",
         )
-        result.record(
-            "a ping can be started over the API",
-            started.get("status") == 202 and bool(started.get("run_id")),
-            f"{started.get('status')}",
-        )
-        result.record(
-            "the ping output arrives on the same socket",
-            len(tools) > 0 and len(finished) > 0,
-            f"{len(tools)} event(s)",
-        )
+        if not args.skip_tool:
+            result.record(
+                "a ping can be started over the API",
+                started.get("status") == 202 and bool(started.get("run_id")),
+                f"{started.get('status')}",
+            )
+            result.record(
+                "the ping output arrives on the same socket",
+                len(tools) > 0 and len(finished) > 0,
+                f"{len(tools)} event(s)",
+            )
         client.request("POST", "/api/auth/logout")
 
     print()

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import session_scope
 from app.repositories import HostRepository, PingResultRepository, StatusEventRepository
+from app.repositories.ping_results import DEFAULT_BUCKETS
 
 #: The windows the interface offers, matching TASK-027.
 RANGES: Final[dict[str, timedelta]] = {
@@ -114,10 +115,10 @@ class HistoryService:
         host_id: int,
         *,
         range_key: str = DEFAULT_RANGE,
-        limit: int = 300,
+        limit: int = DEFAULT_BUCKETS,
         now: datetime | None = None,
     ) -> list[LatencyPointRead]:
-        """The points of the latency chart."""
+        """The points of the latency chart, aggregated over the whole window."""
         start, end = window_for(range_key, now)
 
         async with session_scope(self._session_factory) as session:

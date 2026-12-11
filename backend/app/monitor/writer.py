@@ -14,9 +14,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import session_scope
+from app.models import Host
 from app.repositories import NewPingResult, PingResultRepository
 
 logger = logging.getLogger(__name__)
@@ -95,6 +97,14 @@ class BatchWriter:
 
         self._buffer.append(result)
 
+    def discard_host(self, host_id: int) -> int:
+        """Drop buffered results for a host that no longer exists, and return how many went."""
+        kept = deque(result for result in self._buffer if result.host_id != host_id)
+        removed = len(self._buffer) - len(kept)
+        if removed:
+            self._buffer = kept
+        return removed
+
     async def flush(self) -> int:
         """Write what is buffered and return how many rows were stored.
 
@@ -159,22 +169,44 @@ class BatchWriter:
 def repository_persister(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> PersistResults:
-    """A persister that writes through the ping result repository."""
+    """A persister that writes through the ping result repository.
+
+    The batch is filtered against the hosts that still exist first. A host can be deleted while its
+    ping is in flight; without this check the insert would fail its foreign key, and the writer
+    would
+    retry the same bad batch forever. Filtered rows are counted as handled, because the host they
+    belong to is gone and there is nothing left to write.
+    """
 
     async def persist(batch: Sequence[PendingResult]) -> int:
-        rows = [
-            NewPingResult(
-                host_id=result.host_id,
-                sent_at=result.sent_at,
-                outcome=result.outcome,
-                rtt_ms=result.rtt_ms,
-                error=result.error,
-            )
-            for result in batch
-        ]
+        ids = {result.host_id for result in batch}
 
         async with session_scope(session_factory) as session:
-            return await PingResultRepository(session).add_many(rows)
+            existing = set(
+                (await session.execute(select(Host.id).where(Host.id.in_(ids)))).scalars()
+            )
+            rows = [
+                NewPingResult(
+                    host_id=result.host_id,
+                    sent_at=result.sent_at,
+                    outcome=result.outcome,
+                    rtt_ms=result.rtt_ms,
+                    error=result.error,
+                )
+                for result in batch
+                if result.host_id in existing
+            ]
+
+            if len(rows) != len(batch):
+                logger.warning(
+                    "dropped %d ping results for host(s) that no longer exist",
+                    len(batch) - len(rows),
+                )
+
+            if rows:
+                await PingResultRepository(session).add_many(rows)
+
+        return len(batch)
 
     return persist
 

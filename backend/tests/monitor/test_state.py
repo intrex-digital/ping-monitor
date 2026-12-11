@@ -3,7 +3,7 @@
 These are the transitions ARCHITECTURE.md specifies, checked one by one.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -226,3 +226,48 @@ def test_each_host_is_tracked_separately() -> None:
 
     assert tracker.state_of(1) is HostState.SUSPECT
     assert tracker.state_of(2) is HostState.UP
+
+
+def test_loss_is_measured_over_the_warning_window() -> None:
+    tracker = StateTracker(warning_window=timedelta(minutes=5))
+    tracker.register(1)
+
+    for _ in range(4):
+        tracker.record_reply(1, at=NOW, rtt_ms=4.0)
+    tracker.record_failure(1, at=NOW + timedelta(seconds=10))
+
+    assert tracker.loss_percent(1, now=NOW + timedelta(seconds=20)) == 20.0
+
+
+def test_old_results_leave_the_warning_window() -> None:
+    tracker = StateTracker(warning_window=timedelta(minutes=1))
+    tracker.register(1)
+
+    tracker.record_failure(1, at=NOW)
+    tracker.record_reply(1, at=NOW + timedelta(seconds=90), rtt_ms=4.0)
+
+    # The failure is older than the window, so it no longer counts.
+    assert tracker.loss_percent(1, now=NOW + timedelta(seconds=95)) == 0.0
+
+
+def test_a_new_host_has_no_loss_to_report() -> None:
+    tracker = StateTracker()
+    tracker.register(1)
+
+    assert tracker.loss_percent(1, now=datetime(2026, 12, 11, 12, 0, tzinfo=UTC)) == 0.0
+
+
+def test_pausing_clears_the_warning_window() -> None:
+    tracker = StateTracker()
+    tracker.register(1)
+    tracker.record_failure(1, at=NOW)
+
+    tracker.set_paused(1, paused=True, at=NOW)
+    tracker.set_paused(1, paused=False, at=NOW)
+
+    assert tracker.loss_percent(1, now=NOW) == 0.0
+
+
+def test_a_window_that_is_not_positive_is_refused() -> None:
+    with pytest.raises(ValueError, match="warning window"):
+        StateTracker(warning_window=timedelta(0))

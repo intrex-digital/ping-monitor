@@ -10,7 +10,8 @@ from typing import cast
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_current_user
+from app.api.deps import client_key, get_current_user
+from app.core.audit import audit
 from app.models import User
 from app.services.auth import Authenticator, InvalidCredentialsError
 from app.services.history import (
@@ -89,8 +90,9 @@ class SettingsRead(BaseModel):
 class SettingsUpdate(BaseModel):
     """A change to the settings. Every field must be present, so a form is never half applied."""
 
-    interval_seconds: float = Field(gt=0, le=3600)
-    retry_seconds: float = Field(gt=0, le=3600)
+    # SECURITY.md sets a one-second floor so the dashboard cannot be used to flood a network.
+    interval_seconds: float = Field(ge=1, le=3600)
+    retry_seconds: float = Field(ge=1, le=3600)
     timeout_ms: int = Field(ge=1, le=60000)
     failure_threshold: int = Field(ge=1, le=100)
     warning_latency_ms: int = Field(ge=1, le=60000)
@@ -216,6 +218,7 @@ async def change_password(
     try:
         await change(current=payload.current_password, new=payload.new_password)
     except InvalidCredentialsError as error:
+        audit("password.change_refused", client=client_key(request))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="The current password is not correct."
         ) from error
@@ -223,6 +226,8 @@ async def change_password(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
+
+    audit("password.changed", client=client_key(request))
 
 
 __all__ = ["RANGES", "router"]

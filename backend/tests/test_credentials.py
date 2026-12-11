@@ -1,6 +1,7 @@
 """Tests for the DPAPI-protected database connection string."""
 
 import json
+import os
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,6 +17,12 @@ from app.core.credentials import (
     read_database_url,
     unprotect,
     write_database_url,
+)
+
+# DPAPI lives in crypt32.dll. The rest of the suite is portable, so these tests skip elsewhere
+# instead of failing the whole run on a Linux runner.
+pytestmark = pytest.mark.skipif(
+    os.name != "nt", reason="Windows DPAPI is only available on Windows"
 )
 
 URL = "postgresql+asyncpg://pingmonitor:s3cret@127.0.0.1:15432/pingmonitor"

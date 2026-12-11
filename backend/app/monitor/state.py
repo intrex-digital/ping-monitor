@@ -8,13 +8,21 @@ ARCHITECTURE.md defines it:
 
 Suspect is internal: the interface shows it as Up. The tracker holds state in memory only, which is
 what keeps a state change independent of the database being reachable.
+
+It also keeps a short rolling window of results per host, which is what the loss-based warning in
+DESIGN.md needs: a person should see a warning when a host replies but drops packets, not only
+when it
+is slow.
 """
 
-from dataclasses import dataclass
-from datetime import datetime
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 DEFAULT_FAILURE_THRESHOLD = 3
+#: DESIGN.md: the warning looks at the last five minutes.
+DEFAULT_WARNING_WINDOW = timedelta(minutes=5)
 
 
 class HostState(StrEnum):
@@ -51,16 +59,26 @@ class _Status:
     state: HostState
     consecutive_failures: int = 0
     last_rtt_ms: float | None = None
+    #: (when, did it reply) for the warning window, oldest first.
+    recent: deque[tuple[datetime, bool]] = field(default_factory=deque)
 
 
 class StateTracker:
     """Holds the current state of every monitored host."""
 
-    def __init__(self, *, failure_threshold: int = DEFAULT_FAILURE_THRESHOLD) -> None:
+    def __init__(
+        self,
+        *,
+        failure_threshold: int = DEFAULT_FAILURE_THRESHOLD,
+        warning_window: timedelta = DEFAULT_WARNING_WINDOW,
+    ) -> None:
         if failure_threshold < 1:
             raise ValueError("the failure threshold must be at least 1")
+        if warning_window <= timedelta(0):
+            raise ValueError("the warning window must last longer than nothing")
 
         self._failure_threshold = failure_threshold
+        self._warning_window = warning_window
         self._statuses: dict[int, _Status] = {}
 
     @property
@@ -105,6 +123,34 @@ class StateTracker:
         """The most recent reply time, or None."""
         return self._statuses[host_id].last_rtt_ms
 
+    def loss_percent(self, host_id: int, *, now: datetime) -> float:
+        """Packet loss over the warning window, as a percentage.
+
+        Zero when there is nothing to measure, so a host that has just been added does not start
+        with a warning it has not earned.
+        """
+        status = self._statuses.get(host_id)
+        if status is None:
+            return 0.0
+
+        horizon = now - self._warning_window
+        while status.recent and status.recent[0][0] < horizon:
+            status.recent.popleft()
+
+        total = len(status.recent)
+        if total == 0:
+            return 0.0
+
+        failed = sum(1 for _at, replied in status.recent if not replied)
+        return round(failed / total * 100, 2)
+
+    def _remember(self, status: _Status, *, at: datetime, replied: bool) -> None:
+        """Record one result for the warning window, dropping what has aged out."""
+        horizon = at - self._warning_window
+        while status.recent and status.recent[0][0] < horizon:
+            status.recent.popleft()
+        status.recent.append((at, replied))
+
     def should_retry_soon(self, host_id: int) -> bool:
         """True while the host is Suspect and therefore retried on the short interval."""
         return self.state_of(host_id) is HostState.SUSPECT
@@ -120,6 +166,7 @@ class StateTracker:
         previous = status.state
         status.consecutive_failures = 0
         status.last_rtt_ms = rtt_ms
+        self._remember(status, at=at, replied=True)
 
         if previous is HostState.UP:
             return None
@@ -134,6 +181,7 @@ class StateTracker:
             return None
 
         status.consecutive_failures += 1
+        self._remember(status, at=at, replied=False)
         previous = status.state
 
         if previous is HostState.UP:
@@ -156,6 +204,7 @@ class StateTracker:
                 return None
             status.state = HostState.PAUSED
             status.consecutive_failures = 0
+            status.recent.clear()
             return Transition(host_id, previous, HostState.PAUSED, at)
 
         if previous is not HostState.PAUSED:
@@ -179,6 +228,7 @@ class StateTracker:
 
 __all__ = [
     "DEFAULT_FAILURE_THRESHOLD",
+    "DEFAULT_WARNING_WINDOW",
     "HostState",
     "StateTracker",
     "Transition",

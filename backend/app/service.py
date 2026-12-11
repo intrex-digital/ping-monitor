@@ -11,25 +11,38 @@ The environment is how the service and the installer configure it:
     PINGMONITOR_STATIC_DIR      the built web UI, default the bundled copy
     PINGMONITOR_LOG_FILE        optional file to write logs to as well
 
-Three setup modes run and exit, so the installer needs no Python on the target:
+When a specific address is configured, the process also listens on `127.0.0.1`, which
+ARCHITECTURE.md requires: the shortcuts and the person at the machine use `localhost`, and the LAN
+uses the configured address. Both sockets share one server instance.
+
+Setup modes run and exit, so the installer needs no Python on the target:
 
     PingMonitor.exe --store-database-url --url-file <path>
     PingMonitor.exe --migrate
     PingMonitor.exe --set-admin-password --password-file <path>
+    PingMonitor.exe --backup-database --pg-dump <pg_dump.exe> --output <file.dump>
 """
 
 import asyncio
 import logging
+import os
+import socket
+import subprocess
 import sys
 from pathlib import Path
 
 import uvicorn
+from sqlalchemy.engine import make_url
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.main import create_app
+from app.main import APP_VERSION, create_app
 
 logger = logging.getLogger("pingmonitor.server")
+
+#: Addresses that already receive every interface, so a second loopback socket would fail to bind.
+WILDCARD_HOSTS = frozenset({"0.0.0.0", "::", ""})
+LOOPBACK = "127.0.0.1"
 
 
 def _read_password(path: str) -> str:
@@ -100,17 +113,149 @@ def migrate() -> int:
     return 0
 
 
+def backup_database(pg_dump: str, output: str) -> int:
+    """Dump the database with `pg_dump`, then exit.
+
+    The password comes from the stored connection string and is passed through the child process
+    environment, never on a command line and never printed. The installer runs this before it
+    replaces the files of an existing installation.
+    """
+    if not Path(pg_dump).is_file():
+        print(f"refused: pg_dump was not found at {pg_dump}")
+        return 1
+
+    url = make_url(get_settings().database_url)
+    password = url.password or ""
+
+    environment = {**os.environ, "PGPASSWORD": password}
+    command = [
+        pg_dump,
+        "--host",
+        url.host or LOOPBACK,
+        "--port",
+        str(url.port or 5432),
+        "--username",
+        url.username or "pingmonitor",
+        "--format=custom",
+        "--file",
+        output,
+        url.database or "pingmonitor",
+    ]
+
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            env=environment,
+            creationflags=creation_flags,
+            check=False,
+        )
+    except OSError as error:
+        print(f"refused: pg_dump could not be started: {error}")
+        return 1
+
+    if completed.returncode != 0:
+        reason = (completed.stderr or completed.stdout or "").strip().splitlines()
+        print(f"refused: pg_dump failed: {reason[-1] if reason else completed.returncode}")
+        return 1
+
+    print(f"backed the database up to {output}")
+    return 0
+
+
+def _listening_sockets(settings: Settings) -> list[socket.socket]:
+    """Open the listening sockets, raising `OSError` with the address that failed."""
+    hosts = [settings.host]
+    if settings.host not in WILDCARD_HOSTS and settings.host not in {LOOPBACK, "::1"}:
+        hosts.append(LOOPBACK)
+
+    sockets: list[socket.socket] = []
+    try:
+        for host in hosts:
+            family = socket.AF_INET6 if ":" in host else socket.AF_INET
+            sock = socket.socket(family, socket.SOCK_STREAM)
+            if os.name == "nt":
+                # On Windows SO_REUSEADDR lets a second process bind a port that is already in use,
+                # which would hide a conflict the installer must report. SO_EXCLUSIVEADDRUSE makes
+                # the bind fail instead.
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind((host, settings.port))
+            except OSError as error:
+                sock.close()
+                message = f"cannot listen on {host}:{settings.port}: {error.strerror}"
+                raise OSError(message) from error
+            sock.listen(2048)
+            sock.set_inheritable(True)
+            sockets.append(sock)
+    except OSError:
+        for opened in sockets:
+            opened.close()
+        raise
+
+    return sockets
+
+
+def _serve(settings: Settings) -> int:
+    """Run the API on every configured address until the process stops."""
+    application = create_app()
+
+    try:
+        sockets = _listening_sockets(settings)
+    except OSError as error:
+        print(f"refused: {error}")
+        return 1
+
+    logger.info(
+        "PingMonitor %s listening on %s:%d (web UI: %s)",
+        APP_VERSION,
+        settings.host,
+        settings.port,
+        "bundled" if settings.static_dir is not None else "not found",
+    )
+    if len(sockets) > 1:
+        logger.info("also listening on %s:%d for this machine", LOOPBACK, settings.port)
+
+    config = uvicorn.Config(
+        application,
+        host=settings.host,
+        port=settings.port,
+        log_config=None,
+        access_log=False,
+    )
+    server = uvicorn.Server(config)
+    try:
+        server.run(sockets=sockets)
+    finally:
+        for sock in sockets:
+            sock.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the server, or one of the setup modes, and exit."""
     arguments = sys.argv[1:] if argv is None else argv
     configure_logging()
 
-    if "--print-database-url" in arguments:
-        print(get_settings().database_url)
+    if "--version" in arguments:
+        print(APP_VERSION)
         return 0
 
     if "--migrate" in arguments:
         return migrate()
+
+    if "--backup-database" in arguments:
+        try:
+            pg_dump = arguments[arguments.index("--pg-dump") + 1]
+            output = arguments[arguments.index("--output") + 1]
+        except (ValueError, IndexError) as error:
+            print(f"refused: {error}")
+            return 2
+        return backup_database(pg_dump, output)
 
     if "--store-database-url" in arguments:
         try:
@@ -139,24 +284,7 @@ def main(argv: list[str] | None = None) -> int:
         print("the administrator account is ready")
         return 0
 
-    settings = get_settings()
-    application = create_app()
-
-    logger.info(
-        "PingMonitor starting on http://%s:%d (web UI: %s)",
-        settings.host,
-        settings.port,
-        "bundled" if settings.static_dir is not None else "not found",
-    )
-
-    uvicorn.run(
-        application,
-        host=settings.host,
-        port=settings.port,
-        log_config=None,
-        access_log=False,
-    )
-    return 0
+    return _serve(get_settings())
 
 
 if __name__ == "__main__":

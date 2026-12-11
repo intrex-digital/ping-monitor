@@ -89,6 +89,9 @@ class MonitorEngine:
         self._clock = clock
 
         self._queue: asyncio.Queue[tuple[HostTarget, PingResult, datetime]] = asyncio.Queue()
+        #: The hosts that exist right now. A result that arrives after its host was deleted is
+        #: dropped here, before it can reach the database and fail a foreign key.
+        self._known: set[int] = set()
 
     @property
     def tracker(self) -> StateTracker:
@@ -114,12 +117,14 @@ class MonitorEngine:
 
     def statuses(self) -> list[HostStatus]:
         """The current state of every host, as the live channel sends it."""
+        now = datetime.now(UTC)
         return [
             HostStatus(
                 host_id=host_id,
                 state=self._tracker.display_state(host_id).value,
                 rtt_ms=self._tracker.last_rtt_ms(host_id),
                 failures=self._tracker.failure_count(host_id),
+                loss_percent=self._tracker.loss_percent(host_id, now=now),
             )
             for host_id in self._tracker.hosts()
         ]
@@ -150,10 +155,22 @@ class MonitorEngine:
         """Apply the host list. Safe to call while the engine is running.
 
         Disabled hosts leave the schedule and are marked paused, so adding or pausing a host takes
-        effect without a restart (TASK-019).
+        effect without a restart (TASK-019). A host that was removed leaves the tracker and has its
+        queued results dropped, so a ping that was already in flight cannot write a row for a host
+        that no longer exists.
         """
         target_list = list(targets)
         now = datetime.now(UTC)
+        current = {target.id for target in target_list}
+
+        for removed in self._known - current:
+            self._tracker.remove(removed)
+            self._writer.discard_host(removed)
+            if self._recorder is not None:
+                self._recorder.forget_host(removed)
+            logger.info("host %d was removed, so its pending results were dropped", removed)
+
+        self._known = current
 
         for target in target_list:
             self._tracker.register(target.id)
@@ -267,6 +284,12 @@ class MonitorEngine:
             self._handle(target, result, sent_at)
 
     def _handle(self, target: HostTarget, result: PingResult, sent_at: datetime) -> None:
+        if target.id not in self._known:
+            # The host was deleted while this ping was in flight. Recording it would fail the
+            # foreign key and stall every later write, so it is simply dropped.
+            logger.debug("dropped a result for host %d, which is no longer monitored", target.id)
+            return
+
         if result.is_reply:
             transition = self._tracker.record_reply(target.id, at=sent_at, rtt_ms=result.rtt_ms)
         else:

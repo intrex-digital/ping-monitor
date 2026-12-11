@@ -7,16 +7,18 @@ The monitor engine is started here too, in the lifespan, because ADR-004 puts th
 in one process: there is no separate service to start, and the engine stops when the API does.
 """
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.auth import router as auth_router
 from app.api.deps import get_current_user
+from app.api.health import probe_router
 from app.api.health import router as health_router
 from app.api.hosts import router as hosts_router
 from app.api.live import router as live_router
@@ -24,8 +26,10 @@ from app.api.monitoring import router as monitoring_router
 from app.api.tools import router as tools_router
 from app.core.config import get_settings
 from app.core.database import get_session_factory
+from app.core.http_guard import install_middleware
 from app.monitor.live import LiveHub
 from app.monitor.runner import EngineRunner
+from app.network.dns import DnsCache
 from app.network.icmp import IcmpPinger
 from app.services.auth import Authenticator, AuthService
 from app.services.history import HistoryService
@@ -37,13 +41,22 @@ from app.services.tools import ToolService
 
 __all__ = ["app", "create_app"]
 
+logger = logging.getLogger(__name__)
+
 # The API lives under /api so the built web UI can own every other path.
 API_PREFIX = "/api"
+#: One place for the version the API reports, so it cannot drift from the installer again.
+APP_VERSION = "1.1.0"
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-    """Start the engine with the API and stop it when the API stops."""
+    """Start the engine with the API and stop it when the API stops.
+
+    A database that is not up yet must not take the dashboard with it: the engine retries in the
+    background (see `EngineRunner.start`), so the login page is reachable while PostgreSQL starts,
+    and `/healthz` reports `degraded` until the database answers.
+    """
     runner: EngineRunner | None = getattr(application.state, "runner", None)
     settings_service: SettingsService | None = getattr(application.state, "settings", None)
 
@@ -56,13 +69,17 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     # The engine starts on its defaults, so the stored settings are applied straight after, which is
     # why a restart keeps the interval and thresholds that were saved.
     if settings_service is not None:
-        stored = await settings_service.read()
-        runner.apply_settings(
-            interval_seconds=stored.interval_seconds,
-            retry_seconds=stored.retry_seconds,
-            timeout_ms=stored.timeout_ms,
-            failure_threshold=stored.failure_threshold,
-        )
+        try:
+            stored = await settings_service.read()
+        except Exception as error:  # a database that is down must not stop the dashboard
+            logger.warning("the stored settings could not be read at start up: %s", error)
+        else:
+            runner.apply_settings(
+                interval_seconds=stored.interval_seconds,
+                retry_seconds=stored.retry_seconds,
+                timeout_ms=stored.timeout_ms,
+                failure_threshold=stored.failure_threshold,
+            )
 
     try:
         yield
@@ -88,11 +105,13 @@ def create_app(
     """
     application = FastAPI(
         title="PingMonitor",
-        version="0.1.0",
-        docs_url=f"{API_PREFIX}/docs",
-        openapi_url=f"{API_PREFIX}/openapi.json",
+        version=APP_VERSION,
+        # SECURITY.md: the API documentation is a development aid, not a production surface.
+        docs_url=f"{API_PREFIX}/docs" if get_settings().enable_docs else None,
+        openapi_url=f"{API_PREFIX}/openapi.json" if get_settings().enable_docs else None,
         lifespan=lifespan,
     )
+    install_middleware(application)
 
     session_factory = get_session_factory()
     hub = live_hub if live_hub is not None else LiveHub()
@@ -104,7 +123,9 @@ def create_app(
     application.state.throttle = throttle if throttle is not None else LoginThrottle()
     application.state.runner = resolved_runner
     application.state.live = hub
-    application.state.tools = tools if tools is not None else ToolService(IcmpPinger(), hub=hub)
+    application.state.tools = (
+        tools if tools is not None else ToolService(IcmpPinger(), hub=hub, resolver=DnsCache())
+    )
     application.state.hosts = (
         host_service
         if host_service is not None
@@ -126,6 +147,10 @@ def create_app(
 
     application.include_router(auth_router, prefix=API_PREFIX)
     application.include_router(live_router, prefix=API_PREFIX)
+    # The operational probe is loopback-only and unauthenticated, so an installer or a service
+    # manager can ask whether the database and engine are up. It is registered before the UI
+    # catch-all.
+    application.include_router(probe_router)
     # Health is behind the session too: ARCHITECTURE.md allows only signing in without one.
     application.include_router(
         health_router, prefix=API_PREFIX, dependencies=[Depends(get_current_user)]
@@ -154,7 +179,13 @@ def _mount_web_ui(application: FastAPI, static_dir: Path | None) -> None:
 
     @application.get("/{path:path}", include_in_schema=False)
     async def serve_ui(path: str) -> FileResponse:
-        """Any other path is a screen, so the single page application answers it."""
+        """Any other path is a screen, so the single page application answers it.
+
+        A path under `/api` is not a screen: an unknown API path must answer with JSON, not with the
+        dashboard's HTML, or a typo in a client looks like a working request.
+        """
+        if path == API_PREFIX.strip("/") or path.startswith(f"{API_PREFIX.strip('/')}/"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not found")
         return FileResponse(index)
 
 

@@ -1,9 +1,13 @@
 """Tests for address validation and for reading host files."""
 
+import asyncio
+
 import pytest
 
 from app.services.hosts import INVALID_ADDRESS, InvalidHostError, validate_address
 from app.services.importing import (
+    MAX_ROWS,
+    HostImportService,
     ImportFileError,
     decode_file,
     detect_delimiter,
@@ -28,6 +32,23 @@ def test_a_hostname_is_lowercased() -> None:
 def test_a_single_label_hostname_is_allowed() -> None:
     # Intranet machines often have names with no dots.
     assert validate_address("printer") == "printer"
+
+
+def test_a_file_over_the_row_limit_is_refused() -> None:
+    rows = "".join(f"host-{index},10.0.0.{index}\n" for index in range(MAX_ROWS + 1))
+    data = f"name,address\n{rows}".encode()
+
+    # The row check happens before the database is touched, so no session factory is needed.
+    service = HostImportService(None)  # type: ignore[arg-type]
+
+    with pytest.raises(ImportFileError, match="limit"):
+        asyncio.run(service.preview(data, "hosts.csv"))
+
+
+def test_the_sample_file_is_within_every_limit() -> None:
+    rows, _had_header = parse_rows(sample_csv().decode(), ",")
+
+    assert 0 < len(rows) <= MAX_ROWS
 
 
 @pytest.mark.parametrize(

@@ -4,7 +4,7 @@ The list of protected operations comes from the application's own OpenAPI schema
 later is covered without anyone remembering to add it here.
 """
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.testclient import TestClient
 
 from app.main import API_PREFIX, create_app
@@ -23,7 +23,7 @@ class StubHistory:
         return []
 
     async def statistics(self, *_args: object, **_kwargs: object) -> object:
-        raise AssertionError("the session check should have stopped this request")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
 
     async def latency(self, *_args: object, **_kwargs: object) -> list[object]:
         return []
@@ -58,12 +58,44 @@ class _StubSettingsValue:
         }
 
 
+class StubHosts:
+    """A host service with no database behind it."""
+
+    async def list_hosts(self) -> list[object]:
+        return []
+
+    async def create(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def update(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def delete(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+
+class StubImports:
+    """An import service with no database behind it."""
+
+    async def preview(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def import_valid(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+
 def make_app() -> FastAPI:
-    """An application whose routes answer without a database."""
+    """An application whose routes answer without a database.
+
+    The host and import services are stubbed as well as history and settings: without that, the
+    suite needed a running PostgreSQL even though the test is about the session guard.
+    """
     return create_app(
         FakeAuthenticator(),
         history_service=StubHistory(),  # type: ignore[arg-type]
         settings_service=StubSettings(),  # type: ignore[arg-type]
+        host_service=StubHosts(),  # type: ignore[arg-type]
+        import_service=StubImports(),  # type: ignore[arg-type]
     )
 
 

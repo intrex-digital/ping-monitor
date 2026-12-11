@@ -160,6 +160,20 @@ def test_a_buffer_limit_below_one_is_refused() -> None:
         BatchWriter(Collector(), max_buffer=0)
 
 
+async def test_results_for_a_deleted_host_are_dropped_from_the_buffer() -> None:
+    persist = Collector()
+    writer = BatchWriter(persist)
+    writer.submit(make_result(host_id=1))
+    writer.submit(make_result(host_id=2))
+    writer.submit(make_result(host_id=1))
+
+    removed = writer.discard_host(1)
+    await writer.flush()
+
+    assert removed == 2
+    assert [result.host_id for result in persist.batches[0]] == [2]
+
+
 def test_a_batch_size_below_one_is_refused() -> None:
     with pytest.raises(ValueError, match="batch size"):
         BatchWriter(Collector(), batch_size=0)
