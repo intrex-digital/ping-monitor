@@ -37,6 +37,8 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ARG001", "ARG002"]
+# FastAPI's dependency injection lives in default arguments, which is the documented pattern.
+"app/api/**" = ["B008"]
 
 [tool.mypy]
 python_version = "3.12"

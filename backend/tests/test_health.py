@@ -3,18 +3,31 @@
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from tests.fakes import PASSWORD, FakeAuthenticator
 
 
-def test_health_reports_ok() -> None:
-    with TestClient(create_app()) as client:
-        response = client.get("/api/health")
+def make_client() -> TestClient:
+    return TestClient(create_app(FakeAuthenticator()))
+
+
+def test_health_requires_a_session() -> None:
+    client = make_client()
+
+    assert client.get("/api/health").status_code == 401
+
+
+def test_health_reports_ok_when_signed_in() -> None:
+    client = make_client()
+    client.post("/api/auth/login", json={"password": PASSWORD})
+
+    response = client.get("/api/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
 
 def test_health_is_served_under_the_api_prefix() -> None:
-    with TestClient(create_app()) as client:
-        response = client.get("/health")
+    client = make_client()
+    client.post("/api/auth/login", json={"password": PASSWORD})
 
-    assert response.status_code == 404
+    assert client.get("/health").status_code == 404

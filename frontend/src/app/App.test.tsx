@@ -1,12 +1,21 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { App } from './App'
 
 describe('App', () => {
-  it('renders the application title', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('sends a visitor with no session to the login page', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ detail: 'sign in first' }), { status: 401 })),
+    )
+
     render(<App />)
 
-    expect(screen.getByRole('heading', { level: 1, name: 'PingMonitor' })).toBeInTheDocument()
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument()
   })
 })
