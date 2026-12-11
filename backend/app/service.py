@@ -1,93 +1,153 @@
-"""The minimal Windows service host.
+"""The packaged server process.
 
-It pings the configured targets on a fixed interval and logs one line per result. That is enough to
-prove the packaged application runs as a service with nobody signed in, which is what TASK-007 asks
-for. The real monitor engine replaces the loop in TASK-011 onwards.
+One process runs the API, the engine started by its lifespan, and the built web UI (ADR-004). WinSW
+runs this as the Windows service, and the installer uses the same executable for its setup steps.
 
-Configuration comes from the environment, which is how the service wrapper passes it in:
+The environment is how the service and the installer configure it:
 
-    PINGMONITOR_TARGETS             comma separated addresses, default 127.0.0.1
-    PINGMONITOR_INTERVAL_SECONDS    seconds between rounds, default 5
-    PINGMONITOR_LOG_FILE            optional file to write logs to as well as standard error
+    PINGMONITOR_DATABASE_URL    normally read from the encrypted config instead
+    PINGMONITOR_HOST            address to listen on, default 0.0.0.0
+    PINGMONITOR_PORT            port to listen on, default 59698
+    PINGMONITOR_STATIC_DIR      the built web UI, default the bundled copy
+    PINGMONITOR_LOG_FILE        optional file to write logs to as well
+
+Three setup modes run and exit, so the installer needs no Python on the target:
+
+    PingMonitor.exe --store-database-url --url-file <path>
+    PingMonitor.exe --migrate
+    PingMonitor.exe --set-admin-password --password-file <path>
 """
 
+import asyncio
 import logging
-import os
-import signal
-import threading
-import time
-from types import FrameType
+import sys
+from pathlib import Path
 
+import uvicorn
+
+from app.core.config import get_settings
 from app.core.logging import configure_logging
-from app.network.base import DEFAULT_TIMEOUT_MS, Pinger
-from app.network.icmp import IcmpPinger
+from app.main import create_app
 
-DEFAULT_TARGETS = ("127.0.0.1",)
-DEFAULT_INTERVAL_SECONDS = 5.0
-INTERVAL_ENV = "PINGMONITOR_INTERVAL_SECONDS"
-TARGETS_ENV = "PINGMONITOR_TARGETS"
-
-logger = logging.getLogger("pingmonitor.service")
+logger = logging.getLogger("pingmonitor.server")
 
 
-def read_targets() -> list[str]:
-    """The addresses to ping, from the environment, falling back to loopback."""
-    raw = os.environ.get(TARGETS_ENV, "")
-    targets = [part.strip() for part in raw.split(",") if part.strip()]
-    return targets or list(DEFAULT_TARGETS)
+def _read_password(path: str) -> str:
+    """Read the administrator password from the file the installer wrote and deletes afterwards."""
+    password = Path(path).read_text(encoding="utf-8").strip()
+    if not password:
+        raise ValueError("the password file is empty")
+    return password
 
 
-def read_interval() -> float:
-    """The interval in seconds, ignoring anything that is not a positive number."""
-    raw = os.environ.get(INTERVAL_ENV, "")
+async def _set_admin_password(password: str) -> None:
+    from app.core.database import dispose_engine, get_session_factory
+    from app.services.auth import AuthService
+
     try:
-        interval = float(raw)
-    except ValueError:
-        return DEFAULT_INTERVAL_SECONDS
-    return interval if interval > 0 else DEFAULT_INTERVAL_SECONDS
+        await AuthService(get_session_factory()).configure_admin(password)
+    finally:
+        await dispose_engine()
 
 
-def ping_round(pinger: Pinger, targets: list[str]) -> None:
-    """Ping every target once and log what came back."""
-    for address in targets:
-        result = pinger.ping(address, timeout_ms=DEFAULT_TIMEOUT_MS)
-        logger.info("%s %s", address, result.describe())
+def store_database_url(path: str) -> int:
+    """Store the connection string the installer generated, protected, and exit."""
+    from app.core.credentials import CredentialError, write_database_url
+
+    url = Path(path).read_text(encoding="utf-8").strip()
+    if not url.startswith("postgresql+asyncpg://"):
+        print("refused: the URL must start with postgresql+asyncpg://")
+        return 2
+
+    try:
+        stored = write_database_url(url)
+    except CredentialError as error:
+        print(f"refused: {error}")
+        return 1
+
+    print(f"stored the protected connection string in {stored}")
+    return 0
 
 
-def serve(pinger: Pinger, targets: list[str], interval: float, stop: threading.Event) -> None:
-    """Ping until `stop` is set, keeping each round inside the interval."""
-    while not stop.is_set():
-        started = time.monotonic()
-        try:
-            ping_round(pinger, targets)
-        except Exception:
-            # A bad round must not kill the service; the next one may still work.
-            logger.exception("a ping round failed")
-        elapsed = time.monotonic() - started
-        stop.wait(max(interval - elapsed, 0))
+def migrate() -> int:
+    """Bring the database schema up to date, then exit."""
+    from alembic import command
+    from alembic.config import Config as AlembicConfig
+
+    frozen_root = getattr(sys, "_MEIPASS", None)
+    if isinstance(frozen_root, str):
+        location = Path(frozen_root) / "migrations"
+    else:
+        location = Path(__file__).resolve().parents[1] / "migrations"
+
+    if not (location / "env.py").is_file():
+        print(f"refused: the migrations were not found in {location}")
+        return 1
+
+    config = AlembicConfig()
+    config.set_main_option("script_location", str(location))
+    command.upgrade(config, "head")
+
+    print("the database schema is up to date")
+    return 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    """Run the server, or one of the setup modes, and exit."""
+    arguments = sys.argv[1:] if argv is None else argv
     configure_logging()
 
-    stop = threading.Event()
+    if "--print-database-url" in arguments:
+        print(get_settings().database_url)
+        return 0
 
-    def request_stop(signum: int, _frame: FrameType | None) -> None:
-        logger.info("stop requested (signal %s)", signum)
-        stop.set()
+    if "--migrate" in arguments:
+        return migrate()
 
-    signal.signal(signal.SIGINT, request_stop)
-    signal.signal(signal.SIGTERM, request_stop)
+    if "--store-database-url" in arguments:
+        try:
+            index = arguments.index("--url-file")
+            path = arguments[index + 1]
+        except (ValueError, IndexError) as error:
+            print(f"refused: {error}")
+            return 2
 
-    targets = read_targets()
-    interval = read_interval()
+        return store_database_url(path)
 
-    logger.info("service started: pinging %s every %.1f s", ", ".join(targets), interval)
-    try:
-        serve(IcmpPinger(), targets, interval, stop)
-    finally:
-        logger.info("service stopped")
+    if "--set-admin-password" in arguments:
+        try:
+            index = arguments.index("--password-file")
+            password = _read_password(arguments[index + 1])
+        except (ValueError, IndexError) as error:
+            print(f"refused: {error}")
+            return 2
 
+        try:
+            asyncio.run(_set_admin_password(password))
+        except Exception as error:
+            print(f"refused: {error}")
+            return 1
+
+        print("the administrator account is ready")
+        return 0
+
+    settings = get_settings()
+    application = create_app()
+
+    logger.info(
+        "PingMonitor starting on http://%s:%d (web UI: %s)",
+        settings.host,
+        settings.port,
+        "bundled" if settings.static_dir is not None else "not found",
+    )
+
+    uvicorn.run(
+        application,
+        host=settings.host,
+        port=settings.port,
+        log_config=None,
+        access_log=False,
+    )
     return 0
 
 

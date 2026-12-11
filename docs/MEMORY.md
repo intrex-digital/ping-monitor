@@ -6,16 +6,22 @@ The current state of PingMonitor. Update it at the end of every task. Permanent 
 
 ## Current Status
 
-Phases 1 to 6 are complete. ICMP echo works through `iphlpapi.dll`, 500 hosts fit inside the
-5 second interval, the service runs as `LocalService` and pings after a reboot, the database schema
-exists with migrations and repositories proven against a real PostgreSQL, the monitor engine runs
-inside the API process, and the dashboard is behind an administrator login with a hosts screen and a
-CSV/TSV import.
+Phases 1 to 9 are complete. ICMP echo works through `iphlpapi.dll`, 500 hosts fit inside the
+5 second interval, the database schema exists with migrations and repositories proven against a real
+PostgreSQL, the engine runs inside the API process and starts with it, and the dashboard is behind an
+administrator login with hosts, import, live status, history, logs, settings and the network tools.
 
-The engine now starts with the API (its lifespan), so monitoring happens with no browser open and a
-host change is picked up without a restart.
+The application also builds into **one 41.4 MB folder whose executable serves the dashboard, the API
+and the engine together**, so the installer has a single program to put in Program Files. The
+installer scripts exist for the whole sequence: PostgreSQL with a generated password, the connection
+string kept under machine-scope DPAPI, the service registered as `LocalService`, the firewall rule,
+the shortcuts, a backup before an upgrade and a keep-data question on uninstall.
 
-Phases 1 to 8 are complete: the dashboard is live over a WebSocket, hosts have a detail page with a latency chart and statistics, the outage log is filterable, and the settings change the running engine.
+What has not been proved: the Inno Setup script has never been compiled or run, because this machine
+has no Inno Setup and no administrator rights. Everything else in Phase 9 was run and checked.
+
+Next is Phase 10 (release): the end-to-end tests, the 24-hour load run, the security and
+accessibility review, clean-machine testing and the user guide.
 
 ## Completed
 
@@ -47,6 +53,20 @@ Phases 1 to 8 are complete: the dashboard is live over a WebSocket, hosts have a
   removing
 - **TASK-022** CSV and TSV parsing, the preview endpoint and the sample file
 - **TASK-023** Import screen that shows every row before anything is written
+- **TASK-024** Live channel: a snapshot a second, and a browser that reconnects
+- **TASK-025** Dashboard with summary cards, warning state and a live table
+- **TASK-026** Statistics API: TX, RX, success, loss and the latency range
+- **TASK-027** Host detail with the latency chart and the outage history
+- **TASK-028** Event log API and the Logs screen
+- **TASK-029** Settings screen, applied to the running engine
+- **TASK-030** On-demand ping, streamed over the live channel
+- **TASK-031** Traceroute by rising hop limit
+- **TASK-032** Tools screen with search and filters
+- **TASK-033** One distributable that serves the UI, the API and the engine
+- **TASK-034** DPAPI-protected connection string and the database provisioning
+- **TASK-035** Installer pages for address, port and password, with the port check
+- **TASK-036** Service registration, firewall rule and shortcuts
+- **TASK-037** Upgrade with a backup, uninstall that asks about the data
 
 ## Measured performance (TASK-006)
 
@@ -218,6 +238,25 @@ Decisions worth knowing:
 - **No shell commands**: both tools call the same `IcmpPinger` the monitor uses.
 - A traceroute stops when a hop reports an error with no responder (for example `Access is denied`
   from a policy), rather than walking to hop 30 producing noise.
+
+## The installer (Phase 9)
+
+- **One executable serves everything.** `PingMonitor.exe` runs uvicorn, which starts the API, the
+  engine and the built UI from `_MEIPASS/static`. Verified by starting the packaged build: `/` and
+  `/hosts` answer with the dashboard, `/assets/*.js` with a real file, and `/api/auth/session` still
+  with 401.
+- **The UI owns every path outside `/api`**, so the catch-all route is registered last, and a test
+  asserts that `/health` is never the API answer.
+- **The connection string is protected with machine-scope DPAPI**, not user scope: the service runs as
+  `LocalService`, which could not read a key written for the installing administrator.
+- **The password never touches a command line.** `initdb` reads it from a temporary file, the admin
+  password goes through `--set-admin-password --password-file`, and both files are deleted afterwards.
+- **The packaged executable has setup modes** (`--store-database-url`, `--migrate`,
+  `--set-admin-password`, `--print-database-url`), so the installer needs no Python on the target.
+  `--migrate` was run against the development database as a check.
+- **The service account and start type are set with `sc.exe` and read back**, because the WinSW build
+  this project ships ignores the XML for both.
+- **An upgrade dumps the database before replacing files**, and the uninstaller asks about the data.
 
 ## Findings worth keeping
 

@@ -2,37 +2,32 @@
 <!--
   WinSW configuration for the PingMonitor service.
 
-  installer/scripts/install-service.ps1 copies this file next to PingMonitor.exe in Program Files
-  and replaces the two placeholders below: {{TARGETS}} is a comma separated address list and
-  {{INTERVAL}} is the number of seconds between rounds.
+  installer/scripts/install-service.ps1 copies this file next to PingMonitorService.exe and replaces
+  the placeholders: {{HOST}}, {{PORT}} and {{DATAROOT}}.
 
-  %BASE% is the folder holding PingMonitor.exe, which WinSW expands for us.
+  %BASE% is the folder holding PingMonitorService.exe, which WinSW expands for us.
 -->
 <service>
   <id>PingMonitor</id>
   <name>PingMonitor</name>
-  <description>Pings the monitored hosts and records the results.</description>
+  <description>Pings the monitored hosts, records the results and serves the dashboard.</description>
 
-  <executable>%BASE%\PingMonitorService\PingMonitorService.exe</executable>
-  <workingdirectory>%BASE%\PingMonitorService</workingdirectory>
+  <executable>%BASE%\PingMonitor\PingMonitor.exe</executable>
+  <workingdirectory>%BASE%\PingMonitor</workingdirectory>
 
-  <!--
-    The account and the start type are deliberately not set here. The WinSW build this project
-    ships ignored both elements and installed LocalSystem with a delayed start, so
-    installer/scripts/install-service.ps1 sets them with sc.exe and reads them back to verify.
-  -->
   <startmode>Automatic</startmode>
 
   <onfailure action="restart" delay="10 sec" />
   <resetfailure>1 hour</resetfailure>
-  <stoptimeout>15 sec</stoptimeout>
+  <stoptimeout>20 sec</stoptimeout>
 
-  <env name="PINGMONITOR_TARGETS" value="{{TARGETS}}" />
-  <env name="PINGMONITOR_INTERVAL_SECONDS" value="{{INTERVAL}}" />
+  <env name="PINGMONITOR_HOST" value="{{HOST}}" />
+  <env name="PINGMONITOR_PORT" value="{{PORT}}" />
   <env name="PINGMONITOR_LOG_FILE" value="{{DATAROOT}}\logs\service.log" />
+  <env name="PINGMONITOR_CONFIG_DIR" value="{{DATAROOT}}\config" />
 
   <!--
-    Logs live under ProgramData, not next to the executable. Program Files is read only for the
+    Logs live under ProgramData, not next to the program. Program Files is read only for the
     LocalService account, so a log written there makes the service fail at start up.
   -->
   <logpath>{{DATAROOT}}\logs</logpath>

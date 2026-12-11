@@ -1,50 +1,49 @@
 <#
 .SYNOPSIS
-    Stops and removes the PingMonitor service.
+    Stops and unregisters the PingMonitor service and closes the firewall port.
 
 .DESCRIPTION
-    Unregisters the service and, unless -KeepFiles is given, removes the installed files from
-    Program Files. Must run as an administrator.
+    Only the service, the firewall rule and the program files are touched. The monitoring history and
+    the encrypted settings under ProgramData are left for the uninstaller to ask about, so this script
+    is safe to run on its own.
+
+    Must run as an administrator.
 
 .EXAMPLE
     pwsh -File installer/scripts/uninstall-service.ps1
-    pwsh -File installer/scripts/uninstall-service.ps1 -KeepFiles
 #>
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
-    [string]$InstallRoot = (Join-Path $env:ProgramFiles 'PingMonitor'),
-    [switch]$KeepFiles
+    [string]$InstallRoot = (Join-Path $env:ProgramFiles 'PingMonitor')
 )
 
 $ErrorActionPreference = 'Stop'
 
-$serviceExe = Join-Path $InstallRoot 'PingMonitor.exe'
+$serviceName = 'PingMonitor'
+$serviceExe = Join-Path $InstallRoot 'PingMonitorService.exe'
 
-if (-not (Test-Path -LiteralPath $serviceExe)) {
-    Write-Host "No installation found at $InstallRoot"
-    return
+if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
+    Write-Host "Stopping $serviceName"
+    Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
+
+    if (Test-Path -LiteralPath $serviceExe) {
+        & $serviceExe uninstall 2>&1 | Write-Host
+    } else {
+        & sc.exe delete $serviceName | Write-Host
+    }
+
+    # sc.exe returns 1060 when the service was not there, which is fine here.
+    if ($LASTEXITCODE -notin 0, 1060) {
+        throw "Could not remove the service (exit code $LASTEXITCODE)"
+    }
+} else {
+    Write-Host "No $serviceName service is installed."
 }
 
-if (Get-Service -Name 'PingMonitor' -ErrorAction SilentlyContinue) {
-    Write-Host 'Stopping the service'
-    Stop-Service -Name 'PingMonitor' -Force
-    Start-Sleep -Seconds 2
-
-    Write-Host 'Unregistering the service'
-    & $serviceExe uninstall
-    if ($LASTEXITCODE -ne 0) { throw "WinSW uninstall failed with exit code $LASTEXITCODE" }
+if (-not $PSBoundParameters.ContainsKey('InstallRoot')) {
+    Write-Host 'Removing the firewall rule'
+    & netsh.exe advfirewall firewall delete rule name="PingMonitor" | Out-Null
 }
 
-if (-not $KeepFiles) {
-    Write-Host "Removing $InstallRoot"
-    Remove-Item -LiteralPath $InstallRoot -Recurse -Force
-}
-
-# Logs and any future database stay in ProgramData on purpose; removing them is the owner's call.
-$dataRoot = Join-Path $env:ProgramData 'PingMonitor'
-if (Test-Path -LiteralPath $dataRoot) {
-    Write-Host "Logs and data kept in $dataRoot"
-}
-
-Write-Host 'Uninstalled.'
+Write-Host 'The service is gone. Data under ProgramData was left alone.'

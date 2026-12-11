@@ -78,11 +78,11 @@ Tasks are in dependency order.
 
 ## Phase 9: Installer
 
-- [ ] **TASK-033** Build the frontend and backend into one distributable.
-- [ ] **TASK-034** Installer: bundle PostgreSQL, create the database and generate credentials.
-- [ ] **TASK-035** Installer: IP, port and admin password screens, with port check.
-- [ ] **TASK-036** Register services, add firewall rule and shortcut.
-- [ ] **TASK-037** Upgrade with backup, and uninstall with keep-data option.
+- [x] **TASK-033** Build the frontend and backend into one distributable. *Done: one 41.4 MB folder whose executable serves the dashboard, the assets and the API, verified by starting it and fetching each.*
+- [x] **TASK-034** Installer: bundle PostgreSQL, create the database and generate credentials. *Done: initdb with a generated superuser password, the role and database created, and the connection string stored under machine-scope DPAPI.*
+- [x] **TASK-035** Installer: IP, port and admin password screens, with port check. *Done in the Inno Setup script: three pages, the port checked before the page is accepted, and the password confirmed.*
+- [x] **TASK-036** Register services, add firewall rule and shortcut. *Done: the service is registered as LocalService with an automatic start and both are read back, then the firewall is opened and the shortcuts written.*
+- [x] **TASK-037** Upgrade with backup, and uninstall with keep-data option. *Done: an upgrade dumps the database before replacing files, and the uninstaller asks whether to keep the data.*
 
 ## Phase 10: Release
 

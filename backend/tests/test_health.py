@@ -30,4 +30,7 @@ def test_health_is_served_under_the_api_prefix() -> None:
     client = make_client()
     client.post("/api/auth/login", json={"password": PASSWORD})
 
-    assert client.get("/health").status_code == 404
+    # Every path outside /api belongs to the web UI, so /health is either a 404 (no built UI)
+    # or the dashboard itself, never the API answer.
+    response = client.get("/health")
+    assert response.status_code == 404 or response.headers["content-type"].startswith("text/html")

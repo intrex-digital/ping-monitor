@@ -9,8 +9,11 @@ in one process: there is no separate service to start, and the engine stops when
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.auth import router as auth_router
 from app.api.deps import get_current_user
@@ -19,6 +22,7 @@ from app.api.hosts import router as hosts_router
 from app.api.live import router as live_router
 from app.api.monitoring import router as monitoring_router
 from app.api.tools import router as tools_router
+from app.core.config import get_settings
 from app.core.database import get_session_factory
 from app.monitor.live import LiveHub
 from app.monitor.runner import EngineRunner
@@ -129,7 +133,29 @@ def create_app(
     application.include_router(hosts_router, prefix=API_PREFIX)
     application.include_router(monitoring_router, prefix=API_PREFIX)
     application.include_router(tools_router, prefix=API_PREFIX)
+    _mount_web_ui(application, get_settings().static_dir)
     return application
+
+
+def _mount_web_ui(application: FastAPI, static_dir: Path | None) -> None:
+    """Serve the built web UI, if it is there.
+
+    The API routes are registered first, so /api is matched before this catch-all, and the UI itself
+    is public: the login page has to load before anyone can sign in.
+    """
+    if static_dir is None:
+        return
+
+    assets = static_dir / "assets"
+    if assets.is_dir():
+        application.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+    index = static_dir / "index.html"
+
+    @application.get("/{path:path}", include_in_schema=False)
+    async def serve_ui(path: str) -> FileResponse:
+        """Any other path is a screen, so the single page application answers it."""
+        return FileResponse(index)
 
 
 app = create_app()

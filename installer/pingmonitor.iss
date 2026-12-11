@@ -1,0 +1,256 @@
+; PingMonitor installer.
+;
+; Build with:  iscc installer\pingmonitor.iss   (from the repository root)
+; Requires Inno Setup 6 and an output folder from installer\scripts\build-app.ps1, plus the
+; PostgreSQL binaries under installer\pgsql and WinSW under installer\services\bin.
+;
+; What it does, in order:
+;   1. Asks for the address to listen on, the web port and the administrator password. The port is
+;      checked for being free before the page is accepted.
+;   2. On an upgrade, takes a database backup before replacing any files.
+;   3. Installs the application and PostgreSQL, creates the database with a generated password and
+;      stores the connection string under DPAPI.
+;   4. Sets the administrator password, registers the service, opens the firewall and adds the
+;      shortcuts.
+;   5. On uninstall, removes the service and asks whether to keep the data.
+
+#define AppName "PingMonitor"
+#define AppVersion "1.0.0"
+#define AppPublisher "PingMonitor"
+#define ServiceName "PingMonitor"
+
+[Setup]
+AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppPublisher={#AppPublisher}
+DefaultDirName={autopf}\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+OutputDir=output
+OutputBaseFilename=PingMonitor-Setup
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+; The service and the firewall rule need an administrator.
+PrivilegesRequired=admin
+UninstallDisplayName={#AppName}
+CloseApplications=yes
+
+[Files]
+Source: "output\PingMonitor\*"; DestDir: "{app}\PingMonitor"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "pgsql\*"; DestDir: "{app}\PostgreSQL"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "services\bin\WinSW-x64.exe"; DestDir: "{app}"; DestName: "PingMonitorService.exe"
+Source: "services\PingMonitor.xml"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "scripts\test-port.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "scripts\init-database.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "scripts\install-service.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "scripts\uninstall-service.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+
+[Icons]
+Name: "{group}\PingMonitor"; Filename: "http://localhost:{code:GetPort}/"
+Name: "{group}\Uninstall PingMonitor"; Filename: "{uninstallexe}"
+Name: "{commondesktop}\PingMonitor"; Filename: "http://localhost:{code:GetPort}/"; Tasks: desktopicon
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
+
+[Run]
+Filename: "http://localhost:{code:GetPort}/"; Description: "Open the dashboard"; Flags: postinstall shellexec nowait
+
+[UninstallRun]
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\PingMonitor\uninstall-service.ps1"""; Flags: runhidden waituntilterminated
+
+[Code]
+var
+  AddressPage: TInputQueryWizardPage;
+  PortPage: TInputQueryWizardPage;
+  PasswordPage: TInputQueryWizardPage;
+  KeepData: Boolean;
+
+function GetPort(Param: String): String;
+begin
+  Result := PortPage.Values[0];
+end;
+
+function GetAddress(Param: String): String;
+begin
+  Result := AddressPage.Values[0];
+end;
+
+{ Runs a PowerShell script and returns its exit code. }
+function RunPowerShell(ScriptFile, Arguments: String; var Code: Integer): Boolean;
+var
+  Command: String;
+begin
+  Command := '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptFile + '" ' + Arguments;
+  Result := Exec('powershell.exe', Command, '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+procedure InitializeWizard;
+begin
+  AddressPage := CreateInputQueryPage(wpSelectProgramGroup,
+    'Dashboard address', 'Which network address should the dashboard listen on?',
+    'Leave 0.0.0.0 to allow this machine and the local network to reach it. Use 127.0.0.1 to keep the dashboard on this computer only.');
+  AddressPage.Add('Address:', False);
+  AddressPage.Values[0] := '0.0.0.0';
+
+  PortPage := CreateInputQueryPage(AddressPage.ID,
+    'Web port', 'Which port should the dashboard use?',
+    'The default is 59698. The port must not already be in use.');
+  PortPage.Add('Port:', False);
+  PortPage.Values[0] := '59698';
+
+  PasswordPage := CreateInputQueryPage(PortPage.ID,
+    'Administrator password', 'Choose the password for the administrator account',
+    'The password must be at least 12 characters. Write it down: there is no way back into the dashboard without it.');
+  PasswordPage.Add('Password:', True);
+  PasswordPage.Add('Confirm password:', True);
+end;
+
+{ The port check runs while the wizard is open, so a poor choice is caught before anything is
+  installed. }
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Port: Integer;
+  Code: Integer;
+  Script: String;
+begin
+  Result := True;
+
+  if CurPageID = AddressPage.ID then
+  begin
+    if Trim(AddressPage.Values[0]) = '' then
+    begin
+      MsgBox('Enter an address, or 0.0.0.0 to listen everywhere.', mbError, MB_OK);
+      Result := False;
+    end;
+  end
+  else if CurPageID = PortPage.ID then
+  begin
+    Port := StrToIntDef(PortPage.Values[0], 0);
+    if (Port < 1) or (Port > 65535) then
+    begin
+      MsgBox('Enter a port between 1 and 65535.', mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+
+    ExtractTemporaryFile('test-port.ps1');
+    Script := ExpandConstant('{tmp}\test-port.ps1');
+    if RunPowerShell(Script, '-Port ' + IntToStr(Port), Code) and (Code <> 0) then
+    begin
+      MsgBox('Port ' + IntToStr(Port) + ' is already in use. Choose another one.', mbError, MB_OK);
+      Result := False;
+    end;
+  end
+  else if CurPageID = PasswordPage.ID then
+  begin
+    if Length(PasswordPage.Values[0]) < 12 then
+    begin
+      MsgBox('The password must be at least 12 characters.', mbError, MB_OK);
+      Result := False;
+    end
+    else if PasswordPage.Values[0] <> PasswordPage.Values[1] then
+    begin
+      MsgBox('The two passwords do not match.', mbError, MB_OK);
+      Result := False;
+    end;
+  end;
+end;
+
+{ Upgrade path: if this is an upgrade, a database dump is taken first, so an interrupted upgrade can
+  be rolled back by hand. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+  Script, DataRoot, Backup, PgDump, Args: String;
+begin
+  Result := '';
+  DataRoot := ExpandConstant('{commonappdata}\{#AppName}');
+
+  if FileExists(ExpandConstant('{app}\PingMonitorService.exe')) then
+  begin
+    ForceDirectories(DataRoot + '\backup');
+    Backup := DataRoot + '\backup\before-upgrade-' +
+      GetDateTimeString('yyyymmdd-hhnnss', '-', ':') + '.dump';
+    PgDump := ExpandConstant('{app}\PostgreSQL\bin\pg_dump.exe');
+
+    if FileExists(PgDump) then
+    begin
+      Args := '-h 127.0.0.1 -p 15432 -U pingmonitor -Fc -f "' + Backup + '" pingmonitor';
+      if not Exec(PgDump, Args, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      begin
+        Result := 'The backup before upgrading failed, so nothing was changed. See ' + Backup + '.';
+        Exit;
+      end;
+    end;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+  Script, PasswordFile, AdminFile: String;
+begin
+  if CurStep <> ssPostInstall then
+    Exit;
+
+  { The database: initdb, the role and database, and the protected connection string. }
+  ExtractTemporaryFile('init-database.ps1');
+  Script := ExpandConstant('{tmp}\init-database.ps1');
+  if not RunPowerShell(Script,
+      '-BinDir "' + ExpandConstant('{app}\PostgreSQL\bin') + '"', Code) or (Code <> 0) then
+    MsgBox('Creating the database failed. The service will not start until this is fixed. ' +
+      'Run installer\scripts\init-database.ps1 again after correcting the problem.',
+      mbError, MB_OK);
+
+  { The administrator password goes through a temporary file, never a command line that could end
+    up in a log. }
+  AdminFile := ExpandConstant('{tmp}\admin-password.txt');
+  PasswordFile := ExpandConstant('{app}\PingMonitor\PingMonitor.exe');
+  SaveStringToFile(AdminFile, PasswordPage.Values[0], False);
+  Exec(PasswordFile, '--set-admin-password --password-file "' + AdminFile + '"', '',
+    SW_HIDE, ewWaitUntilTerminated, Code);
+  DeleteFile(AdminFile);
+  if Code <> 0 then
+    MsgBox('Setting the administrator password failed. Run the installer again, or use ' +
+      'PingMonitor.exe --set-admin-password.', mbError, MB_OK);
+
+  { The service, the firewall rule and the shortcuts. }
+  ExtractTemporaryFile('install-service.ps1');
+  Script := ExpandConstant('{tmp}\install-service.ps1');
+  if not RunPowerShell(Script,
+      '-Port ' + PortPage.Values[0] + ' -HostAddress "' + AddressPage.Values[0] + '"',
+      Code) or (Code <> 0) then
+    MsgBox('The service could not be installed. See ' +
+      ExpandConstant('{commonappdata}\{#AppName}') + '\logs for the reason.', mbError, MB_OK);
+end;
+
+{ Uninstall: removing the service is mandatory, deleting the data is not. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
+  DataRoot, Script: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    ExtractTemporaryFile('uninstall-service.ps1');
+    Script := ExpandConstant('{tmp}\uninstall-service.ps1');
+    RunPowerShell(Script, '', Code);
+  end
+  else if CurUninstallStep = usPostUninstall then
+  begin
+    DataRoot := ExpandConstant('{commonappdata}\{#AppName}');
+    KeepData := MsgBox('Keep the monitoring history and settings?' + #13#10 + #13#10 +
+      'Choose Yes to keep them, so a later install finds the data. Choose No to delete everything.',
+      mbConfirmation, MB_YESNO) = IDYES;
+
+    if not KeepData then
+    begin
+      DelTree(DataRoot, True, True, True);
+    end;
+  end;
+end;
