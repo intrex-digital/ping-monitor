@@ -17,9 +17,10 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.1.3` is the working release, installed on this machine with the reference
-monitoring grid and teal theme. `v1.1.2` was the release that first completed the installer; `v1.1.1`
-and `v1.1.0` are superseded.
+**Release state:** `v1.1.3` is published with `PingMonitor-Setup.exe` (78,230,856 bytes, SHA-256
+`302bf9b64c3d1d3141903aa317ddf9977201eb9e440a1300ad3ea4611cd2c60c`) and installed on this machine with
+the reference monitoring grid and teal theme. `v1.1.2` was the release that first completed the
+installer; `v1.1.1` and `v1.1.0` are superseded.
 
 ### 1.1.3: the reference dashboard grid
 
