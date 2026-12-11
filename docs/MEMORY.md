@@ -6,11 +6,16 @@ The current state of PingMonitor. Update it at the end of every task. Permanent 
 
 ## Current Status
 
-Phases 1, 2 and 3 are complete. ICMP echo works through `iphlpapi.dll`, 500 hosts fit inside the
-5 second interval, the service runs as `LocalService` and pings after a reboot, and the database
-schema exists with migrations and repositories proven against a real PostgreSQL.
+Phases 1 to 4 are complete. ICMP echo works through `iphlpapi.dll`, 500 hosts fit inside the
+5 second interval, the service runs as `LocalService` and pings after a reboot, the database schema
+exists with migrations and repositories proven against a real PostgreSQL, and the monitor engine is
+built and tested: scheduler, DNS cache, state tracker, batch writer, event recording and retention.
 
-Next is Phase 4 (monitor engine), starting with TASK-011.
+The engine is not yet started by any process. `build_engine` is the seam that the API or the service
+host will call (TASK-019 onwards), and `app/service.py` still runs its own simple ping loop from
+TASK-007.
+
+Next is Phase 5 (authentication), starting with TASK-016.
 
 ## Completed
 
@@ -28,6 +33,11 @@ Next is Phase 4 (monitor engine), starting with TASK-011.
 - **TASK-008** PostgreSQL 17.9 on port 15432, async SQLAlchemy engine and session factory, Alembic
 - **TASK-009** All tables with `ping_results` partitioned by day, and a reusable partition function
 - **TASK-010** Hosts, ping result, status event and settings repositories with integration tests
+- **TASK-011** Scheduler that spreads the first round across the interval, and a DNS cache
+- **TASK-012** Up, Suspect and Down state tracker
+- **TASK-013** Batch writer with an outage buffer
+- **TASK-014** Up and down event recording, and the engine that ties the pieces together
+- **TASK-015** Hourly summaries and retention cleanup
 
 ## Measured performance (TASK-006)
 
@@ -86,6 +96,35 @@ folder on purpose.
   creates a window from yesterday to a week ahead. TASK-015 rolls that window forward.
 - `alembic check` reports no drift, and `downgrade base` followed by `upgrade head` works.
 
+## Monitor engine (Phase 4)
+
+The engine lives in `app/monitor`. One asyncio loop dispatches the hosts the scheduler says are due,
+runs each ping in a bounded thread pool, folds the result into the state tracker, and hands it to the
+batch writer. Nothing on that path waits for the database.
+
+Decisions worth knowing:
+
+- **The scheduler removes a host when it hands it out**, so the engine must schedule it again once the
+  result is in. A ping that takes the whole timeout therefore cannot be dispatched twice, and the
+  engine picks the next delay from the state: two seconds while Suspect, the normal interval
+  otherwise. Only Suspect is retried quickly; a host that is already Down goes back to the interval,
+  which still detects recovery well inside the fifteen second target.
+- **The first round is spread** across one interval, so 500 hosts do not all fire at once. Adding
+  hosts later keeps the existing schedule and only spreads the newcomers.
+- **The writer never blocks.** Results buffer in memory (100 000, about 1.4 hours at 500 hosts every
+  five seconds); when the buffer is full the oldest are dropped and the count is logged. A failed
+  flush puts the unwritten rows back, so a stopped database costs delayed writes, not lost data.
+- **A resolution failure is a result**, not an exception: it is stored as an error with its reason,
+  exactly as ARCHITECTURE.md describes.
+- **Suspect never reaches the log.** Only a real Up to Down change opens an event. The set of hosts
+  with an open outage is loaded at start up, which is what makes a restart continue an outage
+  instead of opening a second one.
+- **Retention summarises before it drops**, in one transaction: a day past `raw_days` is aggregated
+  into `ping_hourly` and only then is its partition dropped. Hour buckets are truncated in UTC, so
+  the boundaries do not depend on the server's time zone.
+- `ping_results` partitions are hidden from Alembic's autogenerate by `include_name` in
+  `migrations/env.py`; without it, `alembic check` reports them as tables to drop.
+
 ## Findings worth keeping
 
 - `IPAddr` must be passed in network byte order. `to_ipaddr` uses `int.from_bytes(packed, "little")`,
@@ -104,6 +143,9 @@ folder on purpose.
   instead, which is also clearer.
 - The packaged executable cannot send ICMP while it sits under the workspace folder, but the copy
   installed in `Program Files` can. This is a machine policy, not a code defect.
+- `pg_ctl status` and process listing cannot see the development server from a sandboxed shell,
+  because both rely on named pipes. `psql -h 127.0.0.1 -p 15432 -U pingmonitor -d pingmonitor` is the
+  only reliable way to ask whether the database is up.
 
 ## Current Task
 
@@ -136,10 +178,15 @@ None in progress. Next: **TASK-011** (scheduler and DNS cache).
 ## Known Issues
 
 - The development database is a portable instance that is not started automatically; it must be
-  running before the engine or the integration tests will work.
-- Directory name resolution is not implemented, so only IPv4 literals are accepted; TASK-011 adds
-  resolution with a cache.
-- `ping_hourly` and the retention jobs are created but nothing writes to them yet (TASK-015).
+  running before the engine or the integration tests will work. It has stopped twice unprompted and
+  needed a restart.
+- The monitor engine is not started by anything yet: `build_engine` is ready, `app/service.py` still
+  runs the TASK-007 loop, and the API lifespan wiring arrives with TASK-019 or TASK-024.
+- Directory name resolution exists, but nothing passes a resolver except the engine, which is not
+  running yet.
+- `ping_hourly` is only written by the retention job, so a host's hourly history appears a week
+  after the fact rather than live. That matches ARCHITECTURE.md but is worth remembering when the
+  statistics API is built in TASK-026.
 
 ## Risks to Check Early
 
@@ -150,5 +197,4 @@ None in progress. Next: **TASK-011** (scheduler and DNS cache).
 
 ## Next Step
 
-Start TASK-011: the scheduler that spreads pings across the interval, and the DNS cache that
-resolves hostnames for five minutes.
+Start TASK-016: the administrator account, password hashing and sessions.

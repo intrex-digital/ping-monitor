@@ -41,11 +41,11 @@ Tasks are in dependency order.
 
 ## Phase 4: Monitor Engine
 
-- [ ] **TASK-011** Build the scheduler and DNS cache. *Done: pings are spread across the interval.*
-- [ ] **TASK-012** Build the Up, Suspect and Down state tracker. *Done: all transitions tested with a fake pinger.*
-- [ ] **TASK-013** Build the batch writer and outage buffer. *Done: pinging continues while the database is stopped.*
-- [ ] **TASK-014** Record up/down events, including after a service restart.
-- [ ] **TASK-015** Add hourly summaries and retention cleanup.
+- [x] **TASK-011** Build the scheduler and DNS cache. *Done: the first round is spread across the interval, hostnames are cached for five minutes, and a name that will not resolve is recorded as a failed ping.*
+- [x] **TASK-012** Build the Up, Suspect and Down state tracker. *Done: every transition is tested with a fake pinger.*
+- [x] **TASK-013** Build the batch writer and outage buffer. *Done: pinging continues while the database is stopped, and the buffered results are written once it returns.*
+- [x] **TASK-014** Record up/down events, including after a service restart. *Done: only a real Down opens an event, and an engine built after a restart closes the outage it finds already open.*
+- [x] **TASK-015** Add hourly summaries and retention cleanup. *Done: a day past retention is summarised into `ping_hourly` and then its partition is dropped.*
 
 ## Phase 5: Authentication
 
