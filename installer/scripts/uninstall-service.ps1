@@ -28,7 +28,7 @@ if (-not (Test-Path -LiteralPath $serviceExe)) {
 
 if (Get-Service -Name 'PingMonitor' -ErrorAction SilentlyContinue) {
     Write-Host 'Stopping the service'
-    & $serviceExe stop
+    Stop-Service -Name 'PingMonitor' -Force
     Start-Sleep -Seconds 2
 
     Write-Host 'Unregistering the service'

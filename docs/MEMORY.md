@@ -6,10 +6,12 @@ The current state of PingMonitor. Update it at the end of every task. Permanent 
 
 ## Current Status
 
-Phase 1 is complete. Phase 2 is code complete: ICMP echo works through `iphlpapi.dll`, 500 hosts are
-measured inside the 5 second interval, and the service host builds and runs. Two of the three
-Phase 2 "done" checks are confirmed (TASK-005 and TASK-006). TASK-007 still needs an administrator
-to register the service and a reboot to prove it pings with nobody signed in.
+Phase 1 is complete. Phase 2 is code complete and two of its three tasks are confirmed. TASK-005 and
+TASK-006 were verified with real packets and are ticked. TASK-007 is installed and working on the
+development machine — it survives a reboot and pings with nobody signed in — but it was installed
+running as `LocalSystem` with a delayed start, because WinSW ignored those two settings in its XML.
+The install script now sets both with `sc.exe` and verifies them, so one more
+`install-service.ps1` run is all that is left.
 
 ## Completed
 
@@ -23,7 +25,7 @@ to register the service and a reboot to prove it pings with nobody signed in.
   latency, timeout and error results
 - **TASK-006** 500 hosts pinged concurrently, measured (below)
 - **TASK-007** Service host, PyInstaller build, WinSW configuration and install/uninstall scripts.
-  Registration and the reboot check are outstanding.
+  Installed and verified on the development machine; the service account is still `LocalSystem`.
 
 ## Measured performance (TASK-006)
 
@@ -42,22 +44,39 @@ leaves headroom; 128 is close to the limit and should not be lowered further.
 ICMP round trips were confirmed against real hosts: loopback 0 ms, `1.1.1.1` 2 ms, `8.8.8.8` 33 ms,
 and `192.0.2.1` (RFC 5737, never answers) timed out.
 
-## Blocked verification
+## Service verification (TASK-007)
 
-These are environment limits, not code defects. They are recorded so the next session does not
-rediscover them.
+What was observed on the development machine, from `%ProgramFiles%\PingMonitor\logs\service.log`
+and the System event log:
 
-- **ICMP is refused for some executables on this machine.** At the same moment, `ping.exe` and the
-  Windows Python installation can send echo requests, while the project's virtual environment
-  interpreter and the PyInstaller build get `Access is denied` (Win32 error 5) from `IcmpSendEcho`.
-  The sandboxed shell is additionally restricted to low integrity, where nothing may send ICMP.
-  Consequence: `pytest -m live` cannot run here. TASK-005 was therefore verified with the Windows
-  Python installation instead.
-- **No administrator rights in this session**, so `install-service.ps1` cannot register the service.
-  The script's `#Requires -RunAsAdministrator` guard was confirmed to refuse cleanly.
-- **No reboot**, so TASK-007's actual criterion (it pings after a reboot with nobody signed in) is
-  untested. Run `installer/scripts/install-service.ps1` as an administrator, reboot, then read
-  `%ProgramFiles%\PingMonitor\logs\service.log`.
+- The service installed, registered and started; it logs one line per target every 5 seconds.
+- `8.8.8.8` replies in about 30 ms and an unused LAN address times out, so both result kinds appear
+  in the service log as well as in the unit tests.
+- The machine rebooted at 08:56:06 and the service came back on its own at 08:58:28, which is the
+  reboot criterion: it pings with nobody signed in.
+
+What is still wrong:
+
+- `sc qc PingMonitor` reports `SERVICE_START_NAME : LocalSystem` and
+  `START_TYPE : 2 AUTO_START (DELAYED)`. ARCHITECTURE.md requires `LocalService`, and the delayed
+  start is what held the service back for two and a half minutes after boot.
+- The cause was WinSW 2.14.2 ignoring `<serviceaccount>` and `<delayedAutoStart>` in its XML. The
+  fix is in `installer/scripts/install-service.ps1`: it now sets the account and start type with
+  `sc.exe`, reads them back with `sc qc`, and throws if either is wrong. The guards were run against
+  the current install and correctly reject it.
+- To finish: `uninstall-service.ps1`, then `install-service.ps1` again, then `sc qc PingMonitor`.
+
+## Environment notes
+
+- **Executables under the workspace folder cannot send ICMP here.** At the same moment, `ping.exe`,
+  the Windows Python installation and the copy installed in Program Files can send echo requests,
+  while the virtual environment interpreter and the build under `installer\output` get
+  `Access is denied` (Win32 5) from `IcmpSendEcho`. The sandboxed shell is restricted to low
+  integrity, where nothing may send ICMP. Because a production install lives in Program Files, this
+  does not affect the product; it only means `pytest -m live` cannot run from the workspace. TASK-005
+  was verified by driving the module through the Windows Python installation instead.
+- No administrator rights in the agent session, so installing the service and reading some system
+  information is left to the project owner.
 
 ## Findings worth keeping
 
@@ -69,11 +88,13 @@ rediscover them.
   report a timeout as a generic failure.
 - `ICMP_ECHO_REPLY` is 40 bytes with `status` at offset 4 and `round_trip_time` at offset 8. A test
   pins those offsets.
+- WinSW 2.14.2's `<serviceaccount>` and `<delayedAutoStart>` were both ignored on this machine. Set
+  the account and start type with `sc.exe` and verify them; do not trust the wrapper's XML.
 
 ## Current Task
 
-None in progress. Next: **TASK-008** (PostgreSQL, SQLAlchemy and Alembic), or finish the TASK-007
-checks from an administrator account.
+None in progress. Next: **TASK-008** (PostgreSQL, SQLAlchemy and Alembic), or one reinstall to finish
+TASK-007.
 
 ## Development Notes
 
@@ -86,8 +107,8 @@ checks from an administrator account.
   `RemoteSigned` once.
 - Vitest uses the `threads` pool instead of forked child processes.
 - PostgreSQL is not installed on the development machine yet. TASK-008 covers it, on port 15432.
-- PyInstaller is pinned only by the virtual environment, not in `requirements-dev.txt`, because it is
-  a build tool rather than a runtime dependency.
+- PyInstaller is installed in the virtual environment but not pinned in `requirements-dev.txt`,
+  because it is a build tool rather than a runtime dependency.
 
 ## Waiting for Approval
 
@@ -104,7 +125,7 @@ checks from an administrator account.
 
 ## Known Issues
 
-- TASK-007's service registration and reboot check are outstanding.
+- The installed service runs as `LocalSystem` and starts with a delay; one reinstall fixes both.
 - The service host pings the targets from `PINGMONITOR_TARGETS` on an interval and nothing more; the
   real engine arrives with TASK-011.
 - Directory name resolution is not implemented, so only IPv4 literals are accepted; TASK-011 adds
@@ -113,10 +134,11 @@ checks from an administrator account.
 ## Risks to Check Early
 
 - ~~500 hosts pinged within the 5-second interval~~ — measured at 2.61 s (TASK-006).
-- ICMP from a service running as `LocalService` after a reboot (TASK-007) is still unproven, and the
-  development machine's policy already refuses ICMP for some executables.
+- ~~ICMP from a service after a reboot~~ — confirmed on the development machine; the remaining risk
+  is only whether `LocalService` keeps the same ICMP access that `LocalSystem` has, which the
+  reinstall will show.
 
 ## Next Step
 
-Either run the TASK-007 checks as an administrator on a machine that permits ICMP, or start TASK-008
-(database). TASK-008 does not depend on the service work.
+Reinstall the service to move it to `LocalService`, or start TASK-008 (database). TASK-008 does not
+depend on the service work.

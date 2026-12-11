@@ -16,13 +16,12 @@
   <executable>%BASE%\PingMonitorService\PingMonitorService.exe</executable>
   <workingdirectory>%BASE%\PingMonitorService</workingdirectory>
 
-  <!-- LocalService is the least privilege that still allows ICMP echo requests. -->
-  <serviceaccount>
-    <username>NT AUTHORITY\LocalService</username>
-  </serviceaccount>
-
+  <!--
+    The account and the start type are deliberately not set here. The WinSW build this project
+    ships ignored both elements and installed LocalSystem with a delayed start, so
+    installer/scripts/install-service.ps1 sets them with sc.exe and reads them back to verify.
+  -->
   <startmode>Automatic</startmode>
-  <delayedAutoStart>false</delayedAutoStart>
 
   <onfailure action="restart" delay="10 sec" />
   <resetfailure>1 hour</resetfailure>
