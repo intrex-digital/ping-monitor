@@ -131,12 +131,22 @@ if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
 Write-Host "Creating $DataRoot and giving LocalService write access"
 New-Item -ItemType Directory -Path (Join-Path $DataRoot 'logs') -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $DataRoot 'config') -Force | Out-Null
+# The inheritance change is applied to the folder only, then the grants recursively. Combining both
+# with /T would strip inherited permissions from files that are currently open (the WinSW log of the
+# running database service) and, if the grant for such a file fails, leave it with an empty list.
 & icacls.exe $DataRoot /inheritance:r `
+    /grant '*S-1-5-32-544:(OI)(CI)F' `
+    /grant '*S-1-5-18:(OI)(CI)F' `
+    /grant "${localServiceSid}:(OI)(CI)M" | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "Could not restrict $DataRoot (icacls exit code $LASTEXITCODE)"
+}
+& icacls.exe $DataRoot `
     /grant '*S-1-5-32-544:(OI)(CI)F' `
     /grant '*S-1-5-18:(OI)(CI)F' `
     /grant "${localServiceSid}:(OI)(CI)M" /T /Q | Out-Null
 if ($LASTEXITCODE -ne 0) {
-    throw "Could not restrict $DataRoot (icacls exit code $LASTEXITCODE)"
+    throw "Could not give LocalService access to $DataRoot (icacls exit code $LASTEXITCODE)"
 }
 
 # WinSW reads its XML from the file named after the executable, so it is written next to the wrapper.
@@ -208,6 +218,12 @@ try {
     }
 
     Write-Host 'Starting the service'
+    # The application reads the DPAPI connection string at start up. Make sure the service account
+    # can read the configuration even if the file predates the folder's access list.
+    $configDir = Join-Path $DataRoot 'config'
+    if (Test-Path -LiteralPath $configDir) {
+        & icacls.exe $configDir /grant "${localServiceSid}:(OI)(CI)M" /T /Q | Out-Null
+    }
     Start-Service -Name $serviceName
     Start-Sleep -Seconds 3
 

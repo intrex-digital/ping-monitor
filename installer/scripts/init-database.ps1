@@ -153,13 +153,49 @@ function Grant-DataRoot {
     # LocalService owns the database; administrators still need access to run this script and to
     # back up. The inherited "Users: read" on ProgramData is removed: a standard user must not be
     # able to read the monitored network map or the database.
+    #
+    # The inheritance change is applied to the folder only, then the grants are applied recursively.
+    # Doing both in one /T pass would remove inherited permissions from files that are currently open
+    # (the installer's own log files) and, if the grant for such a file fails, leave it with an empty
+    # access list that even an administrator cannot read.
     & icacls.exe $DataRoot /inheritance:r `
+        /grant '*S-1-5-32-544:(OI)(CI)F' `
+        /grant '*S-1-5-18:(OI)(CI)F' `
+        /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Fail "icacls could not restrict $DataRoot (exit $LASTEXITCODE)."
+    }
+
+    & icacls.exe $DataRoot `
         /grant '*S-1-5-32-544:(OI)(CI)F' `
         /grant '*S-1-5-18:(OI)(CI)F' `
         /grant '*S-1-5-19:(OI)(CI)M' /T /Q | Out-Null
     if ($LASTEXITCODE -ne 0) {
         Fail "icacls could not give LocalService access to $DataRoot (exit $LASTEXITCODE)."
     }
+}
+
+function Invoke-Application {
+    # Runs the packaged application as a native process with its output redirected to files.
+    # PowerShell 5.1 turns a native program's stderr into a terminating error when
+    # ErrorActionPreference is Stop (Alembic logs to stderr), so `2>&1 |` would abort a successful
+    # migration. Start-Process captures both streams separately and returns the exit code.
+    param(
+        [Parameter(Mandatory = $true)][string]$Arguments,
+        [Parameter(Mandatory = $true)][string]$LogName
+    )
+
+    $stdout = Join-Path $logDir ($LogName + '.out')
+    $stderr = Join-Path $logDir ($LogName + '.err')
+    $process = Start-Process -FilePath $applicationExe -ArgumentList $Arguments `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Wait -PassThru
+
+    foreach ($file in @($stdout, $stderr)) {
+        if (Test-Path -LiteralPath $file) {
+            Get-Content -LiteralPath $file | ForEach-Object { Write-Host $_ }
+        }
+    }
+    return $process.ExitCode
 }
 
 function Invoke-AsLocalService {
@@ -445,29 +481,39 @@ listen_addresses = '127.0.0.1'
 
     $env:PGPASSWORD = $superuserPassword
     try {
-        $roleExists = & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -tAc "select 1 from pg_roles where rolname = '$application'"
+        Write-Host "role and database: $ApplicationName"
+        $roleExists = & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -tAc "select 1 from pg_roles where rolname = '$ApplicationName'"
         if ($LASTEXITCODE -ne 0) { Fail "the database could not be reached as postgres (exit code $LASTEXITCODE)" }
 
         if ($roleExists -ne '1') {
-            & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE $application LOGIN PASSWORD '$applicationPassword';" 2>&1 | ForEach-Object { Write-Host $_ }
+            & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE $ApplicationName LOGIN PASSWORD '$applicationPassword';" 2>&1 | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) { Fail "creating the role failed with exit code $LASTEXITCODE" }
         } else {
             # Keeps the role in step with the password the stored connection string uses, which is
             # what makes a re-run of this script repair an interrupted install.
-            & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE $application PASSWORD '$applicationPassword';" 2>&1 | ForEach-Object { Write-Host $_ }
+            & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE $ApplicationName PASSWORD '$applicationPassword';" 2>&1 | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) { Fail "updating the role password failed with exit code $LASTEXITCODE" }
             Write-Host 'the role already existed and its password was set'
         }
 
         # A separate call, deliberately: psql wraps one -c string in a single transaction, and
         # CREATE DATABASE cannot run inside a transaction.
-        $databaseExists = & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -tAc "select 1 from pg_database where datname = '$application'"
+        $databaseExists = & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -tAc "select 1 from pg_database where datname = '$ApplicationName'"
         if ($databaseExists -ne '1') {
-            & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $application OWNER $application;" 2>&1 | ForEach-Object { Write-Host $_ }
+            & $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $ApplicationName OWNER $ApplicationName;" 2>&1 | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) { Fail "creating the database failed with exit code $LASTEXITCODE" }
         } else {
             Write-Host 'the database already exists'
         }
+
+        # Confirm the names actually exist before the connection string is written. A typo or an
+        # unset variable here is otherwise only visible later as "password authentication failed".
+        $roleCheck = (& $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -tAc "select 1 from pg_roles where rolname = '$ApplicationName'").Trim()
+        $dbCheck = (& $psql -h 127.0.0.1 -p $Port -U postgres -d postgres -tAc "select 1 from pg_database where datname = '$ApplicationName'").Trim()
+        if ($roleCheck -ne '1' -or $dbCheck -ne '1') {
+            Fail "the role or database was not created (role=$roleCheck database=$dbCheck)"
+        }
+        Write-Host "role and database are ready: $ApplicationName"
     } finally {
         Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
     }
@@ -475,17 +521,35 @@ listen_addresses = '127.0.0.1'
     Write-Step 'storing the protected connection string'
     $urlFile = Join-Path $env:TEMP ("pingmonitor-url-{0}.txt" -f ([guid]::NewGuid().ToString('N')))
     try {
-        $url = "postgresql+asyncpg://${application}:${applicationPassword}@127.0.0.1:${Port}/${application}"
+        $url = "postgresql+asyncpg://${ApplicationName}:${applicationPassword}@127.0.0.1:${Port}/${ApplicationName}"
         Set-Content -LiteralPath $urlFile -Value $url -NoNewline -Encoding ascii
-        & $applicationExe --store-database-url --url-file $urlFile 2>&1 | ForEach-Object { Write-Host $_ }
-        if ($LASTEXITCODE -ne 0) { Fail "storing the connection string failed with exit code $LASTEXITCODE" }
+        $storeExit = Invoke-Application -Arguments ('--store-database-url --url-file "' + $urlFile + '"') -LogName 'store-database-url.log'
+        if ($storeExit -ne 0) {
+            Fail "storing the connection string failed with exit code $storeExit"
+        }
     } finally {
         Remove-Item -LiteralPath $urlFile -Force -ErrorAction SilentlyContinue
     }
 
     Write-Step 'applying the database schema'
-    & $applicationExe --migrate 2>&1 | ForEach-Object { Write-Host $_ }
-    if ($LASTEXITCODE -ne 0) { Fail "the migration failed with exit code $LASTEXITCODE" }
+    $migrateExit = Invoke-Application -Arguments '--migrate' -LogName 'migrate.log'
+    if ($migrateExit -ne 0) {
+        $migrateLog = Join-Path $logDir 'migrate.log'
+        $tail = if (Test-Path -LiteralPath $migrateLog) {
+            (Get-Content -LiteralPath $migrateLog -Tail 15) -join [Environment]::NewLine
+        } else { '(no migration log was written)' }
+        Fail "the migration failed with exit code $migrateExit.`n$tail"
+    }
+
+    Write-Step 'giving the service account access to the finished files'
+    # database.json is created after the folder restriction, and a file copied in by a later step may
+    # not inherit the folder's entry. Apply the grant once more now that every file exists, before the
+    # application service (running as LocalService) tries to read it.
+    & icacls.exe $DataRoot /grant '*S-1-5-19:(OI)(CI)M' /T /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Fail "icacls could not give LocalService access to the finished files (exit $LASTEXITCODE)."
+    }
+    & icacls.exe $configDir /grant '*S-1-5-19:(OI)(CI)M' /T /Q | Out-Null
 
     Write-Host ''
     Write-Host "Database ready on 127.0.0.1:$Port as the $ServiceName service."

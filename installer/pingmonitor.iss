@@ -1,4 +1,4 @@
-; PingMonitor installer.
+﻿; PingMonitor installer.
 ;
 ; Build with:  iscc installer\pingmonitor.iss   (from the repository root)
 ; Requires Inno Setup 6 and an output folder from installer\scripts\build-app.ps1, plus the
@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PingMonitor"
-#define AppVersion "1.1.1"
+#define AppVersion "1.1.2"
 #define AppPublisher "PingMonitor"
 #define ServiceName "PingMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=1.1.1.0
+VersionInfoVersion=1.1.2.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -82,14 +82,55 @@ var
   PasswordPage: TInputQueryWizardPage;
   KeepData: Boolean;
 
+function ParamOr(ArgName: String; DefaultValue: String): String;
+var
+  Supplied: String;
+begin
+  (* {param:ARG|default} is the documented way to read a /ARG=value setup argument. The sentinel
+     distinguishes "not supplied" from "supplied with the same text as the default". *)
+  Supplied := ExpandConstant('{param:' + ArgName + '|__missing__}');
+  if Supplied = '__missing__' then
+    Result := DefaultValue
+  else
+    Result := Supplied;
+end;
+
+function ChosenAddress: String;
+begin
+  Result := Trim(ParamOr('ADDRESS', AddressPage.Values[0]));
+end;
+
+function ChosenPort: String;
+begin
+  Result := Trim(ParamOr('PORT', PortPage.Values[0]));
+end;
+
+{ The password may come from a file for an unattended install, so it never sits on a command line. }
+function ChosenPassword: String;
+var
+  FileName: String;
+  Lines: TArrayOfString;
+begin
+  FileName := Trim(ParamOr('PASSFILE', ''));
+  if (FileName <> '') and FileExists(FileName) then
+  begin
+    if LoadStringsFromFile(FileName, Lines) and (GetArrayLength(Lines) > 0) then
+      Result := Trim(Lines[0])
+    else
+      Result := '';
+  end
+  else
+    Result := PasswordPage.Values[0];
+end;
+
 function GetPort(Param: String): String;
 begin
-  Result := PortPage.Values[0];
+  Result := ChosenPort;
 end;
 
 function GetAddress(Param: String): String;
 begin
-  Result := AddressPage.Values[0];
+  Result := ChosenAddress;
 end;
 
 { Pascal Script has no NewLine constant, and a line may not begin with #13#10 because the
@@ -127,12 +168,20 @@ begin
 end;
 
 { Runs a PowerShell script and returns its exit code. }
+{ Runs a PowerShell script and returns its exit code. Standard output and errors are captured to a
+  file next to the service logs, so a failure can be explained in the dialog instead of being lost
+  with the hidden console. }
 function RunPowerShell(ScriptFile, Arguments: String; var Code: Integer): Boolean;
 var
-  Command: String;
+  Command, LogPath: String;
 begin
-  Command := '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptFile + '" ' + Arguments;
-  Result := Exec('powershell.exe', Command, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  LogPath := ExpandConstant('{commonappdata}\PingMonitor\logs\') +
+    ExtractFileName(ScriptFile) + '.output.log';
+  ForceDirectories(ExpandConstant('{commonappdata}\PingMonitor\logs'));
+
+  Command := '/c ""powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "' + ScriptFile +
+    '" ' + Arguments + ' 1> "' + LogPath + '" 2>&1"';
+  Result := Exec(ExpandConstant('{sys}\cmd.exe'), Command, '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 procedure InitializeWizard;
@@ -168,7 +217,7 @@ begin
 
   if CurPageID = AddressPage.ID then
   begin
-    if Trim(AddressPage.Values[0]) = '' then
+    if ChosenAddress = '' then
     begin
       MsgBox('Enter an address, or 0.0.0.0 to listen everywhere.', mbError, MB_OK);
       Result := False;
@@ -177,19 +226,19 @@ begin
 
     ExtractTemporaryFile('test-address.ps1');
     Script := ExpandConstant('{tmp}\test-address.ps1');
-    if RunPowerShell(Script, '-Address "' + Trim(AddressPage.Values[0]) + '"', Code) and (Code <> 0) then
+    if RunPowerShell(Script, '-Address "' + ChosenAddress + '"', Code) and (Code <> 0) then
     begin
       if Code = 1 then
         MsgBox('That is not an IPv4 address. Enter an address such as 192.168.1.20, 127.0.0.1 or 0.0.0.0.', mbError, MB_OK)
       else
-        MsgBox('This machine does not have the address ' + Trim(AddressPage.Values[0]) + '. Enter one of its own addresses, 127.0.0.1, or 0.0.0.0.', mbError, MB_OK);
+        MsgBox('This machine does not have the address ' + ChosenAddress + '. Enter one of its own addresses, 127.0.0.1, or 0.0.0.0.', mbError, MB_OK);
       Result := False;
       Exit;
     end;
   end
   else if CurPageID = PortPage.ID then
   begin
-    Port := StrToIntDef(PortPage.Values[0], 0);
+    Port := StrToIntDef(ChosenPort, 0);
     if (Port < 1) or (Port > 65535) then
     begin
       MsgBox('Enter a port between 1 and 65535.', mbError, MB_OK);
@@ -207,12 +256,13 @@ begin
   end
   else if CurPageID = PasswordPage.ID then
   begin
-    if Length(PasswordPage.Values[0]) < 12 then
+    { An unattended install supplies the password in a file, so there is no second field to compare. }
+    if Length(ChosenPassword) < 12 then
     begin
       MsgBox('The password must be at least 12 characters.', mbError, MB_OK);
       Result := False;
     end
-    else if PasswordPage.Values[0] <> PasswordPage.Values[1] then
+    else if (Trim(ParamOr('PASSFILE', '')) = '') and (ChosenPassword <> PasswordPage.Values[1]) then
     begin
       MsgBox('The two passwords do not match.', mbError, MB_OK);
       Result := False;
@@ -338,10 +388,27 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
+  PortNumber: Integer;
   Script, PasswordFile, AdminFile, Detail, LogPath: String;
 begin
   if CurStep <> ssPostInstall then
     Exit;
+
+  { An unattended install skips the wizard pages, so the same checks the pages make are repeated
+    here. The values come from /ADDRESS, /PORT and /PASSFILE when supplied. }
+  PortNumber := StrToIntDef(ChosenPort, 0);
+  if (PortNumber < 1) or (PortNumber > 65535) then
+    AbortInstall('The port must be between 1 and 65535.');
+  if ChosenAddress = '' then
+    AbortInstall('Enter the address to listen on, or 0.0.0.0.');
+  if Length(ChosenPassword) < 12 then
+    AbortInstall('The administrator password must be at least 12 characters.');
+
+  ExtractTemporaryFile('test-address.ps1');
+  Script := ExpandConstant('{tmp}\test-address.ps1');
+  if not RunPowerShell(Script, '-Address "' + ChosenAddress + '"', Code) or (Code <> 0) then
+    AbortInstall('The address ' + ChosenAddress +
+      ' cannot be used on this machine. Enter one of its own IPv4 addresses, 127.0.0.1, or 0.0.0.0.');
 
   { The database: initdb, the role and database, and the protected connection string. }
   ExtractTemporaryFile('init-database.ps1');
@@ -351,8 +418,10 @@ begin
   begin
     { Built up first: a continuation line may not begin with #, which is how Pascal writes
       character codes, because the preprocessor would read it as a directive. }
-    LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\init-database.log';
-    Detail := LogTail(LogPath, 10);
+    LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\init-database.ps1.output.log';
+    Detail := LogTail(LogPath, 18);
+    if Detail = '(no log file was written)' then
+      Detail := LogTail(ExpandConstant('{commonappdata}') + '\PingMonitor\logs\init-database.log', 18);
     MsgBox('The database could not be created, so monitoring will not work.' + LineBreak + LineBreak +
       Detail + LineBreak + LineBreak +
       'Full log: ' + LogPath,
@@ -364,7 +433,7 @@ begin
     up in a log. }
   AdminFile := ExpandConstant('{tmp}\admin-password.txt');
   PasswordFile := ExpandConstant('{app}\PingMonitor\PingMonitor.exe');
-  SaveStringToFile(AdminFile, PasswordPage.Values[0], False);
+  SaveStringToFile(AdminFile, ChosenPassword, False);
   if not Exec(PasswordFile, '--set-admin-password --password-file "' + AdminFile + '"', '',
       SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
   begin
@@ -379,11 +448,14 @@ begin
   ExtractTemporaryFile('install-service.ps1');
   Script := ExpandConstant('{tmp}\install-service.ps1');
   if not RunPowerShell(Script,
-      '-Port ' + PortPage.Values[0] + ' -HostAddress "' + AddressPage.Values[0] + '" -SkipShortcut',
+      '-Port ' + ChosenPort + ' -HostAddress "' + ChosenAddress + '" -SkipShortcut',
       Code) or (Code <> 0) then
   begin
-    LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\service.log';
-    Detail := LogTail(LogPath, 10);
+    { WinSW writes one log per service, not a shared service.log. }
+    LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\PingMonitorService.err.log';
+    Detail := LogTail(LogPath, 18);
+    if Detail = '(no log file was written)' then
+      Detail := LogTail(ExpandConstant('{commonappdata}') + '\PingMonitor\logs\PingMonitorService.wrapper.log', 18);
     MsgBox('The service could not be installed, so monitoring will not start.' + LineBreak + LineBreak +
       Detail + LineBreak + LineBreak +
       'Full log: ' + LogPath,
