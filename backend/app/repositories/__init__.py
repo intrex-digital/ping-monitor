@@ -1,1 +1,18 @@
-"""Database access. Only this package reads or writes through SQLAlchemy."""
+"""Database access. Only this package reads or writes through SQLAlchemy.
+
+Each repository takes a session and never commits: the caller owns the transaction, so a service can
+group several writes and roll them back together.
+"""
+
+from app.repositories.hosts import HostRepository
+from app.repositories.ping_results import NewPingResult, PingResultRepository
+from app.repositories.settings import SettingRepository
+from app.repositories.status_events import StatusEventRepository
+
+__all__ = [
+    "HostRepository",
+    "NewPingResult",
+    "PingResultRepository",
+    "SettingRepository",
+    "StatusEventRepository",
+]
