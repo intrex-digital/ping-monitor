@@ -112,3 +112,29 @@ When a specific address is configured the process listens on it **and** on `127.
 shortcuts and the person at the machine always work. `0.0.0.0` covers every interface.
 **Consequences:** The PRD wording changes (done in the same edit). A typo in the address is caught in
 the wizard instead of becoming a service that will not bind.
+
+## ADR-015: The PostgreSQL cluster is created by `LocalService`
+**Status:** Accepted (12 December 2026)
+**Context:** The installer is elevated, so `initdb` ran as an administrator while `postgres.exe` ran as
+`NT AUTHORITY\LocalService`. PostgreSQL's documentation says: "initdb must be run as the user that will
+own the server process, because the server needs to have access to the files and directories that
+initdb creates." Setup stopped at the database step on real machines, and the failure dialog pointed at
+`postgres.log`, which WinSW does not write.
+**Decision:** On a fresh install, `initdb` runs through a one-shot Scheduled Task under
+`NT AUTHORITY\LocalService`, with the superuser password in a file readable only by that account. If the
+task cannot be created, the installer falls back to `initdb` as the administrator and then hands the
+data directory to `LocalService` with `icacls /setowner`. An existing cluster left by 1.0.x is repaired
+the same way. A failed start now reports the WinSW service log and the `initdb` output.
+**Consequences:** The installer depends on the Scheduled Tasks module (present on every supported
+Windows). Setup needs a moment longer. A data directory created by an older version is adopted rather
+than re-created, so history survives an upgrade.
+
+## ADR-016: Release artifacts are attached by API, not by `gh`
+**Status:** Accepted (12 December 2026)
+**Context:** The build machine has Git credentials in Windows Credential Manager but no GitHub CLI.
+**Decision:** Releases are created and assets uploaded with the GitHub REST API using the stored
+credential, passed to the process through the environment and never printed. The release is created
+before the asset so a failed upload leaves a page that can be completed rather than a lost release.
+**Consequences:** The credential needs `repo` scope. A 75 MB upload can outlive one agent session; the
+uploader records progress and a re-run reuses the existing release and reports an already-uploaded
+asset.

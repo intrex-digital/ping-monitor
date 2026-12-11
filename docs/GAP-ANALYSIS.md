@@ -51,6 +51,7 @@ This analysis was written against 1.0.2. The 1.1.0 release closed the blockers a
 | Documentation drift | **Fixed** — PRD, ARCHITECTURE, SECURITY, MEMORY, README, RELEASING, TASKS, new ADR-012–014 |
 | Clean-VM install, 24-hour soak, browser E2E, independent a11y audit | **Open** — the remaining release gates |
 | UI bundle size (757 kB) | **Open, low** — Recharts eager import; route-level imports would fix it |
+| Database step failing on real machines | **Fixed in 1.1.1** — `initdb` runs as `LocalService` (ADR-015); the failure dialog now shows the WinSW/initdb logs |
 
 ## Current automated state (measured at 1.1.0)
 

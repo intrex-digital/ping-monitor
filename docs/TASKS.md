@@ -120,3 +120,7 @@ Tasks are in dependency order.
   end-to-end and audit jobs; 17 frontend files and the backend suite green without a database.*
 - [x] **TASK-051** Bring the documents back in step with the product and record ADR-012 to ADR-014.
   *Done.*
+- [x] **TASK-052** Create the PostgreSQL cluster as `LocalService`, repair a data directory left by an
+  older version, and report the WinSW and initdb logs when the database will not start. *Done: a
+  one-shot Scheduled Task runs `initdb` as the service account, with an administrator fallback that
+  gives the files to that account; the dialog now names the real log.*

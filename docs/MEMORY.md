@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 12 December 2026
-**Version:** 1.1.0 (the production-readiness release)
+**Version:** 1.1.1 (the production-readiness release, second installer hotfix)
 
 ## Current Status
 
@@ -19,10 +19,26 @@ network tools, and the 24-hour/7-day charts showed only the newest few minutes. 
 
 What is still unproven: the installer has been **compiled** (74.6 MB) but not **run** on a clean
 Windows VM from this machine, the 24-hour 500-host soak has not been run, and the UI has no
-browser-driven end-to-end suite. See `docs/QA-REPORT-1.1.0.md`.
+browser-driven end-to-end suite. See `docs/QA-REPORT-1.1.1.md`.
+
+### 1.1.1: the database step
+
+Setup still stopped at the database step on a real machine after 1.1.0. The cause was structural:
+`initdb` ran as the elevated administrator, while `postgres.exe` runs as `NT AUTHORITY\LocalService`.
+PostgreSQL documents that the cluster must be created by the account that runs the server, and the
+1.0.x dialog pointed at `postgres.log`, which WinSW never writes, so the failure explained nothing.
+
+1.1.1 creates the cluster as `LocalService` through a one-shot Scheduled Task, repairs a data directory
+left by an older version by giving it to `LocalService`, falls back to `initdb` as the administrator if
+a task cannot be created, and reports the WinSW service log and the `initdb` output in the dialog. The
+service account is verified by SID, so a localised Windows no longer fails the check. This is ADR-015.
+The cluster, port, configuration and start were rehearsed as a non-administrator account on this
+machine; the service registration path still needs the clean-VM run.
 
 ## Completed
 
+- **TASK-052** Create the PostgreSQL cluster as `LocalService`, repair an older data directory, and
+  show the WinSW/initdb logs when the database will not start.
 - **TASK-001 to TASK-037** — see the 1.0.0 history in git. Everything up to and including the
   installer, verified by automated suites and a hand installation.
 - **TASK-038** — end-to-end API/WebSocket walk-through (`backend/scripts/qa_smoke.py`), now run by CI
@@ -204,6 +220,12 @@ Decisions worth knowing:
 - `pg_ctl status` and process listing cannot see the development server from a sandboxed shell, because
   both rely on named pipes. `psql -h 127.0.0.1 -p 15432 -U pingmonitor -d pingmonitor` is reliable.
 - `$PSScriptRoot` is empty while parameter defaults are bound in Windows PowerShell 5.1.
+- PostgreSQL must be initialised by the account that runs the server. On Windows an elevated installer
+  is the wrong account even when the data directory's ACL grants the service account.
+- `Add-Content -Encoding utf8` appends without a BOM when the file already exists; the port and
+  listen-address lines are valid in `postgresql.conf`.
+- A path with spaces passed through `Start-Process -ArgumentList` is split unless it is quoted; WinSW
+  keeps the quotes from `<arguments>`.
 
 ## Current Task
 
@@ -237,8 +259,12 @@ run, the 24-hour soak and a browser-driven end-to-end suite.
 ## Known Issues
 
 - **The installer has not been run on a clean VM from this machine.** It compiles, the scripts parse,
-  and every step was exercised by hand on an installed copy in 1.0.2; the 1.1.0 script changes still
-  need the clean-VM run in `docs/RELEASING.md`.
+  every step was exercised by hand on an installed copy in 1.0.2, and 1.1.1's cluster start was
+  rehearsed as a non-administrator; the full service path still needs the clean-VM run in
+  `docs/RELEASING.md`.
+- **The database step is the only part of the installer with a history of failing on real machines.**
+  1.1.1 changes the account that creates the cluster and makes the failure log readable; if it still
+  fails, the dialog now names the reason.
 - The UI has no Playwright suite. `qa_smoke.py` covers the API and WebSocket, not the rendered screens.
 - The 24-hour 500-host soak has not been run.
 - The UI bundle is a single 757 kB chunk because Recharts is imported eagerly.
