@@ -1,0 +1,170 @@
+"""Tests for the on-demand ping and traceroute."""
+
+import asyncio
+from typing import Any
+
+import pytest
+
+from app.network.ip_status import IP_SUCCESS, IP_TTL_EXPIRED_TRANSIT
+from app.network.results import PingResult
+from app.services.tools import (
+    MAX_HOPS,
+    MAX_PING_COUNT,
+    InvalidTargetError,
+    ToolService,
+    validate_count,
+    validate_target,
+)
+
+
+class ScriptedPinger:
+    """Answers with a result chosen by hop limit, and records what it was asked."""
+
+    def __init__(
+        self, answers: dict[int | None, PingResult] | None = None, default: PingResult | None = None
+    ) -> None:
+        self.answers = answers or {}
+        self.default = default if default is not None else PingResult.reply(1.0, address="10.0.0.1")
+        self.calls: list[tuple[str, int | None]] = []
+
+    def ping(self, address: str, *, timeout_ms: int = 1000, ttl: int | None = None) -> PingResult:
+        self.calls.append((address, ttl))
+        return self.answers.get(ttl, self.default)
+
+
+class Collector:
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def publish_tool(self, event: dict[str, Any]) -> None:
+        self.events.append(event)
+
+    def kinds(self) -> list[str]:
+        return [str(event["event"]) for event in self.events]
+
+
+def run(coroutine: Any) -> Any:
+    return asyncio.run(coroutine)
+
+
+def test_a_literal_address_is_normalised() -> None:
+    assert validate_target("  10.0.0.1 ") == "10.0.0.1"
+
+
+def test_a_hostname_is_accepted() -> None:
+    assert validate_target("Router.LAN") == "Router.LAN"
+
+
+@pytest.mark.parametrize("address", ["", "   ", "not an address", "a" * 300])
+def test_an_unusable_target_is_refused(address: str) -> None:
+    with pytest.raises(InvalidTargetError):
+        validate_target(address)
+
+
+@pytest.mark.parametrize("count", [0, -1, MAX_PING_COUNT + 1])
+def test_a_packet_count_outside_the_limit_is_refused(count: int) -> None:
+    with pytest.raises(InvalidTargetError, match="between"):
+        validate_count(count)
+
+
+def test_a_ping_streams_one_line_per_packet() -> None:
+    pinger = ScriptedPinger(default=PingResult.reply(12.0, address="10.0.0.1"))
+    service = ToolService(pinger, interval_seconds=0)
+    collector = Collector()
+
+    run(service.run_ping("run-1", "10.0.0.1", 3, collector.publish_tool))
+
+    assert collector.kinds() == ["started", "line", "line", "line", "finished"]
+    lines = [event for event in collector.events if event["event"] == "line"]
+    assert [line["sequence"] for line in lines] == [1, 2, 3]
+    assert all(line["outcome"] == "reply" and line["rtt_ms"] == 12.0 for line in lines)
+
+
+def test_a_ping_reports_a_timeout_as_a_line() -> None:
+    service = ToolService(ScriptedPinger(default=PingResult.timeout()), interval_seconds=0)
+    collector = Collector()
+
+    run(service.run_ping("run-1", "10.0.0.1", 2, collector.publish_tool))
+
+    lines = [event for event in collector.events if event["event"] == "line"]
+    assert [line["outcome"] for line in lines] == ["timeout", "timeout"]
+
+
+def test_a_traceroute_walks_the_hops_until_the_destination_answers() -> None:
+    pinger = ScriptedPinger(
+        answers={
+            1: PingResult.failed(
+                "IP_TTL_EXPIRED_TRANSIT", address="10.0.0.254", status=IP_TTL_EXPIRED_TRANSIT
+            ),
+            2: PingResult.failed(
+                "IP_TTL_EXPIRED_TRANSIT", address="10.0.1.1", status=IP_TTL_EXPIRED_TRANSIT
+            ),
+            3: PingResult.reply(9.0, address="8.8.8.8", status=IP_SUCCESS),
+        }
+    )
+    service = ToolService(pinger)
+    collector = Collector()
+
+    run(service.run_traceroute("run-1", "8.8.8.8", collector.publish_tool))
+
+    hops = [event for event in collector.events if event["event"] == "hop"]
+    assert [(hop["hop"], hop["outcome"], hop["address"]) for hop in hops] == [
+        (1, "hop", "10.0.0.254"),
+        (2, "hop", "10.0.1.1"),
+        (3, "reply", "8.8.8.8"),
+    ]
+    assert collector.events[-1]["event"] == "finished"
+    assert collector.events[-1]["reached"] is True
+    # The hop limit is what makes a router answer, so it must be set on every probe.
+    assert [ttl for _address, ttl in pinger.calls] == [1, 2, 3]
+
+
+def test_a_traceroute_gives_up_after_the_last_hop() -> None:
+    service = ToolService(ScriptedPinger(default=PingResult.timeout()))
+    collector = Collector()
+
+    run(service.run_traceroute("run-1", "10.0.0.1", collector.publish_tool))
+
+    hops = [event for event in collector.events if event["event"] == "hop"]
+    assert len(hops) == MAX_HOPS
+    assert collector.events[-1]["event"] == "finished"
+    assert collector.events[-1]["reached"] is False
+
+
+def test_a_traceroute_stops_when_a_hop_reports_an_error_with_no_responder() -> None:
+    service = ToolService(ScriptedPinger(default=PingResult.failed("Access is denied.")))
+    collector = Collector()
+
+    run(service.run_traceroute("run-1", "10.0.0.1", collector.publish_tool))
+
+    hops = [event for event in collector.events if event["event"] == "hop"]
+    assert len(hops) == 1
+    assert hops[0]["outcome"] == "error"
+
+
+def test_start_ping_returns_an_id_and_streams_to_the_hub() -> None:
+    hub = Collector()
+    service = ToolService(ScriptedPinger(), hub=hub, interval_seconds=0)
+
+    async def scenario() -> str:
+        run_id = service.start_ping("10.0.0.1", 1)
+        for _ in range(200):
+            if hub.events and hub.events[-1]["event"] == "finished":
+                break
+            await asyncio.sleep(0.01)
+        return run_id
+
+    run_id = asyncio.run(scenario())
+
+    assert run_id
+    assert hub.events[-1]["event"] == "finished"
+    assert all(event["run_id"] == run_id for event in hub.events)
+
+
+def test_an_invalid_target_is_refused_before_a_run_starts() -> None:
+    service = ToolService(ScriptedPinger())
+
+    with pytest.raises(InvalidTargetError):
+        service.start_ping("not an address", 1)
+
+    assert service.running == 0

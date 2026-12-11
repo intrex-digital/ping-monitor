@@ -1,9 +1,7 @@
-/** The live status socket. Components reach it through the `useLiveStatus` hook. */
-
-import type { Snapshot } from '@/types/monitoring'
+/** The live channel. Components reach it through the `useLiveStatus` hook. */
 
 export interface LiveHandlers {
-  onSnapshot: (snapshot: Snapshot) => void
+  onMessage: (message: Record<string, unknown>) => void
   onOpen: () => void
   onClose: () => void
 }
@@ -27,10 +25,10 @@ export function connectLive(handlers: LiveHandlers): LiveConnection {
 
   socket.onmessage = (event: MessageEvent<string>) => {
     try {
-      handlers.onSnapshot(JSON.parse(event.data) as Snapshot)
+      handlers.onMessage(JSON.parse(event.data) as Record<string, unknown>)
     } catch {
-      // A frame that cannot be read is dropped; the next snapshot a second later is complete on
-      // its own, so there is nothing to recover.
+      // A frame that cannot be read is dropped; the next status snapshot a second later is
+      // complete on its own.
     }
   }
 

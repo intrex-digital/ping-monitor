@@ -1,9 +1,9 @@
-"""Pushing live status to connected browsers.
+"""Pushing live status and tool output to connected browsers.
 
-ARCHITECTURE.md has the engine publish once a second to everyone watching. A slow browser must not
-slow the monitor down, so each subscriber has a one-slot queue: when a new snapshot arrives and the
-old one has not been read, the old one is dropped. Losing an intermediate snapshot is harmless
-because every snapshot is a complete picture.
+The engine publishes once a second and the tools stream their results down the same channel. Each
+subscriber has a one-slot queue: when a new message arrives and the old one has not been read, the
+old one is dropped. A status snapshot is always complete, so a dropped one costs a second of
+staleness; a tool run is watched as it happens, so a dropped line is visible rather than silent.
 """
 
 import asyncio
@@ -11,6 +11,9 @@ import contextlib
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
+
+Message = dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,9 +33,10 @@ class Snapshot:
     at: datetime
     hosts: tuple[HostStatus, ...]
 
-    def as_message(self) -> dict[str, object]:
+    def as_message(self) -> Message:
         """The JSON shape the browser receives."""
         return {
+            "type": "status",
             "at": self.at.isoformat(),
             "hosts": [
                 {
@@ -47,28 +51,36 @@ class Snapshot:
 
 
 class LiveHub:
-    """Fan-out of snapshots to every connected browser."""
+    """Fan-out of messages to every connected browser."""
 
     def __init__(self) -> None:
-        self._subscribers: set[asyncio.Queue[Snapshot]] = set()
+        self._subscribers: set[asyncio.Queue[Message]] = set()
 
     @property
     def subscriber_count(self) -> int:
         """How many browsers are watching."""
         return len(self._subscribers)
 
-    def publish(self, snapshot: Snapshot) -> None:
-        """Hand a snapshot to every subscriber, dropping anything they have not read."""
+    def publish(self, message: Message) -> None:
+        """Hand a message to every subscriber, dropping anything they have not read."""
         for queue in list(self._subscribers):
             if queue.full():
                 with contextlib.suppress(asyncio.QueueEmpty):
                     queue.get_nowait()
             with contextlib.suppress(asyncio.QueueFull):
-                queue.put_nowait(snapshot)
+                queue.put_nowait(message)
 
-    async def subscribe(self) -> AsyncGenerator[Snapshot, None]:
-        """Yield every snapshot published while the caller is watching."""
-        queue: asyncio.Queue[Snapshot] = asyncio.Queue(maxsize=1)
+    def publish_snapshot(self, snapshot: Snapshot) -> None:
+        """Send a status snapshot."""
+        self.publish(snapshot.as_message())
+
+    def publish_tool(self, event: Message) -> None:
+        """Send one event from a running network tool."""
+        self.publish({"type": "tool", **event})
+
+    async def subscribe(self) -> AsyncGenerator[Message, None]:
+        """Yield every message published while the caller is watching."""
+        queue: asyncio.Queue[Message] = asyncio.Queue(maxsize=1)
         self._subscribers.add(queue)
         try:
             while True:
@@ -77,9 +89,9 @@ class LiveHub:
             self._subscribers.discard(queue)
 
 
-def snapshot_of(engine_status: list[HostStatus]) -> Snapshot:
+def snapshot_of(statuses: list[HostStatus]) -> Snapshot:
     """A snapshot stamped with the time it was taken."""
-    return Snapshot(at=datetime.now(UTC), hosts=tuple(engine_status))
+    return Snapshot(at=datetime.now(UTC), hosts=tuple(statuses))
 
 
-__all__ = ["HostStatus", "LiveHub", "Snapshot", "snapshot_of"]
+__all__ = ["HostStatus", "LiveHub", "Message", "Snapshot", "snapshot_of"]

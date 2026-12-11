@@ -36,7 +36,7 @@ class ScriptedPinger:
         self.calls: list[str] = []
         self._lock = threading.Lock()
 
-    def ping(self, address: str, *, timeout_ms: int = 1000) -> PingResult:
+    def ping(self, address: str, *, timeout_ms: int = 1000, ttl: int | None = None) -> PingResult:
         with self._lock:
             self.calls.append(address)
         return self.default
@@ -226,7 +226,9 @@ async def test_a_failing_pinger_does_not_stop_the_engine() -> None:
         def __init__(self) -> None:
             self.calls = 0
 
-        def ping(self, address: str, *, timeout_ms: int = 1000) -> PingResult:
+        def ping(
+            self, address: str, *, timeout_ms: int = 1000, ttl: int | None = None
+        ) -> PingResult:
             self.calls += 1
             raise RuntimeError("something went badly wrong")
 

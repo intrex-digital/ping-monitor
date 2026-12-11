@@ -10,6 +10,8 @@ from app.network.results import PingOutcome
 
 IP_SUCCESS: Final = 0
 IP_REQ_TIMED_OUT: Final = 11010
+#: A router on the way answered because the hop limit ran out, which is what traceroute uses.
+IP_TTL_EXPIRED_TRANSIT: Final = 11013
 
 _STATUS_NAMES: Final[dict[int, str]] = {
     0: "IP_SUCCESS",

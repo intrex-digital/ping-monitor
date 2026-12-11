@@ -142,19 +142,27 @@ def send_echo(
     handle: int,
     destination: ipaddress.IPv4Address,
     timeout_ms: int,
+    ttl: int | None = None,
 ) -> PingResult:
-    """Send one echo request over an open ICMP `handle`."""
+    """Send one echo request over an open ICMP `handle`.
+
+    `ttl` sets the hop limit, which is what traceroute uses to make a router answer.
+    """
     request = ctypes.create_string_buffer(_REQUEST_PAYLOAD, len(_REQUEST_PAYLOAD))
     reply_buffer = ctypes.create_string_buffer(
         ctypes.sizeof(_IcmpEchoReply) + len(_REQUEST_PAYLOAD) + _REPLY_HEADER_BYTES
     )
+
+    options = None
+    if ttl is not None:
+        options = _IpOptionInformation(ttl=ttl, tos=0, flags=0, options_size=0, options_data=None)
 
     replies = library.IcmpSendEcho(
         handle,
         to_ipaddr(destination),
         ctypes.byref(request),
         len(_REQUEST_PAYLOAD),
-        None,
+        ctypes.byref(options) if options is not None else None,
         ctypes.byref(reply_buffer),
         len(reply_buffer),
         timeout_ms,
@@ -171,7 +179,9 @@ def send_echo(
 class IcmpPinger:
     """Sends echo requests through the Windows ICMP API."""
 
-    def ping(self, address: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> PingResult:
+    def ping(
+        self, address: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS, ttl: int | None = None
+    ) -> PingResult:
         """Send one echo request to `address`.
 
         Returns an error result rather than raising, because a caller pinging hundreds of hosts
@@ -191,7 +201,7 @@ class IcmpPinger:
             return PingResult.failed("Windows would not open an ICMP handle")
 
         try:
-            return send_echo(library, handle, destination, timeout_ms)
+            return send_echo(library, handle, destination, timeout_ms, ttl=ttl)
         finally:
             library.IcmpCloseHandle(handle)
 

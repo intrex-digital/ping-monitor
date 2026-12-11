@@ -72,9 +72,9 @@ Tasks are in dependency order.
 
 ## Phase 8: Network Tools
 
-- [ ] **TASK-030** On-demand ping service and API with limits.
-- [ ] **TASK-031** Traceroute using increasing TTL.
-- [ ] **TASK-032** Tools page with streaming, search and filtering.
+- [x] **TASK-030** On-demand ping service and API with limits. *Done: 1 to 20 packets, streamed a line at a time over the live channel.*
+- [x] **TASK-031** Traceroute using increasing TTL. *Done: hop limits from 1 to 30, a router that answers is a hop, and the trace stops when the destination replies or cannot continue.*
+- [x] **TASK-032** Tools page with streaming, search and filtering. *Done: start a ping or a traceroute, watch the lines arrive, and search or filter them.*
 
 ## Phase 9: Installer
 

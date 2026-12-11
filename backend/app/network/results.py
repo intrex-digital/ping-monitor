@@ -23,11 +23,17 @@ class PingResult:
     outcome: PingOutcome
     rtt_ms: float | None = None
     error: str | None = None
+    #: The address that answered, which traceroute needs and the monitor ignores.
+    address: str | None = None
+    #: The raw Windows ICMP status, kept so traceroute can tell a hop from a failure.
+    status: int | None = None
 
     @classmethod
-    def reply(cls, rtt_ms: float) -> "PingResult":
+    def reply(
+        cls, rtt_ms: float, *, address: str | None = None, status: int | None = None
+    ) -> "PingResult":
         """The host answered after `rtt_ms` milliseconds."""
-        return cls(outcome=PingOutcome.REPLY, rtt_ms=rtt_ms)
+        return cls(outcome=PingOutcome.REPLY, rtt_ms=rtt_ms, address=address, status=status)
 
     @classmethod
     def timeout(cls) -> "PingResult":
@@ -35,9 +41,11 @@ class PingResult:
         return cls(outcome=PingOutcome.TIMEOUT)
 
     @classmethod
-    def failed(cls, error: str) -> "PingResult":
+    def failed(
+        cls, error: str, *, address: str | None = None, status: int | None = None
+    ) -> "PingResult":
         """The request could not be completed; `error` says why."""
-        return cls(outcome=PingOutcome.ERROR, error=error)
+        return cls(outcome=PingOutcome.ERROR, error=error, address=address, status=status)
 
     @property
     def is_reply(self) -> bool:

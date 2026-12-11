@@ -29,8 +29,11 @@ class FakePinger:
         self._latency_seconds = max(latency_ms, 0) / 1000
         self.calls: list[str] = []
         self.timeouts_requested: list[int] = []
+        self.ttls_requested: list[int | None] = []
 
-    def ping(self, address: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> PingResult:
+    def ping(
+        self, address: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS, ttl: int | None = None
+    ) -> PingResult:
         """Record the call and answer from the script.
 
         `latency_ms` stands in for the time the real network would spend, so a benchmark can
@@ -38,6 +41,7 @@ class FakePinger:
         """
         self.calls.append(address)
         self.timeouts_requested.append(timeout_ms)
+        self.ttls_requested.append(ttl)
 
         if self._latency_seconds:
             time.sleep(self._latency_seconds)

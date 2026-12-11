@@ -31,7 +31,7 @@ const DESTINATIONS: Destination[] = [
   { to: '/hosts', label: 'Hosts', icon: ListOrdered },
   { to: '/hosts/import', label: 'Import', icon: FileUp },
   { to: '/logs', label: 'Logs', icon: Activity },
-  { to: '/tools', label: 'Tools', icon: Wrench, ready: false },
+  { to: '/tools', label: 'Tools', icon: Wrench },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 

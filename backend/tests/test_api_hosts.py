@@ -344,7 +344,9 @@ async def test_the_engine_reloads_hosts_without_a_restart(database_url: str) -> 
         def __init__(self) -> None:
             self.calls: list[str] = []
 
-        def ping(self, address: str, *, timeout_ms: int = 1000) -> PingResult:
+        def ping(
+            self, address: str, *, timeout_ms: int = 1000, ttl: int | None = None
+        ) -> PingResult:
             self.calls.append(address)
             return PingResult.reply(1.0)
 

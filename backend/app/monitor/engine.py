@@ -222,7 +222,7 @@ class MonitorEngine:
                 await asyncio.wait_for(stop.wait(), timeout=self._config.flush_seconds)
 
             if self._hub is not None and self._hub.subscriber_count > 0:
-                self._hub.publish(snapshot_of(self.statuses()))
+                self._hub.publish_snapshot(snapshot_of(self.statuses()))
 
     def _start_probe(
         self,

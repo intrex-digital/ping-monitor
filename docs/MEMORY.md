@@ -15,7 +15,7 @@ CSV/TSV import.
 The engine now starts with the API (its lifespan), so monitoring happens with no browser open and a
 host change is picked up without a restart.
 
-Phases 1 to 7 are complete: the dashboard is live over a WebSocket, hosts have a detail page with a latency chart and statistics, the outage log is filterable, and the settings change the running engine.
+Phases 1 to 8 are complete: the dashboard is live over a WebSocket, hosts have a detail page with a latency chart and statistics, the outage log is filterable, and the settings change the running engine.
 
 ## Completed
 
@@ -203,6 +203,21 @@ Decisions worth knowing:
   screen sends the browser back to the login page.
 - The settings are applied to the running engine immediately *and* read again at start up, so a
   restart keeps them.
+
+## Network tools (Phase 8)
+
+- **The ping result grew two fields**: `address` (who answered) and `status` (the raw Windows ICMP
+  code). Traceroute needs both — a hop is a reply whose status is `IP_TTL_EXPIRED_TRANSIT`, and the
+  address is the router that produced it. The monitor ignores both, so nothing else changed.
+- **TTL is passed through `IcmpSendEcho` as `IP_OPTION_INFORMATION`**, which is the only way to make a
+  router on the path answer; without it a traceroute cannot see anything but the destination.
+- **Both tools stream over the same live socket as the status snapshots**, distinguished by
+  `type: "tool"`. The browser keeps the last 500 tool events and shows only the run it started.
+- **Limits are enforced on the server**: 1 to 20 packets, at most 30 hops, and the address is
+  validated before a run starts, so a request cannot start unbounded work.
+- **No shell commands**: both tools call the same `IcmpPinger` the monitor uses.
+- A traceroute stops when a hop reports an error with no responder (for example `Access is denied`
+  from a policy), rather than walking to hop 30 producing noise.
 
 ## Findings worth keeping
 

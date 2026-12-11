@@ -15,6 +15,8 @@ class Pinger(Protocol):
     benchmark can substitute a fake implementation and never touch the real network.
     """
 
-    def ping(self, address: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> PingResult:
+    def ping(
+        self, address: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS, ttl: int | None = None
+    ) -> PingResult:
         """Send one echo request to `address` and report what came back."""
         ...

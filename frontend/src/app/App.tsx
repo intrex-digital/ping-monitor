@@ -9,6 +9,7 @@ import { HostDetailPage } from '@/features/hosts/HostDetailPage'
 import { HostsPage } from '@/features/hosts/HostsPage'
 import { LogsPage } from '@/features/logs/LogsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
+import { ToolsPage } from '@/features/tools/ToolsPage'
 import { ImportPage } from '@/features/import/ImportPage'
 
 import { queryClient } from './queryClient'
@@ -68,6 +69,14 @@ export function App() {
             element={
               <RequireSession>
                 <SettingsPage />
+              </RequireSession>
+            }
+          />
+          <Route
+            path="/tools"
+            element={
+              <RequireSession>
+                <ToolsPage />
               </RequireSession>
             }
           />

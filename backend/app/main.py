@@ -18,15 +18,18 @@ from app.api.health import router as health_router
 from app.api.hosts import router as hosts_router
 from app.api.live import router as live_router
 from app.api.monitoring import router as monitoring_router
+from app.api.tools import router as tools_router
 from app.core.database import get_session_factory
 from app.monitor.live import LiveHub
 from app.monitor.runner import EngineRunner
+from app.network.icmp import IcmpPinger
 from app.services.auth import Authenticator, AuthService
 from app.services.history import HistoryService
 from app.services.hosts import HostService
 from app.services.importing import HostImportService
 from app.services.settings import SettingsService
 from app.services.throttle import LoginThrottle
+from app.services.tools import ToolService
 
 __all__ = ["app", "create_app"]
 
@@ -72,6 +75,7 @@ def create_app(
     history_service: HistoryService | None = None,
     settings_service: SettingsService | None = None,
     live_hub: LiveHub | None = None,
+    tools: ToolService | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -96,6 +100,7 @@ def create_app(
     application.state.throttle = throttle if throttle is not None else LoginThrottle()
     application.state.runner = resolved_runner
     application.state.live = hub
+    application.state.tools = tools if tools is not None else ToolService(IcmpPinger(), hub=hub)
     application.state.hosts = (
         host_service
         if host_service is not None
@@ -123,6 +128,7 @@ def create_app(
     )
     application.include_router(hosts_router, prefix=API_PREFIX)
     application.include_router(monitoring_router, prefix=API_PREFIX)
+    application.include_router(tools_router, prefix=API_PREFIX)
     return application
 
 

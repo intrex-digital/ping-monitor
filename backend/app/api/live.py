@@ -62,8 +62,8 @@ async def live(websocket: WebSocket) -> None:
     subscription = hub.subscribe()
 
     try:
-        async for snapshot in subscription:
-            await websocket.send_json(snapshot.as_message())
+        async for message in subscription:
+            await websocket.send_json(message)
     except WebSocketDisconnect:
         pass
     finally:
