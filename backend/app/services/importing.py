@@ -1,0 +1,321 @@
+"""Reading hosts from a CSV or TSV file.
+
+PRD.md asks for an import that shows what will happen before it happens, so the file is parsed and
+every row is classified as valid, duplicate or invalid, with a reason. The same parse drives the
+import, so a preview and an import cannot disagree.
+
+Encoding and delimiter are detected rather than assumed: a file saved by Excel on Windows is often
+Windows-1252 and tab separated, and refusing it would be unhelpful.
+"""
+
+import csv
+import io
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from enum import StrEnum
+from pathlib import Path
+from typing import Final
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.database import session_scope
+from app.repositories import HostRepository
+from app.services.hosts import InvalidHostError, MonitorReloader, validate_address
+
+#: A file of 500 hosts is a few tens of kilobytes; anything past this is not a host list.
+MAX_UPLOAD_BYTES: Final = 2 * 1024 * 1024
+
+#: utf-8-sig first, because it also reads plain UTF-8 and strips a byte order mark if there is one.
+ENCODINGS: Final = ("utf-8-sig", "cp1252")
+DELIMITERS: Final = (",", "\t", ";", "|")
+
+NAME = "name"
+ADDRESS = "address"
+GROUP = "group"
+NOTES = "notes"
+
+#: Header names that map onto the four fields, lowercased.
+ALIASES: Final[dict[str, str]] = {
+    "name": NAME,
+    "host": NAME,
+    "hostname": NAME,
+    "address": ADDRESS,
+    "ip": ADDRESS,
+    "ip address": ADDRESS,
+    "ip_address": ADDRESS,
+    "group": GROUP,
+    "group_name": GROUP,
+    "notes": NOTES,
+    "note": NOTES,
+    "comment": NOTES,
+}
+
+SAMPLE_CSV = """name,address,group,notes
+core-router,10.0.0.1,network,the default gateway
+edge-switch,10.0.0.2,network,second floor
+public-dns,8.8.8.8,external,used to prove internet access
+"""
+
+
+class ImportStatus(StrEnum):
+    """What will happen to a row."""
+
+    VALID = "valid"
+    DUPLICATE = "duplicate"
+    INVALID = "invalid"
+
+
+class ImportFileError(Exception):
+    """The file cannot be read as a host list."""
+
+
+@dataclass(frozen=True, slots=True)
+class ImportRow:
+    """One row of the file, with what will happen to it."""
+
+    line: int
+    name: str
+    address: str
+    group_name: str | None
+    notes: str | None
+    status: ImportStatus
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ImportPreview:
+    """The whole file, row by row."""
+
+    rows: Sequence[ImportRow]
+    encoding: str
+    delimiter: str
+    had_header: bool
+
+    @property
+    def valid_count(self) -> int:
+        return sum(1 for row in self.rows if row.status is ImportStatus.VALID)
+
+    @property
+    def duplicate_count(self) -> int:
+        return sum(1 for row in self.rows if row.status is ImportStatus.DUPLICATE)
+
+    @property
+    def invalid_count(self) -> int:
+        return sum(1 for row in self.rows if row.status is ImportStatus.INVALID)
+
+
+@dataclass(frozen=True, slots=True)
+class ImportResult:
+    """What an import actually did."""
+
+    imported: int
+    duplicates: int
+    invalid: int
+
+
+def decode_file(data: bytes) -> tuple[str, str]:
+    """Return the text and the encoding it was read with."""
+    if not data:
+        raise ImportFileError("The file is empty")
+
+    for encoding in ENCODINGS:
+        try:
+            return data.decode(encoding), encoding
+        except UnicodeDecodeError:
+            continue
+
+    raise ImportFileError("The file could not be read as UTF-8 or Windows-1252")
+
+
+def detect_delimiter(text: str, filename: str) -> str:
+    """Work out the column separator from the name or the first line."""
+    if Path(filename).suffix.lower() == ".tsv":
+        return "\t"
+
+    first_line = text.splitlines()[0] if text.splitlines() else ""
+    counts = {delimiter: first_line.count(delimiter) for delimiter in DELIMITERS}
+    best = max(counts, key=lambda delimiter: counts[delimiter])
+
+    return best if counts[best] > 0 else ","
+
+
+def parse_rows(text: str, delimiter: str) -> tuple[list[ImportRow], bool]:
+    """Turn the text into rows, reading a header when there is one."""
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    raw_rows = [row for row in reader if any(cell.strip() for cell in row)]
+
+    if not raw_rows:
+        raise ImportFileError("The file has no rows")
+
+    header = [_normalise_header(cell) for cell in raw_rows[0]]
+    # A header is recognised by any cell that names the address column, including its aliases.
+    had_header = ADDRESS in [ALIASES.get(cell) for cell in header]
+    columns = _column_positions(header) if had_header else _default_positions()
+    body = raw_rows[1:] if had_header else raw_rows
+
+    rows: list[ImportRow] = []
+    for offset, cells in enumerate(body):
+        line = offset + (2 if had_header else 1)
+        rows.append(
+            ImportRow(
+                line=line,
+                name=_cell(cells, columns.get(NAME)),
+                address=_cell(cells, columns.get(ADDRESS)),
+                group_name=_optional(_cell(cells, columns.get(GROUP))),
+                notes=_optional(_cell(cells, columns.get(NOTES))),
+                status=ImportStatus.VALID,
+            )
+        )
+
+    return rows, had_header
+
+
+class HostImportService:
+    """Previews and imports host files."""
+
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        monitor: MonitorReloader | None = None,
+    ) -> None:
+        self._session_factory = session_factory
+        self._monitor = monitor
+
+    async def preview(self, data: bytes, filename: str) -> ImportPreview:
+        """Classify every row without changing anything."""
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise ImportFileError(
+                f"The file is larger than {MAX_UPLOAD_BYTES // 1024} kB; split it up"
+            )
+
+        text, encoding = decode_file(data)
+        delimiter = detect_delimiter(text, filename)
+        rows, had_header = parse_rows(text, delimiter)
+
+        async with session_scope(self._session_factory) as session:
+            existing = {host.address for host in await HostRepository(session).list_all()}
+
+        return ImportPreview(
+            rows=_classify(rows, existing),
+            encoding=encoding,
+            delimiter=delimiter,
+            had_header=had_header,
+        )
+
+    async def import_valid(self, data: bytes, filename: str) -> ImportResult:
+        """Add every valid row, skipping duplicates and invalid rows."""
+        preview = await self.preview(data, filename)
+        accepted = [row for row in preview.rows if row.status is ImportStatus.VALID]
+
+        imported = 0
+        if accepted:
+            async with session_scope(self._session_factory) as session:
+                hosts = HostRepository(session)
+                for row in accepted:
+                    # Checked again here: another request may have added the address since the
+                    # preview was made.
+                    if await hosts.get_by_address(row.address) is not None:
+                        continue
+                    await hosts.add(
+                        name=row.name.strip(),
+                        address=row.address,
+                        group_name=row.group_name,
+                        notes=row.notes,
+                    )
+                    imported += 1
+
+        if imported and self._monitor is not None:
+            await self._monitor.reload()
+
+        return ImportResult(
+            imported=imported,
+            duplicates=preview.duplicate_count,
+            invalid=preview.invalid_count,
+        )
+
+
+def sample_csv() -> bytes:
+    """The sample file the import screen offers."""
+    return SAMPLE_CSV.encode("utf-8")
+
+
+def _classify(rows: Sequence[ImportRow], existing: set[str]) -> list[ImportRow]:
+    """Mark each row valid, duplicate or invalid, keeping the file's order."""
+    seen = set(existing)
+    classified: list[ImportRow] = []
+
+    for row in rows:
+        name = row.name.strip()
+
+        if not name:
+            classified.append(
+                replace(row, status=ImportStatus.INVALID, reason="Enter a name for the host")
+            )
+            continue
+
+        try:
+            address = validate_address(row.address)
+        except InvalidHostError as error:
+            classified.append(replace(row, status=ImportStatus.INVALID, reason=str(error)))
+            continue
+
+        if address in seen:
+            classified.append(
+                replace(
+                    row,
+                    name=name,
+                    address=address,
+                    status=ImportStatus.DUPLICATE,
+                    reason=f"{address} is already on the list",
+                )
+            )
+            continue
+
+        seen.add(address)
+        classified.append(replace(row, name=name, address=address, status=ImportStatus.VALID))
+
+    return classified
+
+
+def _normalise_header(cell: str) -> str:
+    return " ".join(cell.strip().lower().split())
+
+
+def _column_positions(header: Sequence[str]) -> dict[str, int]:
+    positions: dict[str, int] = {}
+    for index, cell in enumerate(header):
+        canonical = ALIASES.get(cell)
+        if canonical is not None and canonical not in positions:
+            positions[canonical] = index
+    return positions
+
+
+def _default_positions() -> dict[str, int]:
+    """Without a header the columns are name, address, group, notes."""
+    return {NAME: 0, ADDRESS: 1, GROUP: 2, NOTES: 3}
+
+
+def _cell(cells: Sequence[str], index: int | None) -> str:
+    if index is None or index >= len(cells):
+        return ""
+    return cells[index].strip()
+
+
+def _optional(value: str) -> str | None:
+    return value or None
+
+
+__all__ = [
+    "MAX_UPLOAD_BYTES",
+    "HostImportService",
+    "ImportFileError",
+    "ImportPreview",
+    "ImportResult",
+    "ImportRow",
+    "ImportStatus",
+    "decode_file",
+    "detect_delimiter",
+    "parse_rows",
+    "sample_csv",
+]
