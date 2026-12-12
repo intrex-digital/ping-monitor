@@ -15,18 +15,28 @@ from app.monitor.probe_worker import LocalProbeWorker, ProbeOutcome
 from app.network.results import PingResult
 
 
-class FakePinger:
-    """A pinger that records how many calls overlap."""
+class FakeProbe:
+    """A probe executor that records how many calls overlap."""
 
     def __init__(self) -> None:
         self.active = 0
         self.max_active = 0
         self.calls = 0
+        self.records: list[tuple[str, str, int | None, int, int]] = []
         self._lock = threading.Lock()
 
-    def ping(self, address: str, *, timeout_ms: int = 1000, ttl: int | None = None) -> PingResult:
+    def probe(
+        self,
+        address: str,
+        *,
+        protocol: str = "icmp",
+        port: int | None = None,
+        timeout_ms: int = 1000,
+        payload_bytes: int = 56,
+    ) -> PingResult:
         with self._lock:
             self.calls += 1
+            self.records.append((address, protocol, port, timeout_ms, payload_bytes))
             self.active += 1
             self.max_active = max(self.max_active, self.active)
         time.sleep(0.03)
@@ -63,7 +73,7 @@ def make_target(target_id: int) -> ProbeTarget:
 async def test_run_once_probes_every_due_target_with_bounded_concurrency() -> None:
     scheduler = ProbeScheduler(jitter=lambda _id, _round: 0.0)
     scheduler.set_targets([make_target(index) for index in range(1, 5)], now=0.0)
-    pinger = FakePinger()
+    probe = FakeProbe()
     leases = FakeLeases()
     outcomes: list[ProbeOutcome] = []
 
@@ -72,7 +82,7 @@ async def test_run_once_probes_every_due_target_with_bounded_concurrency() -> No
 
     worker = LocalProbeWorker(
         scheduler=scheduler,
-        pinger=pinger,
+        probe=probe,
         leases=leases,
         on_result=collect,
         concurrency=2,
@@ -83,11 +93,44 @@ async def test_run_once_probes_every_due_target_with_bounded_concurrency() -> No
 
     assert len(results) == 4
     assert len(outcomes) == 4
-    assert pinger.calls == 4
-    assert pinger.max_active <= 2
+    assert probe.calls == 4
+    assert probe.max_active <= 2
     assert len(leases.released) == 4
     assert all(outcome.result.is_reply for outcome in results)
     assert scheduler.due(now=10.0) == []
+
+
+async def test_the_worker_passes_protocol_port_timeout_and_payload() -> None:
+    scheduler = ProbeScheduler(jitter=lambda _id, _round: 0.0)
+    scheduler.set_targets(
+        [
+            ProbeTarget(
+                id=9,
+                name="https",
+                address="example.test",
+                interval_ms=1000,
+                timeout_ms=250,
+                protocol="tcp",
+                port=443,
+                payload_bytes=12,
+            )
+        ],
+        now=0.0,
+    )
+    probe = FakeProbe()
+
+    async def collect(_outcome: ProbeOutcome) -> None:
+        return
+
+    worker = LocalProbeWorker(
+        scheduler=scheduler,
+        probe=probe,
+        leases=FakeLeases(),
+        on_result=collect,
+    )
+    await worker.run_once(now=1.0)
+
+    assert probe.records == [("example.test", "tcp", 443, 250, 12)]
 
 
 async def test_a_lease_conflict_defers_without_delivering_a_result() -> None:
@@ -100,7 +143,7 @@ async def test_a_lease_conflict_defers_without_delivering_a_result() -> None:
 
     worker = LocalProbeWorker(
         scheduler=scheduler,
-        pinger=FakePinger(),
+        probe=FakeProbe(),
         leases=FakeLeases(acquired=False),
         on_result=collect,
     )
@@ -112,9 +155,9 @@ async def test_a_lease_conflict_defers_without_delivering_a_result() -> None:
     assert scheduler.due_count() == 1
 
 
-async def test_a_broken_pinger_becomes_an_error_result() -> None:
-    class BrokenPinger:
-        def ping(self, address: str, *, timeout_ms: int = 1000, ttl: int | None = None):
+async def test_a_broken_probe_becomes_an_error_result() -> None:
+    class BrokenProbe:
+        def probe(self, address: str, **_kwargs: object):
             raise RuntimeError("socket broke")
 
     scheduler = ProbeScheduler(jitter=lambda _id, _round: 0.0)
@@ -126,7 +169,7 @@ async def test_a_broken_pinger_becomes_an_error_result() -> None:
 
     worker = LocalProbeWorker(
         scheduler=scheduler,
-        pinger=BrokenPinger(),  # type: ignore[arg-type]
+        probe=BrokenProbe(),  # type: ignore[arg-type]
         leases=FakeLeases(),
         on_result=collect,
     )
@@ -147,7 +190,7 @@ async def test_the_run_loop_stops_cleanly() -> None:
 
     worker = LocalProbeWorker(
         scheduler=scheduler,
-        pinger=FakePinger(),
+        probe=FakeProbe(),
         leases=FakeLeases(),
         on_result=collect,
         tick_seconds=0.01,
@@ -165,7 +208,7 @@ def test_concurrency_must_be_positive(concurrency: int) -> None:
     with pytest.raises(ValueError, match="at least 1"):
         LocalProbeWorker(
             scheduler=ProbeScheduler(),
-            pinger=FakePinger(),
+            probe=FakeProbe(),
             leases=FakeLeases(),
             on_result=lambda _outcome: None,  # type: ignore[arg-type]
             concurrency=concurrency,

@@ -243,3 +243,15 @@ are a later stage.
 **Consequences:** The schema and lease API must carry a worker identity from the start. Introducing
 remote workers later does not require rewriting `probe_samples` or `target_states`, but it does require
 a token lifecycle and an operator approval step.
+
+## ADR-025: UDP is strict reply-expected for v2
+**Status:** Accepted (12 December 2026) - implemented in TASK-066
+**Context:** UDP has no handshake. A send-only "success" reports a target as up even when nothing is
+listening, while requiring a reply reports a quiet but healthy service as down. The design left this
+open; alerting needs one deterministic rule before the evaluator is built.
+**Decision:** The first implementation sends one bounded datagram and requires a reply before
+`timeout_ms`. Silence is a timeout; an ICMP port-unreachable/reset is an error. A later per-target
+"reply expected" option can add send-only mode without changing the schema or the worker.
+**Consequences:** UDP targets must be configured only for services that answer (DNS, NTP, echo, or a
+known responder). Operators must not add a UDP port merely because the host is expected to be up. The
+strict rule is visible in the UI/API documentation when TASK-069 lands.

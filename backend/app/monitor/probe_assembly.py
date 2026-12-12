@@ -25,6 +25,7 @@ async def load_probe_targets(
             timeout_ms=target.timeout_ms,
             protocol=target.protocol,
             port=target.port,
+            payload_bytes=target.payload_bytes,
             enabled=target.enabled,
         )
         for target in targets

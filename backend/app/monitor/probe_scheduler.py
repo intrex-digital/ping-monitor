@@ -27,6 +27,7 @@ class ProbeTarget:
     timeout_ms: int = 1000
     protocol: str = "icmp"
     port: int | None = None
+    payload_bytes: int = 56
     enabled: bool = True
 
     def __post_init__(self) -> None:

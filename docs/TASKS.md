@@ -149,7 +149,7 @@ Tasks are in dependency order.
 
 ## Phase 12: Version 2 probe telemetry and alerting (documented, not started)
 
-The design is in `PROBE-TELEMETRY-AND-ALERTING.md` and ADR-019…024. The design and schema are complete;
+The design is in `PROBE-TELEMETRY-AND-ALERTING.md` and ADR-019…025. The design and schema are complete;
 the runtime tasks below are not, and the product keeps using the v1 path until they are.
 
 - [x] **TASK-062** Document the probe telemetry, rollup, worker and alert design; update the PRD,
@@ -166,8 +166,10 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
   local worker. *Done: `ProbeScheduler`, `LocalProbeWorker`, `LeaseManager`/`ProbeLeaseRepository`,
   target loader; unit/integration tests for intervals, jitter, concurrency, lease contention/expiry.
   Not started by the service yet; ingestion is TASK-067.*
-- [ ] **TASK-066** TCP-connect and bounded UDP probe implementations beside ICMP, with DNS timing and
-  protocol-specific timeouts. *Not started.*
+- [x] **TASK-066** TCP-connect and bounded UDP probe implementations beside ICMP, with DNS timing and
+  protocol-specific timeouts. *Done: `TcpProbe`, `UdpProbe`, `ProbeExecutor` (DNS timing, protocol/port
+  switch) and worker dispatch; loopback TCP/UDP tests, executor tests and a protocol-forwarding test.
+  UDP is strict reply-expected (ADR-025).*
 - [ ] **TASK-067** Ingestion writer + 1-minute/1-hour rollup builder with idempotency, late samples and
   exact percentiles/jitter/streaks. *Not started.*
 - [ ] **TASK-068** Durable alert evaluator: trigger/clear hysteresis, minimum samples, maintenance,

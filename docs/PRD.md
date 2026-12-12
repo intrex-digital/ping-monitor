@@ -102,7 +102,7 @@ Give one easy-to-install tool that continuously shows which hosts are up, how we
 
 This section is a documentation-first proposal; only the additive schema migration exists on `main`.
 The product still runs the v1 engine and the v2 features are not available to users. The technical
-design is in `PROBE-TELEMETRY-AND-ALERTING.md` and ADR-019…024.
+design is in `PROBE-TELEMETRY-AND-ALERTING.md` and ADR-019…025.
 
 ### Goals
 

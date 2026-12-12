@@ -27,6 +27,12 @@ class PingResult:
     address: str | None = None
     #: The raw Windows ICMP status, kept so traceroute can tell a hop from a failure.
     status: int | None = None
+    #: Measured name lookup time, or None when the target was already an IPv4 literal.
+    dns_lookup_us: int | None = None
+    #: ICMP metadata when the platform supplies it.
+    ttl: int | None = None
+    icmp_type: int | None = None
+    icmp_code: int | None = None
 
     @classmethod
     def reply(

@@ -18,7 +18,7 @@ from typing import Protocol
 
 from app.monitor.leases import LeaseHandle
 from app.monitor.probe_scheduler import ProbeScheduler, ProbeTarget
-from app.network.base import Pinger
+from app.network.probes import HostProbe
 from app.network.results import PingResult
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ class LocalProbeWorker:
         self,
         *,
         scheduler: ProbeScheduler,
-        pinger: Pinger,
+        probe: HostProbe,
         leases: LeaseProvider,
         on_result: ResultSink,
         worker_id: int = 1,
@@ -72,7 +72,7 @@ class LocalProbeWorker:
             raise ValueError("the tick must be positive")
 
         self._scheduler = scheduler
-        self._pinger = pinger
+        self._probe_executor = probe
         self._leases = leases
         self._on_result = on_result
         self._worker_id = worker_id
@@ -144,9 +144,12 @@ class LocalProbeWorker:
             result: PingResult
             try:
                 result = await asyncio.to_thread(
-                    self._pinger.ping,
+                    self._probe_executor.probe,
                     target.address,
+                    protocol=target.protocol,
+                    port=target.port,
                     timeout_ms=target.timeout_ms,
+                    payload_bytes=target.payload_bytes,
                 )
             except Exception as error:  # a broken pinger must not kill the worker
                 logger.exception("probe for %s raised", target.label())

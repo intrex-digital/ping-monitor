@@ -1,7 +1,8 @@
 # Probe Telemetry and Alerting — Technical Design
 
-**Status:** Partially implemented — migration `0002`, the legacy backfill and the local scheduler/worker
-are in place. TCP/UDP protocols, ingestion, rollups, evaluation, API and UI are not implemented.
+**Status:** Partially implemented — migration `0002`, the legacy backfill, the local scheduler/worker
+and ICMP/TCP/UDP protocol probes are in place. Ingestion, rollups, evaluation, API and UI are not
+implemented.
 **Date:** 12 December 2026
 **Scope:** Version 2 of PingMonitor: immutable probe samples, rollups, distributed workers and stateful
 alert evaluation.
@@ -12,11 +13,12 @@ telemetry. The existing tables remain during the migration.
 
 | Part | Status |
 |---|---|
-| Design and ADR-019…024 | complete |
+| Design and ADR-019…025 | complete |
 | Migration `0002`: tables, partition helpers, seed worker and rules | complete (TASK-063) |
 | Backfill from 1.1.x | complete (TASK-064) |
 | Scheduler, local worker and leases | complete (TASK-065) |
-| TCP/UDP probes, ingestion, rollups, evaluator, API/UI, retention | not started (TASK-066…070) |
+| ICMP, TCP-connect and bounded UDP probes, DNS timing | complete (TASK-066) |
+| Ingestion, rollups, evaluator, API/UI, retention | not started (TASK-067…070) |
 
 `PingMonitor.exe --backfill-v2` copies hosts, raw results, hourly rollups and outage events in one
 transaction. By default it holds `SHARE ROW EXCLUSIVE` locks on the legacy tables and ping partitions,
@@ -28,9 +30,11 @@ is needed.
 
 The new `ProbeScheduler` gives every target its own interval, spreads new targets deterministically
 inside their interval and applies an 8% deterministic jitter per round. `LocalProbeWorker` dispatches
-up to a bounded concurrency, takes a per-target lease with a TTL longer than the probe timeout, runs the
-probe in a thread, hands the result to a callback and reschedules. It is not started by the service
-yet: TASK-067 supplies the ingestion callback and the cutover; the 1.1.x engine remains active.
+up to a bounded concurrency, takes a per-target lease with a TTL longer than the probe timeout, calls
+`ProbeExecutor` in a thread (ICMP, TCP-connect or bounded UDP), hands the result to a callback and
+reschedules. `ProbeExecutor` records DNS lookup time for hostnames and enforces the target timeout in
+each protocol. It is not started by the service yet: TASK-067 supplies the ingestion callback and the
+cutover; the 1.1.x engine remains active.
 
 The schema and backfill are additive and are not used by the 1.1.x runtime yet; the old tables are
 still authoritative and receive all new write traffic. `alembic check` reports no difference between
@@ -498,13 +502,14 @@ does not need a message broker.
 
 | Protocol | Mechanism | Timeout | Recorded extra |
 |---|---|---|---|
-| `icmp` | Windows ICMP API (`IcmpSendEcho`), optional payload/DF/DSCP | `timeout_ms` enforced by the API and a wall-clock guard | TTL, ICMP type/code, payload size |
-| `tcp` | Non-blocking socket connect; close immediately | `timeout_ms` via `select`/`WaitFor` | connect time, OS error |
-| `udp` | Bounded datagram to the configured port; success means the send succeeded and an optional reply arrives within the timeout | `timeout_ms` | error detail; no assumption that silence means down unless the target is known to reply |
+| `icmp` | Windows ICMP API (`IcmpSendEcho`), existing payload/options | `timeout_ms` enforced by the API | TTL/ICMP metadata when available |
+| `tcp` | Socket connect, then close immediately | `timeout_ms` as the socket timeout | connect time, OS error |
+| `udp` | One bounded datagram to the configured port; **strict reply-expected** | `timeout_ms` | error detail; silence is a timeout |
 
-DNS timing is recorded when `dns_check_enabled` and the host is a name. DNS failure is `status=2` with
-a bounded reason. The raw socket and ICMP calls remain in `network/`; no shell is used. Per-worker
-in-flight cap defaults to 256; the pool is bounded independently of the target count.
+DNS timing is recorded for hostnames (not IPv4 literals) around the cached resolver call. A DNS
+failure is `status=2` with a bounded reason and the lookup time. The raw socket and ICMP calls remain in
+`network/`; no shell is used. Per-worker in-flight cap defaults to 256; the pool is bounded
+independently of the target count.
 
 ### 6.3 Ingestion
 
@@ -678,7 +683,7 @@ No code is changed by this document. The implementation is staged so the current
 
 | Stage | What ships | Compatibility |
 |---|---|---|
-| 0 | This design, ADR-019…024, PRD/TEST updates | none |
+| 0 | This design, ADR-019…025, PRD/TEST updates | none |
 | 1 | Migration creates `targets`, `probe_workers`, `probe_samples`, rollups, states, rules/incidents, maintenance/dependencies, leases; seeds worker 1 and default rules — **implemented in 0002** | no behavior change; old tables still authoritative |
 | 2 | Backfill: `hosts → targets` (IDs preserved); `ping_results → probe_samples` for the last 7 days with worker 1 and status mapping (`reply→0`, `timeout→1`, `error→2`, `rtt_ms×1000→rtt_us`); `ping_hourly → probe_rollups_1h` for the retained year; `status_events → target_health_events` as Down/up only — **implemented as `--backfill-v2`** | legacy rows remain immutable; new tables become read models |
 | 3 | Writer switches to `probe_samples` + rollups + states; legacy tables stop receiving writes; reads fall back to legacy for history that was not backfilled | old Logs still reads `status_events` until stage 4 |
@@ -764,9 +769,8 @@ Acceptance:
    t-digest/reservoir? Decision deferred to the load test.
 3. Should the latency baseline be per target, per site, or a fixed ceiling by default? The design uses
    the 7-day median with a fixed fallback.
-4. UDP "success" semantics: is a reply required, or is a successful send enough? This changes what
-   "down" means; the first implementation should require a reply only for targets marked as
-   reply-expected, a field not yet in the requested schema.
+4. **Resolved (ADR-025):** UDP probes are strict reply-expected in v2. A per-target send-only mode is
+   deferred; it can be added without a schema change.
 5. Incident acknowledgement and notification channels are out of scope but affect the incident schema;
    `acknowledged_at`/`acknowledged_by` can be added later without rewriting.
 6. Retention durations are defaults; are they policy or per-deployment configuration?
@@ -775,6 +779,7 @@ Acceptance:
 
 - Immutable raw samples plus 1-minute and 1-hour rollups, with exact percentile recomputation.
 - One canonical `targets` table; `hosts` compatibility view during migration.
+- UDP is strict reply-expected until a per-target send-only mode is designed (ADR-025).
 - Per-target intervals, protocol/port and bounded probe options.
 - Lease-based scheduling for one or more workers; one local worker first.
 - Durable trigger/clear hysteresis, minimum samples, maintenance and dependency suppression.
