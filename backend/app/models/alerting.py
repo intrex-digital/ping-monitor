@@ -1,0 +1,131 @@
+"""Alert rules, durable rule state and incidents."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    Numeric,
+    PrimaryKeyConstraint,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base
+
+
+class AlertRule(Base):
+    """A rolling-window rule with separate trigger and clear behaviour."""
+
+    __tablename__ = "alert_rules"
+    __table_args__ = (
+        CheckConstraint(
+            "metric IN ('consecutive_timeouts','loss_pct','rtt_p95_us','jitter_us',"
+            "'flap_count_1h')",
+            name="metric",
+        ),
+        CheckConstraint("operator IN ('gt','gte','lt','lte')", name="operator"),
+        CheckConstraint(
+            "baseline_multiplier IS NULL OR baseline_multiplier > 0",
+            name="baseline",
+        ),
+        CheckConstraint("window_seconds BETWEEN 10 AND 604800", name="window"),
+        CheckConstraint("min_samples >= 1", name="min_samples"),
+        CheckConstraint("clear_window_seconds BETWEEN 10 AND 604800", name="clear_window"),
+        CheckConstraint("severity IN ('warning','critical')", name="severity"),
+        UniqueConstraint("name", name="uq_alert_rules_name"),
+        PrimaryKeyConstraint("id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    metric: Mapped[str] = mapped_column(String(32), nullable=False)
+    operator: Mapped[str] = mapped_column(String(8), nullable=False)
+    threshold_value: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    baseline_multiplier: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    window_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    min_samples: Mapped[int] = mapped_column(Integer, server_default="10", nullable=False)
+    clear_window_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    severity: Mapped[str] = mapped_column(String(8), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+
+
+class AlertIncident(Base):
+    """One firing or resolved incident for a rule/target/worker."""
+
+    __tablename__ = "alert_incidents"
+    __table_args__ = (
+        CheckConstraint("state IN ('firing','resolved')", name="state"),
+        CheckConstraint(
+            "(state = 'firing' AND resolved_at IS NULL) OR "
+            "(state = 'resolved' AND resolved_at IS NOT NULL)",
+            name="resolved",
+        ),
+        CheckConstraint("sample_count >= 0", name="sample_count"),
+        Index(
+            "uq_alert_incidents_open",
+            "rule_id",
+            "target_id",
+            "worker_id",
+            unique=True,
+            postgresql_where=text("state = 'firing'"),
+        ),
+        Index("ix_alert_incidents_target_opened", "target_id", "opened_at"),
+        PrimaryKeyConstraint("id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    rule_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("alert_rules.id"), nullable=False)
+    target_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
+    )
+    worker_id: Mapped[int] = mapped_column(Integer, ForeignKey("probe_workers.id"), nullable=False)
+    state: Mapped[str] = mapped_column(String(12), server_default="firing", nullable=False)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    peak_value: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    last_value: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    sample_count: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+    suppressed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
+    suppressed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("targets.id"))
+
+
+class AlertRuleState(Base):
+    """The durable trigger/clear timers for one rule and target/worker."""
+
+    __tablename__ = "alert_rule_states"
+    __table_args__ = (
+        Index("ix_alert_rule_states_target", "target_id"),
+        PrimaryKeyConstraint("rule_id", "target_id", "worker_id"),
+    )
+
+    rule_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("alert_rules.id", ondelete="CASCADE"), nullable=False
+    )
+    target_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
+    )
+    worker_id: Mapped[int] = mapped_column(Integer, ForeignKey("probe_workers.id"), nullable=False)
+    last_value: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    condition_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    clear_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

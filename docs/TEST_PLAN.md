@@ -113,10 +113,11 @@ release.
 | [ ] | SEC-06 | As a standard Windows user, change program, config or data files | Access denied | Manual |
 | [ ] | SEC-07 | Run dependency audits | No unresolved high or critical findings | Auto |
 
-## 8. Version 2 Probe Telemetry and Alerts (planned, not implemented)
+## 8. Version 2 Probe Telemetry and Alerts (schema landed, runtime not implemented)
 
-These cases define acceptance for the design in `PROBE-TELEMETRY-AND-ALERTING.md`. They are not part of
-the 1.1.x suite until the corresponding migration and code land.
+These cases define acceptance for the design in `PROBE-TELEMETRY-AND-ALERTING.md`. The migration/schema
+tests (`tests/test_migration_0002.py`) exist; the probe, rollup, scheduler, alert and UI cases remain
+pending until the corresponding runtime tasks land.
 
 | Done | ID | Test | Expected result | Type |
 |---|---|---|---|---|

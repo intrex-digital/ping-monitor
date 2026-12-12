@@ -4,21 +4,47 @@ Every model is imported here so that `Base.metadata` is complete for Alembic and
 schema in tests.
 """
 
+from app.models.alerting import AlertIncident, AlertRule, AlertRuleState
 from app.models.base import Base
 from app.models.event import StatusEvent
 from app.models.host import Host
 from app.models.ping import OUTCOME_VALUES, PingHourly, PingRecord
 from app.models.setting import Setting
+from app.models.targets import (
+    MaintenanceWindow,
+    ProbeLease,
+    ProbeWorker,
+    Target,
+    TargetBaseline,
+    TargetDependency,
+    TargetHealthEvent,
+    TargetState,
+)
+from app.models.telemetry import ProbeRollup1h, ProbeRollup1m, ProbeSample
 from app.models.user import User, UserSession
 
 __all__ = [
     "OUTCOME_VALUES",
+    "AlertIncident",
+    "AlertRule",
+    "AlertRuleState",
     "Base",
     "Host",
+    "MaintenanceWindow",
     "PingHourly",
     "PingRecord",
+    "ProbeLease",
+    "ProbeRollup1h",
+    "ProbeRollup1m",
+    "ProbeSample",
+    "ProbeWorker",
     "Setting",
     "StatusEvent",
+    "Target",
+    "TargetBaseline",
+    "TargetDependency",
+    "TargetHealthEvent",
+    "TargetState",
     "User",
     "UserSession",
 ]

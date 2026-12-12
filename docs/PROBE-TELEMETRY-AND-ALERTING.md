@@ -1,11 +1,24 @@
 # Probe Telemetry and Alerting — Technical Design
 
-**Status:** Proposed — documentation only. No code or schema has changed.
+**Status:** Partially implemented — migration `0002` (schema, partitions, worker 1 and the six starter
+rules) is in place. Scheduler, ingestion, rollups, evaluation, API and UI are not implemented.
 **Date:** 12 December 2026
 **Scope:** Version 2 of PingMonitor: immutable probe samples, rollups, distributed workers and stateful
 alert evaluation.
 **Supersedes:** the single `ping_results` + `ping_hourly` model described in `ARCHITECTURE.md` for new
 telemetry. The existing tables remain during the migration.
+
+### Implementation status
+
+| Part | Status |
+|---|---|
+| Design and ADR-019…024 | complete |
+| Migration `0002`: tables, partition helpers, seed worker and rules | complete (TASK-063) |
+| Backfill from 1.1.x | not started (TASK-064) |
+| Scheduler, workers, ingestion, rollups, evaluator, API/UI, retention | not started (TASK-065…070) |
+
+The schema is additive and is not used by the 1.1.x runtime yet; the old tables are still
+authoritative. `alembic check` reports no difference between the migration and the ORM metadata.
 
 ## 1. Goals and non-goals
 
@@ -650,7 +663,7 @@ No code is changed by this document. The implementation is staged so the current
 | Stage | What ships | Compatibility |
 |---|---|---|
 | 0 | This design, ADR-019…024, PRD/TEST updates | none |
-| 1 | Migration creates `targets`, `probe_workers`, `probe_samples`, rollups, states, rules/incidents, maintenance/dependencies, leases; seeds worker 1 and default rules | no behavior change; old tables still authoritative |
+| 1 | Migration creates `targets`, `probe_workers`, `probe_samples`, rollups, states, rules/incidents, maintenance/dependencies, leases; seeds worker 1 and default rules — **implemented in 0002** | no behavior change; old tables still authoritative |
 | 2 | Backfill: `hosts → targets` (IDs preserved); `ping_results → probe_samples` for the last 7 days with worker 1 and status mapping (`reply→0`, `timeout→1`, `error→2`, `rtt_ms×1000→rtt_us`); `ping_hourly → probe_rollups_1h` for the retained year; `status_events → target_health_events` as Down/up only | legacy rows remain immutable; new tables become read models |
 | 3 | Writer switches to `probe_samples` + rollups + states; legacy tables stop receiving writes; reads fall back to legacy for history that was not backfilled | old Logs still reads `status_events` until stage 4 |
 | 4 | API/UI move to targets, rollups, states, incidents; `/api/hosts` aliases; old `status_events` retired | one release of dual reads, no dual writes |

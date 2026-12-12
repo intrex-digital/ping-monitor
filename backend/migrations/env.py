@@ -27,14 +27,19 @@ config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%"
 
 target_metadata = Base.metadata
 
-#: Partitions are created by create_ping_results_partition(), not declared as models. Autogenerate
-#: would otherwise see them as tables it should drop, so they are hidden from it by name.
-PARTITION_PREFIX = "ping_results_"
+#: Partitions are created by the partition functions, not declared as models. Autogenerate would
+#: otherwise see them as tables it should drop, so they are hidden from it by name.
+PARTITION_PREFIXES = (
+    "ping_results_",
+    "probe_samples_",
+    "probe_rollups_1m_",
+    "probe_rollups_1h_",
+)
 
 
 def include_name(name: str | None, type_: str, parent_names: dict[str, str | None]) -> bool:
     """Keep generated partitions out of autogenerate comparisons."""
-    is_partition = type_ == "table" and name is not None and name.startswith(PARTITION_PREFIX)
+    is_partition = type_ == "table" and name is not None and name.startswith(PARTITION_PREFIXES)
     return not is_partition
 
 

@@ -149,14 +149,15 @@ Tasks are in dependency order.
 
 ## Phase 12: Version 2 probe telemetry and alerting (documented, not started)
 
-The design is in `PROBE-TELEMETRY-AND-ALERTING.md` and ADR-019…024. None of the implementation tasks
-below is complete; they are ordered so the product keeps working during migration.
+The design is in `PROBE-TELEMETRY-AND-ALERTING.md` and ADR-019…024. The design and schema are complete;
+the runtime tasks below are not, and the product keeps using the v1 path until they are.
 
 - [x] **TASK-062** Document the probe telemetry, rollup, worker and alert design; update the PRD,
   architecture, security, design, test plan and decisions. *Done — documentation only.*
-- [ ] **TASK-063** Migration 0002: targets, probe_workers, probe_samples partitions, rollups, states,
+- [x] **TASK-063** Migration 0002: targets, probe_workers, probe_samples partitions, rollups, states,
   health events, rules/incidents, baselines, maintenance/dependencies, leases; seed worker 1 and the
-  starter rules. *Not started.*
+  starter rules. *Done: `alembic upgrade head` and `alembic check` clean; downgrade/re-upgrade and
+  integration tests pass.*
 - [ ] **TASK-064** Backfill hosts/results/hourly/events into the new tables; freeze legacy writes and
   verify counts and checksums. *Not started.*
 - [ ] **TASK-065** Scheduler with per-target intervals, jitter, bounded concurrency and leases; one

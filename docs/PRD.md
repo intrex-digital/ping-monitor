@@ -100,7 +100,8 @@ Give one easy-to-install tool that continuously shows which hosts are up, how we
 
 ## Version 2 Direction — Probe Telemetry and Alerting (Proposed)
 
-This section is a documentation-first proposal; no part of it is implemented in 1.1.x. The technical
+This section is a documentation-first proposal; only the additive schema migration exists on `main`.
+The product still runs the v1 engine and the v2 features are not available to users. The technical
 design is in `PROBE-TELEMETRY-AND-ALERTING.md` and ADR-019…024.
 
 ### Goals

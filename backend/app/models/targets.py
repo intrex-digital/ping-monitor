@@ -1,0 +1,241 @@
+"""Targets, probe workers, current state and the small configuration tables of version 2."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    PrimaryKeyConstraint,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import INET, JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base
+
+
+class Target(Base):
+    """A monitored endpoint and the probe it asks for."""
+
+    __tablename__ = "targets"
+    __table_args__ = (
+        CheckConstraint("protocol IN ('icmp','tcp','udp')", name="protocol"),
+        CheckConstraint(
+            "(protocol = 'icmp' AND port IS NULL) OR "
+            "(protocol IN ('tcp','udp') AND port IS NOT NULL)",
+            name="port_protocol",
+        ),
+        CheckConstraint("interval_ms >= 1000", name="interval"),
+        CheckConstraint("timeout_ms BETWEEN 50 AND 60000", name="timeout"),
+        CheckConstraint("payload_bytes BETWEEN 0 AND 65507", name="payload"),
+        CheckConstraint("dscp BETWEEN 0 AND 63", name="dscp"),
+        PrimaryKeyConstraint("id"),
+        Index("ix_targets_enabled_name", "enabled", "name"),
+        Index(
+            "ix_targets_site",
+            "site",
+            postgresql_where=text("site IS NOT NULL"),
+        ),
+        Index("ix_targets_tags", "tags_json", postgresql_using="gin"),
+        Index(
+            "uq_targets_icmp",
+            "host_or_ip",
+            unique=True,
+            postgresql_where=text("protocol = 'icmp'"),
+        ),
+        Index(
+            "uq_targets_port",
+            "host_or_ip",
+            "protocol",
+            "port",
+            unique=True,
+            postgresql_where=text("protocol IN ('tcp','udp')"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    host_or_ip: Mapped[str] = mapped_column(String(253), nullable=False)
+    site: Mapped[str | None] = mapped_column(String(100))
+    subnet: Mapped[str | None] = mapped_column(String(64))
+    tags_json: Mapped[dict[str, object]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb"), nullable=False
+    )
+    protocol: Mapped[str] = mapped_column(String(8), server_default="icmp", nullable=False)
+    port: Mapped[int | None] = mapped_column(Integer)
+    interval_ms: Mapped[int] = mapped_column(Integer, server_default="5000", nullable=False)
+    timeout_ms: Mapped[int] = mapped_column(Integer, server_default="1000", nullable=False)
+    payload_bytes: Mapped[int] = mapped_column(Integer, server_default="56", nullable=False)
+    df_flag: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
+    dscp: Mapped[int] = mapped_column(SmallInteger, server_default="0", nullable=False)
+    dns_check_enabled: Mapped[bool] = mapped_column(
+        Boolean, server_default=text("false"), nullable=False
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+
+
+class ProbeWorker(Base):
+    """A vantage point that runs probes."""
+
+    __tablename__ = "probe_workers"
+    __table_args__ = (
+        CheckConstraint("status IN ('active','draining','offline')", name="status"),
+        UniqueConstraint("name", name="uq_probe_workers_name"),
+        PrimaryKeyConstraint("id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, Identity(always=True), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    region_or_site: Mapped[str | None] = mapped_column(String(100))
+    source_ip: Mapped[str | None] = mapped_column(INET)
+    status: Mapped[str] = mapped_column(String(16), server_default="active", nullable=False)
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+
+
+class TargetState(Base):
+    """The current health snapshot for a target/worker pair."""
+
+    __tablename__ = "target_states"
+    __table_args__ = (
+        CheckConstraint("health_state IN ('up','degraded','down','unknown')", name="health"),
+        CheckConstraint("current_loss_streak >= 0", name="streak"),
+        CheckConstraint("flap_count_1h >= 0", name="flap"),
+        PrimaryKeyConstraint("target_id", "worker_id"),
+    )
+
+    target_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
+    )
+    worker_id: Mapped[int] = mapped_column(Integer, ForeignKey("probe_workers.id"), nullable=False)
+    health_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    state_since: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_rtt_us: Mapped[int | None] = mapped_column(Integer)
+    current_loss_streak: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+    flap_count_1h: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+    last_sample_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+
+
+class TargetHealthEvent(Base):
+    """A transition between displayed health states, used for flapping."""
+
+    __tablename__ = "target_health_events"
+    __table_args__ = (
+        CheckConstraint("from_state IN ('up','degraded','down','unknown')", name="from"),
+        CheckConstraint("to_state IN ('up','degraded','down','unknown')", name="to"),
+        Index("ix_target_health_events_target_at", "target_id", "at"),
+        PrimaryKeyConstraint("id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    target_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
+    )
+    worker_id: Mapped[int] = mapped_column(Integer, ForeignKey("probe_workers.id"), nullable=False)
+    from_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    to_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(64))
+
+
+class MaintenanceWindow(Base):
+    """A period in which incidents are suppressed."""
+
+    __tablename__ = "maintenance_windows"
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at", name="range"),
+        Index("ix_maintenance_windows_target_starts", "target_id", "starts_at"),
+        PrimaryKeyConstraint("id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    target_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE")
+    )
+    site: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+
+
+class TargetDependency(Base):
+    """A downstream target that should be suppressed when its upstream is down."""
+
+    __tablename__ = "target_dependencies"
+    __table_args__ = (
+        CheckConstraint("target_id <> depends_on_target_id", name="distinct"),
+        Index(
+            "ix_target_dependencies_depends_on",
+            "depends_on_target_id",
+        ),
+        PrimaryKeyConstraint("target_id", "depends_on_target_id"),
+    )
+
+    target_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
+    )
+    depends_on_target_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
+    )
+
+
+class TargetBaseline(Base):
+    """The seven-day median used by the latency rule."""
+
+    __tablename__ = "target_baselines"
+    __table_args__ = (
+        CheckConstraint("p50_us >= 0", name="p50"),
+        CheckConstraint("sample_count >= 0", name="samples"),
+        PrimaryKeyConstraint("target_id", "worker_id"),
+    )
+
+    target_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
+    )
+    worker_id: Mapped[int] = mapped_column(Integer, ForeignKey("probe_workers.id"), nullable=False)
+    p50_us: Mapped[int] = mapped_column(Integer, nullable=False)
+    sample_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ProbeLease(Base):
+    """A lease that prevents two workers from probing one target at once."""
+
+    __tablename__ = "probe_leases"
+    __table_args__ = (PrimaryKeyConstraint("target_id"),)
+
+    target_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
+    )
+    worker_id: Mapped[int] = mapped_column(Integer, ForeignKey("probe_workers.id"), nullable=False)
+    lease_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    owner_token: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )

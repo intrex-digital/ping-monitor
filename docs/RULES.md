@@ -18,7 +18,8 @@ If the documents conflict, or a request goes against them, stop and ask. When be
 
 For a new major feature, the documentation gate comes first: update the PRD, the architecture/design
 document, the relevant ADRs and the test plan before changing code or schema. The version 2 probe and
-alert design followed this rule and is marked as proposed, not implemented.
+alert design followed this rule; its schema migration is landed while the runtime remains marked as not
+implemented.
 
 ## General
 
