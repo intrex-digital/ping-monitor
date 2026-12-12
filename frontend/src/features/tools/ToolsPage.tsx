@@ -103,7 +103,7 @@ export function ToolsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex w-full max-w-4xl flex-col gap-4">
       <Card>
         <form className="flex flex-wrap items-end gap-3" onSubmit={handleSubmit}>
           <div className="w-64">

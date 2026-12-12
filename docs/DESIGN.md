@@ -107,17 +107,20 @@ All buttons have hover, focus, disabled and loading states.
 
 ## Layout
 
-- One full-width top bar: brand, page title, Live indicator, Logs, Public view, Settings, Tools,
-  account and Sign out. There is no sidebar.
-- The console is a single page: Add/Edit host, Import, Settings, Tools and host detail are dialogs;
-  Export downloads a file; Reset asks for confirmation. Only Logs is a separate SPA route.
-- The public status page is its own read-only screen at `/view`, with no management actions.
+- One full-width top bar on every page: brand, page title, Public, Console, Logs, Settings, Tools, and
+  either **Go to Console** or the Live indicator/account/Sign out. There is no sidebar.
+- The console is a single page: Add/Edit host, Import, host detail and the confirmations are dialogs;
+  Settings and Tools are pages; Export downloads a file. Only Logs, Settings and Tools are separate
+  routes.
+- The public status page is the landing page at `/`, read-only, with no management actions.
 
 | Screen | Contents |
 |---|---|
-| Dashboard | Search, Add/Import/Export/Reset All, live monitoring grid, Edit/Delete/Reset, host detail dialog |
-| Logs | Dedicated page: up/down events with filters |
-| Public view | `/view`, no session, read-only description/host/status/latency/loss |
+| Public (`/`) | Read-only description/host/status/latency/loss; Go to Console |
+| Console (`/console`) | Search, Add/Import/Export/Reset All, live grid, Edit/Delete/Reset, host detail dialog |
+| Logs (`/logs`) | Up/down events with filters |
+| Settings (`/settings`) | Monitoring and password forms |
+| Tools (`/tools`) | Ping and traceroute |
 
 ## UX Requirements
 

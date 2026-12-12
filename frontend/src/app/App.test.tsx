@@ -8,14 +8,24 @@ describe('App', () => {
     vi.unstubAllGlobals()
   })
 
-  it('sends a visitor with no session to the login page', async () => {
+  it('opens the public status page for a visitor with no session', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ detail: 'sign in first' }), { status: 401 })),
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/api/view')) {
+          return new Response(JSON.stringify({ at: '2026-12-12T10:30:00Z', hosts: [] }), {
+            status: 200,
+          })
+        }
+        return new Response(JSON.stringify({ detail: 'sign in first' }), { status: 401 })
+      }),
     )
 
     render(<App />)
 
-    expect(await screen.findByLabelText('Password')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Public status' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to Console' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
   })
 })

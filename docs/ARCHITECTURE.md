@@ -38,18 +38,23 @@ PingMonitorDatabase service (PostgreSQL, 127.0.0.1 only, LocalService)
 The backend is one process that serves the API, the web UI and the monitoring engine. Node.js is
 needed only to build the UI, not on the installed machine.
 
-The UI is a single-page application with four routes and no sidebar:
+The UI is a single-page application with a shared top bar and no sidebar:
 
 | Route | Session | Purpose |
 |---|---|---|
-| `/` | required | Console: search, Add/Import/Export/Reset All, live grid; every other section is a dialog |
-| `/logs` | required | The only separate management page: up/down history |
-| `/view` | none | Public read-only status, fed by the unauthenticated `GET /api/view` (ADR-018) |
-| `/login` | none | Sign in |
+| `/` | none | Public read-only status page (ADR-018); **Go to Console** |
+| `/console` | required | Console: search, Add/Import/Export/Reset All, live grid; Add/Edit, Import and host detail are dialogs |
+| `/logs` | required | Up/down history |
+| `/settings` | required | Monitoring settings and password |
+| `/tools` | required | Ping and traceroute |
+| `/view` | none | Alias of `/` |
+| `/login` | none | Sign in; returns to `/console` |
 
-Add/Edit host, Import, Settings, Tools and host detail are dialogs on `/`, so moving between them does
-not reload the page. The console calls the session-protected API; the public page's endpoint returns
-only description, address, state, latency and loss, and cannot change anything.
+Every page shares one top bar with links to Public, Console, Logs, Settings and Tools. The public
+variant shows **Go to Console**; the signed-in variant shows the live indicator, account and Sign out.
+The session-protected pages use the live WebSocket; the public page polls `GET /api/view` instead, so
+an anonymous visitor never opens an authenticated socket. Add/Edit host, Import and host detail are
+dialogs on `/console`; Settings and Tools are pages, like Logs.
 
 ## Windows services
 

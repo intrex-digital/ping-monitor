@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { Eye } from 'lucide-react'
-import { Link } from 'react-router-dom'
 
+import { PublicTopBar } from '@/app/TopBar'
 import { Button } from '@/components'
 import { fetchPublicStatus } from '@/services/publicStatus'
 import type { PublicHost, PublicState } from '@/types/publicStatus'
@@ -58,32 +57,20 @@ export function PublicViewPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3">
-          <Link to="/view" className="text-section-title font-semibold text-primary">
-            PingMonitor
-          </Link>
-          <span className="flex items-center gap-1.5 text-body text-muted">
-            <Eye aria-hidden="true" className="size-4" />
-            Public status
-          </span>
-          <div className="ml-auto flex items-center gap-3 text-label text-muted">
-            {at !== null ? <span>Updated {formatClock(at)}</span> : null}
-            <span className="flex items-center gap-1.5">
-              <span
-                aria-hidden="true"
-                className={`size-2 rounded-full ${status.isError ? 'bg-status-down' : 'bg-status-up'}`}
-              />
-              {status.isError ? 'Reconnecting' : 'Refreshes every 5 s'}
-            </span>
-            <Link to="/login" className="text-body text-primary hover:underline">
-              Sign in
-            </Link>
-          </div>
-        </div>
-      </header>
+      <PublicTopBar title="Public status" />
 
       <main className="mx-auto w-full max-w-[1600px] flex-1 p-3 sm:p-4 lg:p-5">
+        <p className="mb-3 flex flex-wrap items-center gap-3 text-label text-muted">
+          {at !== null ? <span>Updated {formatClock(at)}</span> : null}
+          <span className="flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className={`size-2 rounded-full ${status.isError ? 'bg-status-down' : 'bg-status-up'}`}
+            />
+            {status.isError ? 'Reconnecting' : 'Refreshes every 5 s'}
+          </span>
+        </p>
+
         {status.isPending ? <p className="text-body text-muted">Loading the host status…</p> : null}
 
         {status.isError ? (

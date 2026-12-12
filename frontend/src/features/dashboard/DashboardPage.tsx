@@ -15,9 +15,7 @@ import { useLiveStatus } from '@/features/live/useLiveStatus'
 import { HostGrid } from '@/features/monitoring/HostGrid'
 import { MonitorToolbar } from '@/features/monitoring/MonitorToolbar'
 import { buildMonitorRows } from '@/features/monitoring/rows'
-import { SettingsPage } from '@/features/settings/SettingsPage'
 import { useSettings } from '@/features/settings/useSettings'
-import { ToolsPage } from '@/features/tools/ToolsPage'
 import type { Host } from '@/types/host'
 import { formatShortTime } from '@/utils/format'
 
@@ -33,8 +31,6 @@ export function DashboardPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Host | null>(null)
   const [importOpen, setImportOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [toolsOpen, setToolsOpen] = useState(false)
   const [detail, setDetail] = useState<Host | null>(null)
   const [removing, setRemoving] = useState<Host | null>(null)
   const [resetting, setResetting] = useState<Host | null>(null)
@@ -92,11 +88,7 @@ export function DashboardPage() {
   }
 
   return (
-    <AppLayout
-      title="Dashboard"
-      onSettings={() => setSettingsOpen(true)}
-      onTools={() => setToolsOpen(true)}
-    >
+    <AppLayout title="Dashboard">
       <div className="flex flex-col gap-3">
         <p ref={announcementRef} className="sr-only" role="status" aria-live="polite" />
 
@@ -183,34 +175,6 @@ export function DashboardPage() {
         }
       >
         <ImportPage />
-      </Dialog>
-
-      <Dialog
-        open={settingsOpen}
-        title="Settings"
-        size="lg"
-        onClose={() => setSettingsOpen(false)}
-        footer={
-          <Button variant="secondary" onClick={() => setSettingsOpen(false)}>
-            Close
-          </Button>
-        }
-      >
-        <SettingsPage />
-      </Dialog>
-
-      <Dialog
-        open={toolsOpen}
-        title="Network tools"
-        size="lg"
-        onClose={() => setToolsOpen(false)}
-        footer={
-          <Button variant="secondary" onClick={() => setToolsOpen(false)}>
-            Close
-          </Button>
-        }
-      >
-        <ToolsPage />
       </Dialog>
 
       <Dialog

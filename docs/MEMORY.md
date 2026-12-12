@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 12 December 2026
-**Version:** 1.1.4
+**Version:** 1.1.5
 
 ## Current Status
 
@@ -17,10 +17,17 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.1.4` is published with `PingMonitor-Setup.exe` (78,232,295 bytes, SHA-256
-`3cacb8378d2400d5725f0fbb2a18a70bb9a4040342a54ab204f96aa71273f791`) and installed on this machine.
-`v1.1.3` added the reference grid; `v1.1.2` was the release that first completed the installer;
-`v1.1.1` and `v1.1.0` are superseded.
+**Release state:** `v1.1.5` is published with `PingMonitor-Setup.exe` (78,224,791 bytes, SHA-256
+`ab583088d3704d523e331b47dd1b9db7abfc430c063f46f33a9acdf1e3eca401`) and installed on this machine.
+`v1.1.4` introduced the single-page console; earlier releases are superseded.
+
+### 1.1.5: public landing, Settings page, shared top bar
+
+`/` is the public read-only status page; **Go to Console** opens `/console` and asks for the password
+when needed. `/view` redirects to `/`. Settings is a full page at `/settings` (like Logs), Tools is
+`/tools`, and every page — including sign-in — shares one top bar linking Public, Console, Logs,
+Settings and Tools. The public page polls `/api/view`; only the session pages open the live WebSocket.
+Settings and Tools are capped at a readable width, while the grid still uses the full width.
 
 ### 1.1.4: the single-page console
 

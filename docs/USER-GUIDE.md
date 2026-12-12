@@ -35,7 +35,11 @@ minutes.
 
 The console is one page with no sidebar. The search field and the four buttons — **Add Host**,
 **Import**, **Export**, **Reset All Ping Stats** — sit above the live grid. **Logs**, **Public view**,
-**Settings** and **Tools** are in the top bar; everything except Logs opens a pop-up.
+**Settings** and **Tools** are in the top bar; Logs, Settings and Tools are pages, while Add/Edit and
+Import are pop-ups.
+
+The landing page at `/` is the public status page. **Go to Console** asks for the password and opens
+the console at `/console`.
 
 The grid shows every host, updated once a second:
 
@@ -101,14 +105,15 @@ hours, last 7 days). The PingMonitor name in the top bar returns to the console.
 
 ## Public view
 
-`http://<machine>:59698/view` is a read-only status page anyone on the network can open without a
-password. It refreshes every five seconds and shows only the description, host, status, latency, loss
-and status duration. It cannot add, edit, pause or delete a host, reset statistics or read the outage
-log; those stay in the console. The sign-in page links to it as well.
+`http://<machine>:59698/` is the landing page: a read-only status page anyone on the network can open
+without a password. It refreshes every five seconds and shows only the description, host, status,
+latency, loss and status duration. It cannot add, edit, pause or delete a host, reset statistics or read
+the outage log; those stay in the console. **Go to Console** asks for the password when needed.
+`/view` is an alias that redirects to `/`.
 
 ## Tools
 
-**Tools** in the top bar opens a pop-up that runs a ping or a traceroute on demand.
+**Tools** is a page in the top bar that runs a ping or a traceroute on demand.
 
 - **Ping** sends 1 to 20 packets to an address or hostname.
 - **Traceroute** walks up to 30 hops.
@@ -118,7 +123,7 @@ log; those stay in the console. The sign-in page links to it as well.
 
 ## Settings
 
-**Settings** in the top bar opens a pop-up that changes monitoring without a restart:
+**Settings** is a page in the top bar that changes monitoring without a restart:
 
 - **Interval** — how often each host is pinged, at least 1 second.
 - **Retry** — how often a suspect host is retried, at least 1 second.
@@ -217,5 +222,5 @@ install finds them; only an explicit **No** deletes the data.
 | 5 | See live status and latency for all hosts | **Dashboard**, refreshed every second |
 | 6 | See TX, RX, success and loss for any host | Host detail statistics for 1 h / 24 h / 7 d |
 | 7 | Find when a host went down, recovered and for how long | **Logs**, with host, state and date filters |
-| 8 | Run a ping and a traceroute from the dashboard | **Tools** pop-up |
+| 8 | Run a ping and a traceroute from the dashboard | **Tools** page |
 | 9 | Restart the computer and find monitoring running | Both services start automatically (checked on a clean VM as a release step) |

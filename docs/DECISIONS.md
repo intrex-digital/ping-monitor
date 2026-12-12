@@ -156,9 +156,11 @@ setup command line contains the path, not the secret.
 **Context:** The console requires a session, but a wall display or a colleague on the same network
 needs to know whether the monitored hosts are up. Giving them the administrator password is not
 acceptable. The dashboard is a single-page application, so a second public screen can share the bundle.
-**Decision:** `/view` is a public SPA screen. It calls `GET /api/view`, which has no session dependency
-and returns only the description, address, state, latency, loss and when the state began. Notes, groups,
-settings, counters and every management operation stay behind the session. The endpoint is read-only.
+**Decision:** `/` is a public SPA screen (the landing page; `/view` is an alias). It calls
+`GET /api/view`, which has no session dependency and returns only the description, address, state,
+latency, loss and when the state began. Notes, groups, settings, counters and every management
+operation stay behind the session. The endpoint is read-only. **Go to Console** leads to `/console`,
+which requires the session.
 **Consequences:** Anyone who can reach the HTTP port can see the monitored hostnames and their state;
 that is the point of the page, and it is documented in `SECURITY.md`. The page cannot add, edit, pause
 or remove a host, reset statistics or read the outage log. Because the deployment is a local network

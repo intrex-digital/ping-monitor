@@ -25,7 +25,7 @@ function renderLogin() {
       <MemoryRouter initialEntries={['/login']}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/" element={<p>dashboard</p>} />
+          <Route path="/console" element={<p>console</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -52,7 +52,7 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled()
   })
 
-  it('signs in and moves on to the dashboard', async () => {
+  it('signs in and moves on to the console', async () => {
     loginMock.mockResolvedValue({ username: 'admin' })
     renderLogin()
 
@@ -60,7 +60,7 @@ describe('LoginPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
     expect(loginMock).toHaveBeenCalledWith('correct horse battery')
-    expect(await screen.findByText('dashboard')).toBeInTheDocument()
+    expect(await screen.findByText('console')).toBeInTheDocument()
   })
 
   it('shows the reason the server gave and keeps the password typed', async () => {

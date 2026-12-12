@@ -1,53 +1,84 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import type { ReactNode } from 'react'
 
+import { AppLayout } from '@/app/AppLayout'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RequireSession } from '@/features/auth/RequireSession'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { LogsPage } from '@/features/logs/LogsPage'
 import { PublicViewPage } from '@/features/public/PublicViewPage'
+import { SettingsPage } from '@/features/settings/SettingsPage'
+import { ToolsPage } from '@/features/tools/ToolsPage'
 import { LiveProvider } from '@/features/live/LiveProvider'
 
 import { queryClient } from './queryClient'
 import { SessionExpiryGuard } from './SessionExpiryGuard'
 
+/** The live socket only exists behind the session; the public page polls the read-only endpoint. */
+function Console({ children }: { children: ReactNode }) {
+  return (
+    <RequireSession>
+      <LiveProvider>{children}</LiveProvider>
+    </RequireSession>
+  )
+}
+
 /**
- * One page shell with dialogs, plus two routes: the dedicated Logs screen and the public read-only
- * status page. The old addresses are redirected so a bookmark still lands on the console.
+ * The public status page is the landing page. The console, Logs, Settings and Tools sit behind the
+ * session and all share the same top bar; only the console can change a host.
  */
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <LiveProvider>
-        <BrowserRouter>
-          <SessionExpiryGuard />
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/view" element={<PublicViewPage />} />
-            <Route
-              path="/"
-              element={
-                <RequireSession>
-                  <DashboardPage />
-                </RequireSession>
-              }
-            />
-            <Route
-              path="/logs"
-              element={
-                <RequireSession>
-                  <LogsPage />
-                </RequireSession>
-              }
-            />
-            <Route path="/hosts" element={<Navigate to="/" replace />} />
-            <Route path="/hosts/*" element={<Navigate to="/" replace />} />
-            <Route path="/settings" element={<Navigate to="/" replace />} />
-            <Route path="/tools" element={<Navigate to="/" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </LiveProvider>
+      <BrowserRouter>
+        <SessionExpiryGuard />
+        <Routes>
+          <Route path="/" element={<PublicViewPage />} />
+          <Route path="/view" element={<Navigate to="/" replace />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/console"
+            element={
+              <Console>
+                <DashboardPage />
+              </Console>
+            }
+          />
+          <Route
+            path="/logs"
+            element={
+              <Console>
+                <LogsPage />
+              </Console>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <Console>
+                <AppLayout title="Settings">
+                  <SettingsPage />
+                </AppLayout>
+              </Console>
+            }
+          />
+          <Route
+            path="/tools"
+            element={
+              <Console>
+                <AppLayout title="Tools">
+                  <ToolsPage />
+                </AppLayout>
+              </Console>
+            }
+          />
+          <Route path="/hosts" element={<Navigate to="/console" replace />} />
+          <Route path="/hosts/*" element={<Navigate to="/console" replace />} />
+          <Route path="/dashboard" element={<Navigate to="/console" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
     </QueryClientProvider>
   )
 }
