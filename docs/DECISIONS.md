@@ -165,3 +165,81 @@ which requires the session.
 that is the point of the page, and it is documented in `SECURITY.md`. The page cannot add, edit, pause
 or remove a host, reset statistics or read the outage log. Because the deployment is a local network
 app over HTTP (ADR-010), the exposure is the same one the login page already has.
+
+## ADR-019: Raw probe samples are immutable and rollups are separate
+**Status:** Accepted (12 December 2026) — design only
+**Context:** The current `ping_results` and `ping_hourly` tables answer simple questions but cannot
+support exact spike inspection, p95/p99, jitter, per-worker history, or a 2-year trend without scanning
+raw rows. Updating a sample after the fact would also make charts and incidents irreproducible.
+**Decision:** `probe_samples` is append-only. A correction is a new sample; the only deletes are
+retention. `probe_rollups_1m` and `probe_rollups_1h` are derived, recomputable read models written by
+the ingestion/rollup builder. Raw samples are kept 14 days, 1-minute rollups 90 days and 1-hour
+rollups 2 years (ADR-023); rollups are recomputed from raw while raw exists and become sealed after.
+**Consequences:** Storage grows in tiers; a rollup bug can be repaired for the raw-retention window by
+recomputing. Queries must state whether they read raw or a rollup. Retention must never drop raw data
+before its rollup exists.
+
+## ADR-020: `targets` is canonical; `hosts` is a compatibility view
+**Status:** Accepted (12 December 2026) — design only
+**Context:** The requested model needs protocol, port, per-target interval/timeout, payload, DF, DSCP,
+site, subnet, tags and worker assignment. The current `hosts` table has none of those and is referenced
+by `ping_results`, `ping_hourly` and `status_events`.
+**Decision:** Create `targets` as the canonical table, copy every `hosts` row with its id, and keep a
+read-only `hosts` view for one release while the API and UI migrate. New telemetry uses `target_id`;
+legacy tables keep `host_id` until they are retired. There are no dual writes: the writer switches once,
+at stage 3 of the migration, after the backfill.
+**Consequences:** A single release has two names for the same entity; the API maps them. Dropping the
+view and legacy tables is a later, irreversible release gated on a backup and a parallel run.
+
+## ADR-021: Lease-based scheduling, one local worker first
+**Status:** Accepted (12 December 2026) — design only
+**Context:** The scheduler, probe executor, writer and evaluator must be decoupled, and a second worker
+must not probe the same target concurrently. A message broker is not justified for a single Windows
+service and would add an offline dependency.
+**Decision:** A `probe_leases` row per target is claimed with `SELECT … FOR UPDATE SKIP LOCKED` /
+`INSERT … ON CONFLICT` and expires on crash. The first implementation runs one local worker with an
+in-memory heap and writes the lease for restart safety. Workers execute bounded ICMP/TCP/UDP probes;
+the writer batches samples; the evaluator is a separate loop. Per-target interval and jitter live in
+`targets`/the scheduler.
+**Consequences:** No broker to operate. A lease adds one small write per schedule and a clock-skew
+assumption between workers. A remote worker protocol and token/mTLS enrollment are a later stage
+(ADR-024).
+
+## ADR-022: Alerting uses durable trigger/clear hysteresis and incidents
+**Status:** Accepted (12 December 2026) — design only
+**Context:** A single failed ping is common and must not page anyone. Down/Up transitions need windows,
+minimum sample counts, separate clear conditions, maintenance/dependency suppression and a stable
+incident identity across restarts.
+**Decision:** Rules are evaluated every 15 s over rolling raw/rollup windows. A rule has a trigger
+window, a minimum sample count, a clear window and a severity. `alert_rule_states` persists the trigger
+and clear timers; `alert_incidents` has one firing row per rule/target/worker and an immutable
+`opened_at`. Incidents may be `suppressed` by a maintenance window or an upstream critical Down.
+Flapping is counted from `target_health_events`, not from single samples.
+**Consequences:** Alert decisions are reproducible and survive restart. The system stores incidents but
+does not deliver notifications in this design; notification channels remain a separate decision. A
+suppressed incident is visible as suppressed, not silently dropped.
+
+## ADR-023: Tiered retention by partition drop
+**Status:** Accepted (12 December 2026) — design only
+**Context:** At 500 targets and 5 s, raw samples reach ~121 M rows in 14 days. Deleting rows in place
+would bloat the table and block ingestion; keeping everything forever is not affordable.
+**Decision:** Raw samples 14 days (daily partitions), 1-minute rollups 90 days (daily partitions),
+1-hour rollups 2 years (monthly partitions), health events 1 year. Retention drops whole partitions
+after verifying the corresponding rollups exist. A maintenance job creates future partitions and
+reports every drop.
+**Consequences:** History older than raw retention is available only at rollup resolution. Partition
+creation is a required operational job; a missing partition fails ingestion for that day rather than
+silently losing rows.
+
+## ADR-024: Remote workers authenticate per worker; enrollment is deferred
+**Status:** Accepted (12 December 2026) — design only
+**Context:** `probe_workers` exists so a later release can place probes at other sites. A shared
+administrator password or an unauthenticated worker endpoint would let any host inject samples or claim
+targets.
+**Decision:** Each remote worker gets its own credential (a per-worker token or mTLS). A worker may
+claim leases only for targets assigned to it; it cannot read rules, users or settings. The v2
+implementation ships the local worker and the schema/lease boundaries; the enrollment UI and transport
+are a later stage.
+**Consequences:** The schema and lease API must carry a worker identity from the start. Introducing
+remote workers later does not require rewriting `probe_samples` or `target_states`, but it does require
+a token lifecycle and an operator approval step.

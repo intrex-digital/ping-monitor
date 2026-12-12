@@ -10,10 +10,15 @@ Rules for anyone, human or AI, who writes code for PingMonitor.
 | `docs/ARCHITECTURE.md` | How it works |
 | `docs/DESIGN.md` | How it looks and feels |
 | `docs/DECISIONS.md` | Why technical choices were made |
+| `docs/PROBE-TELEMETRY-AND-ALERTING.md` | The version 2 probe/rollup/alert design (proposed) |
 
 Do not change a recorded decision without approval. See `DECISIONS.md`.
 
 If the documents conflict, or a request goes against them, stop and ask. When behaviour changes, update the document in the same change.
+
+For a new major feature, the documentation gate comes first: update the PRD, the architecture/design
+document, the relevant ADRs and the test plan before changing code or schema. The version 2 probe and
+alert design followed this rule and is marked as proposed, not implemented.
 
 ## General
 

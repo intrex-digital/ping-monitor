@@ -21,6 +21,15 @@ network tools, and the 24-hour/7-day charts showed only the newest few minutes. 
 `6ecfdd59bcb929f1fb9990f829d27138c59baf69116646a2efef6c71b8387f70`) and installed on this machine.
 `v1.1.5` made the public page the landing page; earlier releases are superseded.
 
+### Version 2 design: probe telemetry and alerting (proposed, not implemented)
+
+`docs/PROBE-TELEMETRY-AND-ALERTING.md` now defines immutable `probe_samples`, 1-minute/1-hour rollups,
+`target_states`, workers/leases, durable alert hysteresis, incidents, maintenance/dependencies and
+tiered retention. ADR-019…024 record the decisions; the PRD, architecture, security, design, test plan,
+README and task list point at it. No schema or code has changed. Implementation starts with TASK-063
+(schema) and must follow the staged migration in the design; the current `hosts/ping_results/
+ping_hourly/status_events` path remains authoritative until then.
+
 ### 1.1.6: top bar and page width
 
 The top bar shows only the **PingMonitor** brand; the page name beside it was removed and the active
@@ -337,6 +346,8 @@ run, the 24-hour soak and a browser-driven end-to-end suite.
   1.1.2 fixes the three causes found in the logs; if a future failure appears, the dialog now shows the
   actual PostgreSQL or service log and the files are copied to `%ProgramData%\PingMonitor\logs`.
 - The UI has no Playwright suite. `qa_smoke.py` covers the API and WebSocket, not the rendered screens.
+- **Version 2 is documentation only.** The schema, TCP/UDP probes, workers, rollups and alert engine do
+  not exist yet; do not present the design as shipped behaviour. The next step is TASK-063.
 - `/view` is public by design: anyone who can reach the HTTP port sees the monitored hostnames and
   their state. Do not expose the port beyond a trusted network (ADR-018).
 - The 24-hour 500-host soak has not been run.

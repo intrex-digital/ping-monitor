@@ -131,10 +131,10 @@ Tasks are in dependency order.
   without reading the protected configuration. *Done: compiling test plus a 16/16 end-to-end run.*
 - [x] **TASK-055** Support unattended installation (`/ADDRESS`, `/PORT`, `/PASSFILE`) and capture every
   installer script's output. *Done: used for the verified install on this machine.*
-- [x] **TASK-061** Simplify the top bar: brand only, no page name; public variant only **Go to
-  Console**; restore full width on Settings and Tools. *Done and checked on screen.*
 - [x] **TASK-060** Make the public status page the landing page, add **Go to Console**, move Settings
   to its own page and put one shared top bar on every page. *Done and checked on screen.*
+- [x] **TASK-061** Simplify the top bar: brand only, no page name; public variant only **Go to
+  Console**; restore full width on Settings and Tools. *Done and checked on screen.*
 - [x] **TASK-058** Convert the console to a single-page application without a sidebar: full-width top
   bar, dialog-based sections, dedicated Logs page and fluid layout. *Done and checked at desktop and
   phone widths.*
@@ -146,3 +146,28 @@ Tasks are in dependency order.
 - [x] **TASK-057** Apply the reference teal as the product accent and skip the port check when
   upgrading an existing install. *Done: `#3F7F8C`, hover `#336A75`; 1.1.2 → 1.1.3 upgrade preserved
   the hosts.*
+
+## Phase 12: Version 2 probe telemetry and alerting (documented, not started)
+
+The design is in `PROBE-TELEMETRY-AND-ALERTING.md` and ADR-019…024. None of the implementation tasks
+below is complete; they are ordered so the product keeps working during migration.
+
+- [x] **TASK-062** Document the probe telemetry, rollup, worker and alert design; update the PRD,
+  architecture, security, design, test plan and decisions. *Done — documentation only.*
+- [ ] **TASK-063** Migration 0002: targets, probe_workers, probe_samples partitions, rollups, states,
+  health events, rules/incidents, baselines, maintenance/dependencies, leases; seed worker 1 and the
+  starter rules. *Not started.*
+- [ ] **TASK-064** Backfill hosts/results/hourly/events into the new tables; freeze legacy writes and
+  verify counts and checksums. *Not started.*
+- [ ] **TASK-065** Scheduler with per-target intervals, jitter, bounded concurrency and leases; one
+  local worker. *Not started.*
+- [ ] **TASK-066** TCP-connect and bounded UDP probe implementations beside ICMP, with DNS timing and
+  protocol-specific timeouts. *Not started.*
+- [ ] **TASK-067** Ingestion writer + 1-minute/1-hour rollup builder with idempotency, late samples and
+  exact percentiles/jitter/streaks. *Not started.*
+- [ ] **TASK-068** Durable alert evaluator: trigger/clear hysteresis, minimum samples, maintenance,
+  dependency suppression, incidents and flap counting. *Not started.*
+- [ ] **TASK-069** API/UI: targets, Degraded/Unknown, alert incidents, raw/rollup target detail,
+  advanced target fields, public states. *Not started.*
+- [ ] **TASK-070** Retention/partition maintenance, shadow-mode comparison, legacy-table retirement and
+  the 24-hour 500-target load test. *Not started.*

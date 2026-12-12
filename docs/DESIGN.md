@@ -58,6 +58,23 @@ Always show the icon and the word with the colour. Never rely on colour alone.
 
 **Warning thresholds (defaults, configurable):** latency above 150 ms, or loss above 2% over the last 5 minutes. Down takes priority over Warning.
 
+### Planned version 2: health states and alerts
+
+The v1 screens keep Up, Down, Warning and Paused. Version 2 (design only) adds:
+
+- **Degraded** (amber) when a target answers but a warning rule is firing; **Unknown** (muted) when no
+  sample exists or its worker is offline. Down remains red and takes priority.
+- An alert badge in the grid with the highest firing severity; the target detail lists the rule,
+  window and peak value.
+- An **Alerts** destination with firing and resolved incidents, start/end, target, rule, peak and
+  suppressed state; filters by severity and site.
+- Advanced target fields (protocol, port, interval, timeout, payload, DF, DSCP, DNS timing) in an
+  expandable section of the Add/Edit dialog.
+- Charts read 1-minute/1-hour rollups for long ranges and raw samples for the retained window; the
+  public page shows the four health states but no incident details.
+
+None of these v2 controls is implemented in 1.1.x.
+
 ## Spacing and Shape
 
 - Spacing scale: 4, 8, 12, 16, 24, 32 px.

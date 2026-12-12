@@ -30,6 +30,7 @@ Read these before writing code. `RULES.md` applies to everyone, human or AI.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it works |
 | [docs/DESIGN.md](docs/DESIGN.md) | How it looks and feels |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Why technical choices were made |
+| [docs/PROBE-TELEMETRY-AND-ALERTING.md](docs/PROBE-TELEMETRY-AND-ALERTING.md) | Version 2 probe/rollup/alert design (proposed, not implemented) |
 | [docs/RULES.md](docs/RULES.md) | How code is written here |
 | [docs/TASKS.md](docs/TASKS.md) | The work, in dependency order |
 | [docs/MEMORY.md](docs/MEMORY.md) | Current state of the project |

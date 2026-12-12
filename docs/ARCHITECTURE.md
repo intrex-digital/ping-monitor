@@ -93,6 +93,28 @@ as Up. A host removed from the list leaves the tracker and its queued results ar
 Hostnames are resolved before pinging and cached for 5 minutes. A resolution failure is recorded as a
 failed ping with its reason. Version 1 supports IPv4.
 
+### Planned version 2: probe workers, samples and alerts
+
+The v1 engine above remains the shipped path. Version 2 replaces its storage and adds an evaluator; the
+full design is in [`PROBE-TELEMETRY-AND-ALERTING.md`](PROBE-TELEMETRY-AND-ALERTING.md) with
+ADR-019…024.
+
+The pipeline separates four responsibilities:
+
+1. **Scheduler** — due `(target, worker)` jobs from per-target `interval_ms`, with jitter, a bounded
+   concurrency cap and a `probe_leases` row so two workers cannot probe one target.
+2. **Probe workers** — ICMP, TCP-connect and bounded UDP, each strictly bounded by `timeout_ms`; one
+   local worker in the first implementation, more later.
+3. **Ingestion** — a batch writer appends `probe_samples`, upserts the affected `probe_rollups_1m`,
+   updates `target_states` and appends `target_health_events` in one transaction.
+4. **Alert evaluator** — evaluates rules every 15 s over rolling raw/rollup windows, with durable
+   trigger/clear timers, minimum samples, maintenance windows and dependency suppression; it opens and
+   resolves `alert_incidents`.
+
+`hosts` becomes a compatibility view over `targets`; legacy `ping_results`, `ping_hourly` and
+`status_events` are backfilled and then retired. That migration is staged in the design document and is
+not part of 1.1.x.
+
 ## Network tools
 
 - **Ping:** the monitor's ICMP module, 1 to 20 packets.
@@ -125,6 +147,26 @@ failed ping with its reason. Version 1 supports IPv4.
   7-day chart covers the whole window rather than the newest few minutes.
 - Times are stored in UTC and shown in local time.
 
+### Planned version 2 tables
+
+| Table | Contents | Retention |
+|---|---|---|
+| `targets` | Canonical target configuration (protocol, port, interval, tags, site…) | Until removed |
+| `probe_workers` | Vantage points and heartbeats | Until removed |
+| `probe_samples` | Immutable raw probes, daily partitions | 14 days |
+| `probe_rollups_1m` | Loss/latency/jitter/percentiles per minute | 90 days |
+| `probe_rollups_1h` | Same per hour, sealed from raw | 2 years |
+| `target_states` | Current health, streak and flap count | Current row per worker |
+| `target_health_events` | State transitions for flapping and history | 1 year |
+| `alert_rules`, `alert_rule_states` | Rule definitions and trigger/clear timers | Until removed / current |
+| `alert_incidents` | Firing and resolved incidents | 2 years |
+| `maintenance_windows`, `target_dependencies` | Noise control | Until removed |
+| `target_baselines` | 7-day median used by latency rules | Current |
+| `probe_leases` | Duplicate-probe prevention | Expired rows pruned |
+
+Raw sample volume at 500 targets and 5 s is ~8.6 M/day; the tiered retention and capacity estimate are
+in the design document.
+
 ## API
 
 | Method and path | Purpose |
@@ -142,6 +184,10 @@ failed ping with its reason. Version 1 supports IPv4.
 | `GET, PUT /api/settings` | Read and change the monitor settings (interval at least 1 s) |
 | `POST /api/settings/password` | Change the administrator password |
 | `WS /api/live` | Live status and tool output |
+
+The version 2 design adds `/api/targets`, `/api/targets/{id}/samples`, `/api/targets/{id}/series`,
+`/api/alerts/rules`, `/api/alerts/incidents` and `/api/health/engine`; `/api/hosts` remains an alias
+during migration. See `PROBE-TELEMETRY-AND-ALERTING.md`.
 | `GET /api/health` | Session-protected API liveness |
 | `GET /healthz` | Loopback-only readiness: database and engine |
 

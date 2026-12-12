@@ -98,6 +98,63 @@ Give one easy-to-install tool that continuously shows which hosts are up, how we
 - Monitoring from several locations
 - Cloud-hosted service
 
+## Version 2 Direction — Probe Telemetry and Alerting (Proposed)
+
+This section is a documentation-first proposal; no part of it is implemented in 1.1.x. The technical
+design is in `PROBE-TELEMETRY-AND-ALERTING.md` and ADR-019…024.
+
+### Goals
+
+- Keep every raw probe sample for a short window, with 1-minute and 1-hour rollups for long-term trends.
+- Support multiple vantage points (workers), starting with one local worker.
+- Support ICMP, TCP-connect and bounded UDP probes with per-target interval/timeout and protocol options.
+- Evaluate alerts over rolling windows with hysteresis, minimum sample counts, maintenance windows and
+  dependency suppression.
+
+### Functional requirements
+
+1. **Targets.** A target has description, host or IP, site, subnet, tags, protocol (`icmp`, `tcp`,
+   `udp`), port (for TCP/UDP), interval, timeout, payload size, DF flag, DSCP, DNS-check flag and an
+   enabled flag. The console keeps add/edit/delete; the public view stays read-only.
+2. **Workers.** A worker has a name, site/region, source address, status and heartbeat. The installed
+   product starts with one local worker; the model allows more without changing the sample schema.
+3. **Raw samples.** Every probe result is an immutable row: target, worker, timestamp, status
+   (`ok`/`timeout`/`error`), RTT in microseconds, DNS lookup time, TTL, ICMP type/code and a bounded
+   error detail. No updates; retention is the only delete.
+4. **Rollups.** 1-minute and 1-hour buckets store sent/ok/loss, min/avg/p95/p99/max RTT, jitter and the
+   longest loss streak. Long-range charts and trend queries read rollups, not raw rows.
+5. **Live state.** Each target/worker has a current state (`up`, `degraded`, `down`, `unknown`), when it
+   began, last RTT, current loss streak and a 1-hour flap count.
+6. **Alerts.** Rules define a metric, comparison, threshold (plus an optional baseline multiplier for
+   latency), window, minimum samples, clear window and severity. A firing/resolved incident records the
+   target, worker, start, end, peak and whether it was suppressed. The starter rules are Down, loss
+   warning/critical, latency degradation, high jitter and route flapping.
+7. **Noise control.** A single failed probe must not page. Down requires five consecutive timeouts or
+   the 95 %/30 s alternative; clear requires five consecutive replies. Loss thresholds use a 2-minute
+   window; latency a 3-minute window; jitter a 2-minute window; flapping six transitions in an hour.
+8. **Maintenance and dependencies.** A maintenance window mutes incidents for a target or site. A
+   downstream target is suppressed while an upstream dependency has a critical Down incident. Cycles
+   are rejected.
+9. **Retention.** Raw samples 14 days, 1-minute rollups 90 days, 1-hour rollups 2 years, health events
+   1 year, by partition drop after rollups exist.
+10. **Visibility.** The console gains Degraded/Unknown, alert incidents and a raw-sample/rollup target
+    detail. The public page shows the four health states but no alert details.
+
+### Version 2 measurable targets
+
+- 500 targets at 5 s ingest without backlog; a slow target does not delay healthy targets.
+- A true 30-second outage opens exactly one Down incident within 15–20 s; one lost packet opens none.
+- A 7-day chart uses 1-minute rollups and answers in under 300 ms.
+- A database outage of 5 minutes does not stop probing; buffered samples are written on recovery or the
+  drop counter is visible.
+- Alert evaluation completes in under 5 s for 500 targets.
+
+### Version 2 non-goals
+
+Email/SMS/chat/webhook delivery, IPv6, SNMP/HTTP checks, multiple user roles and a remote-worker
+enrollment UI remain out of scope for the first v2 implementation. TCP/UDP and multiple vantage points
+move from “out of scope” to “version 2”, but are staged as described in the technical design.
+
 ## Success Criteria
 
 A user should be able to:
@@ -123,7 +180,7 @@ A user should be able to:
 - **Backend:** Python
 - **Web UI:** React, TypeScript, Vite, Tailwind CSS
 - **Database:** PostgreSQL
-- **Protocol:** ICMP
+- **Protocol:** ICMP in version 1; ICMP, TCP-connect and bounded UDP are proposed for version 2.
 
 ## Assumptions to Confirm
 

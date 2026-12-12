@@ -210,6 +210,8 @@ install finds them; only an explicit **No** deletes the data.
 - Plain HTTP on the local network. Do not expose the port to the internet.
 - The executable is not code-signed, so SmartScreen warns on first run.
 - No email, SMS or chat alerts; no SNMP, TCP or HTTP monitoring.
+- Version 2 (probe samples, rollups, TCP/UDP, workers and rolling-window alert incidents) is designed
+  but not available in 1.1.x; see `docs/PROBE-TELEMETRY-AND-ALERTING.md`.
 
 ## The PRD success criteria, checked
 

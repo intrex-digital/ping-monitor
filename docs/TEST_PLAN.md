@@ -113,6 +113,43 @@ release.
 | [ ] | SEC-06 | As a standard Windows user, change program, config or data files | Access denied | Manual |
 | [ ] | SEC-07 | Run dependency audits | No unresolved high or critical findings | Auto |
 
+## 8. Version 2 Probe Telemetry and Alerts (planned, not implemented)
+
+These cases define acceptance for the design in `PROBE-TELEMETRY-AND-ALERTING.md`. They are not part of
+the 1.1.x suite until the corresponding migration and code land.
+
+| Done | ID | Test | Expected result | Type |
+|---|---|---|---|---|
+| [ ] | SAMP-01 | Insert a probe with `status=0` and no `rtt_us` | Refused by the check constraint | Auto |
+| [ ] | SAMP-02 | Ingest the same batch twice | No duplicate sample; rollups unchanged | Auto |
+| [ ] | SAMP-03 | Complete a 1-minute bucket with mixed ok/timeouts | sent/ok/loss, min/avg/p95/p99/max, jitter and max streak are exact | Auto |
+| [ ] | SAMP-04 | Deliver a late sample for a closed minute | That bucket is recomputed exactly once | Auto |
+| [ ] | SAMP-05 | Close an hour | 1-hour bucket is exact from raw and sealed; no later rewrite | Auto |
+| [ ] | SAMP-06 | Drop a raw day before its rollup exists | Retention refuses | Auto |
+| [ ] | SCHED-01 | Two workers try the same target | Only the lease holder probes; the other skips | Auto |
+| [ ] | SCHED-02 | Kill a worker mid-lease | Lease expires; another worker takes over | Auto |
+| [ ] | SCHED-03 | 500 due targets with one slow timeout | No head-of-line delay; concurrency cap respected | Load |
+| [ ] | ING-01 | Stop PostgreSQL for 5 minutes | Probing continues; buffer flushes or drop counter increments visibly | Manual |
+| [ ] | ALERT-01 | Four consecutive timeouts | No Down incident | Auto |
+| [ ] | ALERT-02 | Fifth consecutive timeout | Exactly one Down incident opens; `opened_at` is the window time | Auto |
+| [ ] | ALERT-03 | One reply after Down | Incident stays firing | Auto |
+| [ ] | ALERT-04 | Five replies over 30 s after Down | Incident resolves once after the clear window | Auto |
+| [ ] | ALERT-05 | 95 % loss over 30 s with 10 samples | Down fires via the alternative branch | Auto |
+| [ ] | ALERT-06 | 95 % loss over 30 s with 9 samples | No Down; minimum samples enforced | Auto |
+| [ ] | ALERT-07 | 6 % loss for 2 minutes | One Warning; no Critical | Auto |
+| [ ] | ALERT-08 | 25 % loss for 2 minutes | One Critical; no duplicate incidents | Auto |
+| [ ] | ALERT-09 | p95 above baseline for 3 minutes | One latency incident; clears only after the clear window | Auto |
+| [ ] | ALERT-10 | Jitter above 30 ms for 2 minutes | One jitter incident | Auto |
+| [ ] | ALERT-11 | Six up/down transitions in an hour | One flapping incident | Auto |
+| [ ] | ALERT-12 | Upstream dependency already Down | Downstream incident is suppressed with `suppressed_by` | Auto |
+| [ ] | ALERT-13 | Active maintenance window | New incidents suppressed; existing marked suppressed | Auto |
+| [ ] | ALERT-14 | Restart the evaluator mid-hysteresis | Timers and firing incident survive; no duplicate | Auto |
+| [ ] | MIG-01 | Replay 1.1.x data into the new schema | Row counts, status mapping and RTT conversion match | Manual |
+| [ ] | MIG-02 | Run old and new writers in parallel in shadow mode | No dual writes; incident decisions match old transitions | Manual |
+| [ ] | UI-10 | Target with high loss but replies | Shows **Degraded**, not **Down**; public page shows the same state | Auto |
+| [ ] | UI-11 | Open Alerts page with firing/resolved incidents | State, target, rule, start, end and peak are shown; resolved is distinguishable | Auto |
+| [ ] | UI-12 | 7-day chart | Served from rollups in under 300 ms | Manual |
+
 ## Release Criteria
 
 - Every test passes, or the failure is recorded in `MEMORY.md` and accepted by the owner.

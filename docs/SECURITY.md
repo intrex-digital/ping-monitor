@@ -54,6 +54,21 @@ Security is part of every task, not a step before release. Numbers marked *(prop
 - `/view` and `GET /api/view` are deliberately public and read-only (ADR-018). They expose only the
   description, address, state, latency and loss of each host, never notes, groups or settings. Every
   management route stays behind the session.
+
+### Planned version 2 probe and alert controls
+
+- Targets, rules, maintenance windows and dependencies are administrator-only. The public view exposes
+  only the four health states and the same limited columns.
+- ICMP payload, TCP/UDP port, payload size, DF and DSCP are validated and bounded. Probes never run a
+  shell command and never send arbitrary packet contents.
+- A remote worker authenticates with a per-worker token or mTLS (ADR-024) and can claim only targets
+  assigned to it. It cannot read rules, users or settings. Enrollment is not implemented in the first
+  v2 stage.
+- `probe_samples.error_detail` is truncated to 128 characters, control characters are removed, and no
+  credentials or command lines are stored.
+- Alert incidents and raw samples require a session; they are not part of the public endpoint.
+- Retention deletes only whole partitions after rollups exist; a backup is required before the
+  irreversible legacy-table drop.
 - Generate a random database password and application key for each installation.
 - Encrypt stored secrets with Windows DPAPI **and** restrict the file to administrators and the service account. Encryption alone does not stop other local users.
   *(Implemented: machine-scope DPAPI because the service runs as `LocalService`; the config folder is
