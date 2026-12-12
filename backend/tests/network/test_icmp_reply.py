@@ -15,10 +15,14 @@ from app.network.results import PingOutcome
 LOOPBACK = ipaddress.IPv4Address("127.0.0.1")
 
 
-def make_reply(status: int, round_trip_time: int = 0) -> icmp._IcmpEchoReply:
+def make_reply(
+    status: int, round_trip_time: int = 0, address: ipaddress.IPv4Address | None = None
+) -> icmp._IcmpEchoReply:
     reply = icmp._IcmpEchoReply()
     reply.status = status
     reply.round_trip_time = round_trip_time
+    if address is not None:
+        reply.address = int.from_bytes(address.packed, "little")
     return reply
 
 
@@ -41,6 +45,16 @@ def test_a_timed_out_status_becomes_a_timeout() -> None:
 
     assert result.outcome is PingOutcome.TIMEOUT
     assert result.rtt_ms is None
+
+
+def test_an_expired_ttl_reply_names_the_router_for_traceroute() -> None:
+    router = ipaddress.IPv4Address("10.0.0.254")
+    result = icmp.result_from_reply(LOOPBACK, make_reply(11013, address=router))
+
+    assert result.outcome is PingOutcome.ERROR
+    assert result.status == 11013
+    assert result.address == "10.0.0.254"
+    assert "IP_TTL_EXPIRED_TRANSIT" in (result.error or "")
 
 
 @pytest.mark.parametrize("status", [11002, 11003, 11050])

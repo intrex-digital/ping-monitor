@@ -19,3 +19,17 @@ export function startTraceroute(address: string): Promise<RunStarted> {
     body: JSON.stringify({ address }),
   })
 }
+
+export function startPathping(address: string): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/pathping', {
+    method: 'POST',
+    body: JSON.stringify({ address }),
+  })
+}
+
+export function startNslookup(address: string): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/nslookup', {
+    method: 'POST',
+    body: JSON.stringify({ address }),
+  })
+}

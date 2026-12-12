@@ -104,16 +104,37 @@ def _reply_from_buffer(buffer: ctypes.Array[ctypes.c_char]) -> _IcmpEchoReply:
     return ctypes.cast(buffer, ctypes.POINTER(_IcmpEchoReply)).contents
 
 
+def _reply_address(value: int) -> str | None:
+    """Return the responder address from the API's little-endian ULONG, or None for zero."""
+    if not value:
+        return None
+    return str(ipaddress.IPv4Address(int(value).to_bytes(4, "little")))
+
+
 def result_from_reply(destination: ipaddress.IPv4Address, reply: _IcmpEchoReply) -> PingResult:
-    """Turn the echo reply structure into the result the rest of the application understands."""
+    """Turn the echo reply structure into the result the rest of the application understands.
+
+    `reply.address` is the responder, which for a hop-limited probe is the router rather than the
+    destination. Traceroute needs that address, otherwise an expired-TTL response has no hop to
+    show.
+    """
     status = reply.status
     outcome = outcome_for_status(status)
+    responder = _reply_address(reply.address)
 
     if outcome is PingOutcome.REPLY:
-        return PingResult.reply(float(reply.round_trip_time))
+        return PingResult.reply(
+            float(reply.round_trip_time),
+            address=responder or str(destination),
+            status=status,
+        )
     if outcome is PingOutcome.TIMEOUT:
         return PingResult.timeout()
-    return PingResult.failed(f"{describe_status(status)} from {destination}")
+    return PingResult.failed(
+        f"{describe_status(status)} from {responder or destination}",
+        address=responder,
+        status=status,
+    )
 
 
 def result_after_failed_send(

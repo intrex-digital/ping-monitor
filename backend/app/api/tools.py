@@ -33,6 +33,18 @@ class TracerouteRequest(BaseModel):
     address: str = Field(min_length=1, max_length=253)
 
 
+class PathpingRequest(BaseModel):
+    """An on-demand pathping."""
+
+    address: str = Field(min_length=1, max_length=253)
+
+
+class NslookupRequest(BaseModel):
+    """An on-demand DNS lookup."""
+
+    address: str = Field(min_length=1, max_length=253)
+
+
 class RunStarted(BaseModel):
     """The id the browser watches the live channel for."""
 
@@ -100,6 +112,64 @@ async def start_traceroute(
         ) from error
 
     audit("tool.traceroute", client=client_key(request), address=payload.address, run=run_id)
+    return RunStarted(run_id=run_id)
+
+
+@router.post(
+    "/pathping",
+    response_model=RunStarted,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Start a pathping and stream per-hop loss and latency",
+)
+async def start_pathping(
+    payload: PathpingRequest,
+    request: Request,
+    service: ToolService = Depends(get_tools),
+) -> RunStarted:
+    """Probe each hop several times and stream sent/received/loss/latency statistics."""
+    try:
+        run_id = await service.start_pathping(payload.address)
+    except InvalidTargetError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
+    except ToolBusyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(error),
+            headers={"Retry-After": "5"},
+        ) from error
+
+    audit("tool.pathping", client=client_key(request), address=payload.address, run=run_id)
+    return RunStarted(run_id=run_id)
+
+
+@router.post(
+    "/nslookup",
+    response_model=RunStarted,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Start a detailed DNS lookup",
+)
+async def start_nslookup(
+    payload: NslookupRequest,
+    request: Request,
+    service: ToolService = Depends(get_tools),
+) -> RunStarted:
+    """Resolve a name through the system resolver and stream every IPv4 address and timing."""
+    try:
+        run_id = await service.start_nslookup(payload.address)
+    except InvalidTargetError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
+    except ToolBusyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(error),
+            headers={"Retry-After": "5"},
+        ) from error
+
+    audit("tool.nslookup", client=client_key(request), address=payload.address, run=run_id)
     return RunStarted(run_id=run_id)
 
 

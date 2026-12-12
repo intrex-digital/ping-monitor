@@ -1,12 +1,12 @@
-﻿import { useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { Badge, Button, Card, Input } from '@/components'
 import { useLiveStatus } from '@/features/live/useLiveStatus'
 import { ApiError } from '@/services/api'
-import { startPing, startTraceroute } from '@/services/tools'
+import { startNslookup, startPathping, startPing, startTraceroute } from '@/services/tools'
 import type { ToolEvent } from '@/types/tools'
-import { formatLatency } from '@/utils/format'
+import { formatLatency, formatTime } from '@/utils/format'
 
 type Filter = 'all' | 'replies' | 'failures'
 
@@ -17,39 +17,69 @@ const FILTERS: { value: Filter; label: string }[] = [
 ]
 
 function isReply(event: ToolEvent): boolean {
+  if (event.event === 'result') return !event.error
   return event.outcome === 'reply' || event.outcome === 'hop'
 }
 
 /** One line of output, in words a person reads rather than a raw event. */
 function describe(event: ToolEvent): string {
   if (event.event === 'started') {
-    return `Starting ${event.tool} to ${event.address ?? ''}`
-  }
-  if (event.event === 'finished') {
-    return event.tool === 'traceroute'
-      ? event.reached === true
-        ? 'Finished: the destination answered'
-        : 'Finished: the destination did not answer'
-      : 'Finished'
+    const details = [
+      event.timeout_ms === undefined ? null : `timeout ${String(event.timeout_ms)} ms`,
+      event.count === undefined ? null : `${String(event.count)} packets`,
+      event.probes === undefined ? null : `${String(event.probes)} probes per hop`,
+      event.resolver === undefined ? null : `via ${event.resolver}`,
+    ].filter(Boolean)
+    return `Starting ${event.tool} to ${event.address ?? ''}${details.length ? ` (${details.join(', ')})` : ''}`
   }
   if (event.event === 'failed') {
     return `Stopped: ${event.error ?? 'the tool failed'}`
+  }
+  if (event.event === 'finished') {
+    const summary = [
+      event.sent === undefined ? null : `sent ${String(event.sent)}`,
+      event.received === undefined ? null : `received ${String(event.received)}`,
+      event.loss_pct === undefined ? null : `loss ${event.loss_pct.toFixed(1)}%`,
+      event.duration_ms === undefined ? null : `${event.duration_ms.toFixed(0)} ms`,
+    ].filter(Boolean)
+    if (event.tool === 'traceroute' || event.tool === 'pathping') {
+      return `Finished: ${event.reached === true ? 'the destination answered' : 'the destination did not answer'}${summary.length ? ` (${summary.join(', ')})` : ''}`
+    }
+    if (event.tool === 'nslookup') {
+      return `Finished: ${event.ok === true ? `${String(event.found ?? 0)} address(es) found` : 'lookup failed'}${event.duration_ms === undefined ? '' : ` in ${event.duration_ms.toFixed(0)} ms`}`
+    }
+    return `Finished${summary.length ? ` (${summary.join(', ')})` : ''}`
+  }
+
+  if (event.tool === 'nslookup' && event.event === 'result') {
+    return `${event.query ?? event.address ?? ''} → ${event.addresses?.length ? event.addresses.join(', ') : 'no address'} | ${event.lookup_ms === undefined ? 'lookup time unknown' : `${event.lookup_ms.toFixed(2)} ms`}${event.error ? ` | ${event.error}` : ''}`
+  }
+
+  if (event.tool === 'pathping') {
+    const latency =
+      event.avg_rtt_ms === null || event.avg_rtt_ms === undefined
+        ? 'no RTT'
+        : `min/avg/max ${formatLatency(event.min_rtt_ms ?? null)} / ${formatLatency(event.avg_rtt_ms)} / ${formatLatency(event.max_rtt_ms ?? null)}`
+    return `${String(event.hop).padStart(2, ' ')}  ${(event.address ?? '*').padEnd(16, ' ')}  ${String(event.received ?? 0)}/${String(event.sent ?? 0)}  loss ${(event.loss_pct ?? 0).toFixed(1)}%  ${latency}  ${event.detail ?? ''}`
   }
 
   if (event.tool === 'traceroute') {
     const address = event.address ?? '*'
     const latency = event.outcome === 'timeout' ? 'timed out' : formatLatency(event.rtt_ms ?? null)
-    return `${String(event.hop).padStart(2, ' ')}  ${address.padEnd(16, ' ')}  ${latency}`
+    const status = event.status_text ? ` [${event.status_text}]` : ''
+    return `${String(event.hop).padStart(2, ' ')}  ${address.padEnd(16, ' ')}  ${latency}${status}${event.error ? `  ${event.error}` : ''}`
   }
 
   const sequence = String(event.sequence ?? '?').padStart(2, ' ')
+  const status = event.status_text ? ` [${event.status_text}]` : ''
+  const at = event.at === undefined ? '' : `  ${formatTime(event.at)}`
   if (event.outcome === 'reply') {
-    return `${sequence}  reply  ${formatLatency(event.rtt_ms ?? null)}`
+    return `${sequence}  reply  ${formatLatency(event.rtt_ms ?? null)}  from ${event.address ?? '?'}${status}${at}`
   }
   if (event.outcome === 'timeout') {
-    return `${sequence}  timeout`
+    return `${sequence}  timeout  after ${String(event.timeout_ms ?? '')} ms${at}`
   }
-  return `${sequence}  error  ${event.error ?? ''}`
+  return `${sequence}  error  ${event.error ?? ''}${status}${at}`
 }
 
 export function ToolsPage() {
@@ -80,15 +110,20 @@ export function ToolsPage() {
       })
   }, [runEvents, search, filter])
 
-  async function run(kind: 'ping' | 'traceroute') {
+  async function run(kind: 'ping' | 'traceroute' | 'pathping' | 'nslookup') {
     setError(null)
     setIsStarting(true)
 
     try {
+      const target = address.trim()
       const started =
         kind === 'ping'
-          ? await startPing(address.trim(), Number(count))
-          : await startTraceroute(address.trim())
+          ? await startPing(target, Number(count))
+          : kind === 'traceroute'
+            ? await startTraceroute(target)
+            : kind === 'pathping'
+              ? await startPathping(target)
+              : await startNslookup(target)
       setRunId(started.run_id)
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not start the tool.')
@@ -134,6 +169,22 @@ export function ToolsPage() {
             onClick={() => void run('traceroute')}
           >
             Traceroute
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={address.trim() === '' || isStarting}
+            onClick={() => void run('pathping')}
+          >
+            Pathping
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={address.trim() === '' || isStarting}
+            onClick={() => void run('nslookup')}
+          >
+            NSLookup
           </Button>
         </form>
 

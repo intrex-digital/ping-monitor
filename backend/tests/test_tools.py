@@ -5,11 +5,13 @@ from typing import Any
 
 import pytest
 
+from app.network.dns_lookup import NameLookup
 from app.network.ip_status import IP_SUCCESS, IP_TTL_EXPIRED_TRANSIT
 from app.network.results import PingResult
 from app.services.tools import (
     MAX_HOPS,
     MAX_PING_COUNT,
+    PATHING_PROBES,
     InvalidTargetError,
     ToolBusyError,
     ToolService,
@@ -141,6 +143,56 @@ def test_a_traceroute_stops_when_a_hop_reports_an_error_with_no_responder() -> N
     hops = [event for event in collector.events if event["event"] == "hop"]
     assert len(hops) == 1
     assert hops[0]["outcome"] == "error"
+
+
+def test_a_pathping_reports_sent_received_loss_and_latency() -> None:
+    service = ToolService(
+        ScriptedPinger(default=PingResult.reply(12.0, address="10.0.0.1")),
+        interval_seconds=0,
+    )
+    collector = Collector()
+
+    run(service.run_pathping("run-1", "10.0.0.1", collector.publish_tool))
+
+    hops = [event for event in collector.events if event["event"] == "hop"]
+    assert len(hops) == 1
+    assert hops[0]["sent"] == PATHING_PROBES
+    assert hops[0]["received"] == PATHING_PROBES
+    assert hops[0]["loss_pct"] == 0
+    assert hops[0]["avg_rtt_ms"] == 12.0
+    assert collector.events[-1]["event"] == "finished"
+    assert collector.events[-1]["reached"] is True
+
+
+def test_an_nslookup_reports_every_address_and_the_lookup_time() -> None:
+    def lookup(_host: str) -> NameLookup:
+        return NameLookup(
+            query="example.test",
+            addresses=("10.0.0.1", "10.0.0.2"),
+            duration_ms=4.5,
+        )
+
+    service = ToolService(ScriptedPinger(), lookup=lookup)
+    collector = Collector()
+
+    run(service.run_nslookup("run-1", "example.test", collector.publish_tool))
+
+    results = [event for event in collector.events if event["event"] == "result"]
+    assert results == [
+        {
+            "run_id": "run-1",
+            "tool": "nslookup",
+            "event": "result",
+            "query": "example.test",
+            "addresses": ["10.0.0.1", "10.0.0.2"],
+            "error": None,
+            "lookup_ms": 4.5,
+            "at": results[0]["at"],
+            "detail": "resolved 2 address(es)",
+        }
+    ]
+    assert collector.events[-1]["event"] == "finished"
+    assert collector.events[-1]["found"] == 2
 
 
 def test_start_ping_returns_an_id_and_streams_to_the_hub() -> None:
