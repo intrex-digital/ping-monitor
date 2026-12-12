@@ -104,6 +104,22 @@ These are the checks the build machine cannot do:
 - [ ] Try an address the machine does not own; the wizard refuses it.
 - [ ] Try a port already in use; the wizard refuses it.
 
+## Version 2 data migration (only when the cutover is enabled)
+
+The runtime still writes the legacy tables after TASK-064. Before enabling the v2 writer:
+
+1. Back up `%ProgramData%\PingMonitor` and run `PingMonitor.exe --migrate`.
+2. Schedule a maintenance window. `PingMonitor.exe --backfill-v2` takes a share-row-exclusive lock on
+   `hosts`, `ping_results` (and its partitions), `ping_hourly` and `status_events` for one transaction;
+   writes block until it commits.
+3. Require the JSON report to say `"ok": true` and every count/checksum to match. Save the report.
+4. Run `PingMonitor.exe --backfill-v2 --verify-only` while the data set is still frozen.
+5. Only then run the shadow-mode evaluator and the writer cutover in TASK-065…070. The legacy tables
+   remain readable and authoritative until that cutover.
+
+The backfill is idempotent, so a failed verification rolls back and can be retried. `--no-freeze` is
+for a stopped-service copy only; it voids the consistency guarantee.
+
 ## Known limitations
 
 - **The executable is unsigned.** Windows SmartScreen will warn on first run. A code-signing

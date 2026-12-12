@@ -158,8 +158,10 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
   health events, rules/incidents, baselines, maintenance/dependencies, leases; seed worker 1 and the
   starter rules. *Done: `alembic upgrade head` and `alembic check` clean; downgrade/re-upgrade and
   integration tests pass.*
-- [ ] **TASK-064** Backfill hosts/results/hourly/events into the new tables; freeze legacy writes and
-  verify counts and checksums. *Not started.*
+- [x] **TASK-064** Backfill hosts/results/hourly/events into the new tables; freeze legacy writes and
+  verify counts and checksums. *Done: `--backfill-v2` (idempotent, default freeze, `--verify-only`),
+  mapping + checksum verification, integration tests, and a rerun test. The command is one transaction;
+  the runtime still writes legacy tables until TASK-067.*
 - [ ] **TASK-065** Scheduler with per-target intervals, jitter, bounded concurrency and leases; one
   local worker. *Not started.*
 - [ ] **TASK-066** TCP-connect and bounded UDP probe implementations beside ICMP, with DNS timing and

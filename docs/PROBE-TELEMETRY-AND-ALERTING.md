@@ -1,7 +1,7 @@
 # Probe Telemetry and Alerting — Technical Design
 
-**Status:** Partially implemented — migration `0002` (schema, partitions, worker 1 and the six starter
-rules) is in place. Scheduler, ingestion, rollups, evaluation, API and UI are not implemented.
+**Status:** Partially implemented — migration `0002` and the legacy backfill command are in place.
+Scheduler, ingestion, rollups, evaluation, API and UI are not implemented.
 **Date:** 12 December 2026
 **Scope:** Version 2 of PingMonitor: immutable probe samples, rollups, distributed workers and stateful
 alert evaluation.
@@ -14,11 +14,20 @@ telemetry. The existing tables remain during the migration.
 |---|---|
 | Design and ADR-019…024 | complete |
 | Migration `0002`: tables, partition helpers, seed worker and rules | complete (TASK-063) |
-| Backfill from 1.1.x | not started (TASK-064) |
+| Backfill from 1.1.x | complete (TASK-064) |
 | Scheduler, workers, ingestion, rollups, evaluator, API/UI, retention | not started (TASK-065…070) |
 
-The schema is additive and is not used by the 1.1.x runtime yet; the old tables are still
-authoritative. `alembic check` reports no difference between the migration and the ORM metadata.
+`PingMonitor.exe --backfill-v2` copies hosts, raw results, hourly rollups and outage events in one
+transaction. By default it holds `SHARE ROW EXCLUSIVE` locks on the legacy tables and ping partitions,
+so legacy writes are frozen for the copy and checksum verification, then resume on commit. The command
+is idempotent and has `--verify-only` and a deliberate `--no-freeze` escape hatch. Because the copy is
+one transaction, plan a maintenance window: on a full 14-day raw table the writer is blocked for the
+duration of the copy. Run `--verify-only` afterwards while still frozen if an independent confirmation
+is needed.
+
+The schema and backfill are additive and are not used by the 1.1.x runtime yet; the old tables are
+still authoritative and receive all new write traffic. `alembic check` reports no difference between
+the migration and the ORM metadata.
 
 ## 1. Goals and non-goals
 
@@ -664,7 +673,7 @@ No code is changed by this document. The implementation is staged so the current
 |---|---|---|
 | 0 | This design, ADR-019…024, PRD/TEST updates | none |
 | 1 | Migration creates `targets`, `probe_workers`, `probe_samples`, rollups, states, rules/incidents, maintenance/dependencies, leases; seeds worker 1 and default rules — **implemented in 0002** | no behavior change; old tables still authoritative |
-| 2 | Backfill: `hosts → targets` (IDs preserved); `ping_results → probe_samples` for the last 7 days with worker 1 and status mapping (`reply→0`, `timeout→1`, `error→2`, `rtt_ms×1000→rtt_us`); `ping_hourly → probe_rollups_1h` for the retained year; `status_events → target_health_events` as Down/up only | legacy rows remain immutable; new tables become read models |
+| 2 | Backfill: `hosts → targets` (IDs preserved); `ping_results → probe_samples` for the last 7 days with worker 1 and status mapping (`reply→0`, `timeout→1`, `error→2`, `rtt_ms×1000→rtt_us`); `ping_hourly → probe_rollups_1h` for the retained year; `status_events → target_health_events` as Down/up only — **implemented as `--backfill-v2`** | legacy rows remain immutable; new tables become read models |
 | 3 | Writer switches to `probe_samples` + rollups + states; legacy tables stop receiving writes; reads fall back to legacy for history that was not backfilled | old Logs still reads `status_events` until stage 4 |
 | 4 | API/UI move to targets, rollups, states, incidents; `/api/hosts` aliases; old `status_events` retired | one release of dual reads, no dual writes |
 | 5 | Alert evaluator runs in **shadow mode** (computes decisions and updates `alert_rule_states`/logs, but opens no incidents) for 24 h; compare with old state transitions | no user-visible alerts until validated |
@@ -673,7 +682,10 @@ No code is changed by this document. The implementation is staged so the current
 
 Rollback:
 
-- Stages 1–2 are additive; dropping the new tables returns to the current system.
+- Stages 1–2 are additive; dropping the new tables returns to the current system. The backfill writes
+  p95/p99 for 1-minute rollups but cannot derive jitter/loss-streak for legacy rows; 1-hour p95/p99 and
+  jitter stay null because `ping_hourly` has no raw samples. Those fields become exact for new data
+  written by the ingestion task.
 - Stage 3 is reversible only by pointing the writer back to legacy; samples written meanwhile are
   backfilled into legacy or accepted as a gap. This is documented in the release checklist.
 - Stage 7 is irreversible; it is gated on a verified backup and a 30-day parallel run.

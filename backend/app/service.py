@@ -19,11 +19,13 @@ Setup modes run and exit, so the installer needs no Python on the target:
 
     PingMonitor.exe --store-database-url --url-file <path>
     PingMonitor.exe --migrate
+    PingMonitor.exe --backfill-v2 [--batch-size N] [--verify-only] [--no-freeze]
     PingMonitor.exe --set-admin-password --password-file <path>
     PingMonitor.exe --backup-database --pg-dump <pg_dump.exe> --output <file.dump>
 """
 
 import asyncio
+import json
 import logging
 import os
 import socket
@@ -241,6 +243,47 @@ def _serve(settings: Settings) -> int:
     return 0
 
 
+def backfill_v2(arguments: list[str]) -> int:
+    """Backfill the version 2 tables from the legacy host/results tables."""
+    from app.core.database import get_session_factory, session_scope
+    from app.services.backfill import BackfillError, BackfillService
+
+    try:
+        index = arguments.index("--batch-size")
+        batch_size = int(arguments[index + 1])
+    except (ValueError, IndexError):
+        batch_size = 5000
+    if batch_size < 1:
+        print("refused: the batch size must be at least 1")
+        return 2
+
+    freeze = "--no-freeze" not in arguments
+    verify_only = "--verify-only" in arguments
+
+    async def run() -> dict[str, object]:
+        factory = get_session_factory()
+        async with session_scope(factory) as session:
+            return await BackfillService(session).run(
+                batch_size=batch_size,
+                freeze=freeze,
+                verify_only=verify_only,
+            )
+
+    try:
+        report = asyncio.run(run())
+    except BackfillError as error:
+        payload = error.report or {"ok": False, "error": str(error)}
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        print(f"refused: {error}")
+        return 1
+    except Exception as error:  # a missing schema, lock timeout, or database failure
+        print(f"refused: {error}")
+        return 1
+
+    print(json.dumps(report, indent=2, sort_keys=True, default=str))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the server, or one of the setup modes, and exit."""
     arguments = sys.argv[1:] if argv is None else argv
@@ -252,6 +295,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if "--migrate" in arguments:
         return migrate()
+
+    if "--backfill-v2" in arguments:
+        return backfill_v2(arguments)
 
     if "--backup-database" in arguments:
         try:
