@@ -27,6 +27,8 @@
 - Built with Inno Setup 6.7.4.
 - Bundled PostgreSQL 17 and Visual C++ redistributable.
 - Upgrade is additive and preserves hosts/history/settings.
+- Published at https://github.com/intrex-digital/ping-monitor/releases/tag/v1.2.0 with the installer
+  asset (78,310,101 bytes).
 - Silent upgrade on this machine was attempted but blocked on the interactive UAC consent; the
   installed product remains 1.1.6.
 

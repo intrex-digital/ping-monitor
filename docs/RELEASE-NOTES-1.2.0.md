@@ -1,5 +1,7 @@
 # PingMonitor 1.2.0
 
+Published: https://github.com/intrex-digital/ping-monitor/releases/tag/v1.2.0
+
 The version 2 foundation: immutable probe telemetry, rollups, alert evaluation, the target/incident API
 and the new Targets and Alerts pages.
 
