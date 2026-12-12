@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 12 December 2026
-**Version:** 1.2.2
+**Version:** 1.2.3
 
 ## Current Status
 
@@ -17,12 +17,13 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.2.2` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.2.2` with `PingMonitor-Setup.exe`
-(78,308,940 bytes, SHA-256
-`8300B5B730C7F08D463F0BE9909EE425AB02EFFBE34AA74BFD518775EEAD1549`). It fixes traceroute and adds
-pathping, nslookup and detailed tool output. The installed product may still be 1.2.0/1.2.1 until the
-hotfix is installed. The 24-hour soak/cutover remain pending. Earlier releases are superseded.
+**Release state:** `v1.2.3` is published at
+`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.2.3` with `PingMonitor-Setup.exe`
+(78,310,040 bytes, SHA-256
+`DFB0D9767DCB16AFA1CB2C8EACC7CDB5E8CFD0FAC6796E7DF21614EE4782B8E1`). It adds detailed ping,
+traceroute, pathping and nslookup output and a larger live-message buffer. The installed product may
+still be 1.2.2 until the hotfix is installed. The 24-hour soak/cutover remain pending. Earlier releases
+are superseded.
 
 ### Version 2: tooling and APIs landed; 24h soak/cutover pending
 

@@ -34,6 +34,9 @@ export interface ToolEvent {
   readonly min_rtt_ms?: number | null
   readonly avg_rtt_ms?: number | null
   readonly max_rtt_ms?: number | null
+  readonly jitter_ms?: number | null
+  readonly started_at?: string
+  readonly finished_at?: string
   readonly statuses?: readonly string[]
   readonly ok?: boolean
   readonly found?: number

@@ -99,8 +99,13 @@ class LiveHub:
         self.publish({"type": "tool", **event})
 
     async def subscribe(self) -> AsyncGenerator[Message, None]:
-        """Yield every message published while the caller is watching."""
-        queue: asyncio.Queue[Message] = asyncio.Queue(maxsize=1)
+        """Yield every message published while the caller is watching.
+
+        Tool runs produce a burst of lines and must not lose them to a one-slot queue the way a
+        replaceable status snapshot can. A bounded buffer absorbs a normal traceroute/pathping run
+        while still protecting a slow client from unbounded memory.
+        """
+        queue: asyncio.Queue[Message] = asyncio.Queue(maxsize=256)
         self._subscribers.add(queue)
         try:
             while True:

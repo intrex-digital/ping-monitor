@@ -40,6 +40,12 @@ function describe(event: ToolEvent): string {
       event.sent === undefined ? null : `sent ${String(event.sent)}`,
       event.received === undefined ? null : `received ${String(event.received)}`,
       event.loss_pct === undefined ? null : `loss ${event.loss_pct.toFixed(1)}%`,
+      event.min_rtt_ms === null || event.min_rtt_ms === undefined
+        ? null
+        : `min/avg/max ${formatLatency(event.min_rtt_ms)} / ${formatLatency(event.avg_rtt_ms ?? null)} / ${formatLatency(event.max_rtt_ms ?? null)}`,
+      event.jitter_ms === null || event.jitter_ms === undefined
+        ? null
+        : `jitter ${formatLatency(event.jitter_ms)}`,
       event.duration_ms === undefined ? null : `${event.duration_ms.toFixed(0)} ms`,
     ].filter(Boolean)
     if (event.tool === 'traceroute' || event.tool === 'pathping') {
@@ -96,6 +102,14 @@ export function ToolsPage() {
   const runEvents = useMemo(
     () => (runId === null ? [] : toolEvents.filter((event) => event.run_id === runId)),
     [toolEvents, runId],
+  )
+  const finished = useMemo(
+    () => [...runEvents].reverse().find((event) => event.event === 'finished'),
+    [runEvents],
+  )
+  const lookupResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'nslookup' && event.event === 'result'),
+    [runEvents],
   )
 
   const visible = useMemo(() => {
@@ -224,18 +238,85 @@ export function ToolsPage() {
 
           {visible.length === 0 ? (
             <p className="text-body text-muted">
-              {runEvents.length === 0 ? 'Waiting for outputâ€¦' : 'Nothing matches.'}
+              {runEvents.length === 0 ? 'Waiting for output…' : 'Nothing matches.'}
             </p>
           ) : (
-            <pre className="max-h-96 overflow-auto rounded-control bg-background p-3 font-mono text-body">
-              {visible.map(({ event, text }) => (
-                <div
-                  key={`${event.run_id}-${String(event.event)}-${String(event.sequence ?? event.hop ?? '')}`}
-                >
-                  {text}
+            <>
+              {lookupResult ? (
+                <div className="mb-3 rounded-control border border-border bg-background p-3 text-body">
+                  <p>
+                    <span className="text-muted">Query:</span> {lookupResult.query ?? '—'}
+                  </p>
+                  <p>
+                    <span className="text-muted">Addresses:</span>{' '}
+                    {lookupResult.addresses?.length ? lookupResult.addresses.join(', ') : 'none'}
+                  </p>
+                  <p className="text-label text-muted">
+                    {lookupResult.resolver ?? 'system DNS'} ·{' '}
+                    {lookupResult.lookup_ms === undefined
+                      ? 'lookup time unknown'
+                      : `${lookupResult.lookup_ms.toFixed(2)} ms`}
+                    {lookupResult.error ? ` · ${lookupResult.error}` : ''}
+                  </p>
                 </div>
-              ))}
-            </pre>
+              ) : null}
+
+              {finished ? (
+                <div className="mb-3 flex flex-wrap gap-2 text-label">
+                  <Badge tone={finished.ok === false || finished.reached === false ? 'down' : 'up'}>
+                    {finished.tool === 'nslookup'
+                      ? finished.ok
+                        ? 'Resolved'
+                        : 'Lookup failed'
+                      : finished.reached
+                        ? 'Destination reached'
+                        : 'Finished'}
+                  </Badge>
+                  {finished.sent !== undefined ? (
+                    <span className="rounded-full bg-background px-2 py-0.5">
+                      sent {finished.sent}
+                    </span>
+                  ) : null}
+                  {finished.received !== undefined ? (
+                    <span className="rounded-full bg-background px-2 py-0.5">
+                      received {finished.received}
+                    </span>
+                  ) : null}
+                  {finished.loss_pct !== undefined ? (
+                    <span className="rounded-full bg-background px-2 py-0.5">
+                      loss {finished.loss_pct.toFixed(1)}%
+                    </span>
+                  ) : null}
+                  {finished.min_rtt_ms !== null && finished.min_rtt_ms !== undefined ? (
+                    <span className="rounded-full bg-background px-2 py-0.5">
+                      min/avg/max {formatLatency(finished.min_rtt_ms)} /{' '}
+                      {formatLatency(finished.avg_rtt_ms ?? null)} /{' '}
+                      {formatLatency(finished.max_rtt_ms ?? null)}
+                    </span>
+                  ) : null}
+                  {finished.jitter_ms !== null && finished.jitter_ms !== undefined ? (
+                    <span className="rounded-full bg-background px-2 py-0.5">
+                      jitter {formatLatency(finished.jitter_ms)}
+                    </span>
+                  ) : null}
+                  {finished.duration_ms !== undefined ? (
+                    <span className="rounded-full bg-background px-2 py-0.5">
+                      {finished.duration_ms.toFixed(0)} ms total
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <pre className="max-h-96 overflow-auto rounded-control bg-background p-3 font-mono text-body">
+                {visible.map(({ event, text }) => (
+                  <div
+                    key={`${event.run_id}-${String(event.event)}-${String(event.sequence ?? event.hop ?? '')}-${event.at ?? ''}`}
+                  >
+                    {text}
+                  </div>
+                ))}
+              </pre>
+            </>
           )}
 
           {runEvents.some((event) => event.event === 'finished') ? (

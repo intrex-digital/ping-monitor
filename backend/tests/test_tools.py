@@ -160,8 +160,39 @@ def test_a_pathping_reports_sent_received_loss_and_latency() -> None:
     assert hops[0]["received"] == PATHING_PROBES
     assert hops[0]["loss_pct"] == 0
     assert hops[0]["avg_rtt_ms"] == 12.0
+    assert hops[0]["min_rtt_ms"] == 12.0
+    assert hops[0]["max_rtt_ms"] == 12.0
     assert collector.events[-1]["event"] == "finished"
     assert collector.events[-1]["reached"] is True
+
+
+def test_a_pathping_counts_partial_loss() -> None:
+    class CyclingPinger(ScriptedPinger):
+        def __init__(self) -> None:
+            super().__init__()
+            self.answers = [
+                PingResult.reply(10.0, address="10.0.0.1"),
+                PingResult.timeout(),
+                PingResult.reply(30.0, address="10.0.0.1"),
+                PingResult.timeout(),
+            ]
+
+        def ping(self, address: str, *, timeout_ms: int = 1000, ttl: int | None = None):
+            self.calls.append((address, ttl))
+            return self.answers.pop(0)
+
+    service = ToolService(CyclingPinger(), interval_seconds=0)
+    collector = Collector()
+
+    run(service.run_pathping("run-1", "10.0.0.1", collector.publish_tool))
+
+    hop = next(event for event in collector.events if event["event"] == "hop")
+    assert hop["sent"] == 4
+    assert hop["received"] == 2
+    assert hop["loss_pct"] == 50
+    assert hop["min_rtt_ms"] == 10.0
+    assert hop["max_rtt_ms"] == 30.0
+    assert hop["avg_rtt_ms"] == 20.0
 
 
 def test_an_nslookup_reports_every_address_and_the_lookup_time() -> None:
@@ -193,6 +224,28 @@ def test_an_nslookup_reports_every_address_and_the_lookup_time() -> None:
     ]
     assert collector.events[-1]["event"] == "finished"
     assert collector.events[-1]["found"] == 2
+
+
+def test_an_nslookup_failure_reports_the_reason() -> None:
+    def lookup(_host: str) -> NameLookup:
+        return NameLookup(
+            query="nowhere.invalid",
+            addresses=(),
+            duration_ms=2.25,
+            error="Name or service not known",
+        )
+
+    service = ToolService(ScriptedPinger(), lookup=lookup)
+    collector = Collector()
+
+    run(service.run_nslookup("run-1", "nowhere.invalid", collector.publish_tool))
+
+    result = next(event for event in collector.events if event["event"] == "result")
+    finished = next(event for event in collector.events if event["event"] == "finished")
+    assert result["addresses"] == []
+    assert result["error"] == "Name or service not known"
+    assert finished["ok"] is False
+    assert finished["found"] == 0
 
 
 def test_start_ping_returns_an_id_and_streams_to_the_hub() -> None:

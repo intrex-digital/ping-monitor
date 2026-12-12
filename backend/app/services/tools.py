@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import pairwise
 from typing import Any, Protocol
 
 from app.network.base import DEFAULT_TIMEOUT_MS, Pinger
@@ -253,7 +254,9 @@ class ToolService:
     async def run_ping(self, run_id: str, address: str, count: int, emit: EmitEvent) -> None:
         """Send `count` echo requests, one detailed line each."""
         started = time.monotonic()
+        started_at = datetime.now(UTC).isoformat()
         received = 0
+        rtts: list[float] = []
         emit(
             {
                 "run_id": run_id,
@@ -272,6 +275,8 @@ class ToolService:
             )
             if result.outcome is PingOutcome.REPLY:
                 received += 1
+                if result.rtt_ms is not None:
+                    rtts.append(result.rtt_ms)
             line = PingLine(
                 sequence=sequence,
                 outcome=result.outcome.value,
@@ -295,6 +300,12 @@ class ToolService:
                 "sent": count,
                 "received": received,
                 "loss_pct": round((count - received) / count * 100, 3),
+                "min_rtt_ms": min(rtts) if rtts else None,
+                "avg_rtt_ms": round(sum(rtts) / len(rtts), 2) if rtts else None,
+                "max_rtt_ms": max(rtts) if rtts else None,
+                "jitter_ms": _rtt_jitter(rtts),
+                "started_at": started_at,
+                "finished_at": datetime.now(UTC).isoformat(),
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),
             }
         )
@@ -302,6 +313,7 @@ class ToolService:
     async def run_traceroute(self, run_id: str, address: str, emit: EmitEvent) -> None:
         """Send echo requests with a rising hop limit until the destination answers."""
         started = time.monotonic()
+        started_at = datetime.now(UTC).isoformat()
         emit(
             {
                 "run_id": run_id,
@@ -316,6 +328,7 @@ class ToolService:
         reached = False
         received = 0
         hops = 0
+        rtts: list[float] = []
         for hop in range(1, MAX_HOPS + 1):
             hops = hop
             result = await asyncio.to_thread(
@@ -324,6 +337,8 @@ class ToolService:
             line = _hop_from(hop, result, timeout_ms=self._timeout_ms)
             if line.outcome in {"reply", "hop"}:
                 received += 1
+                if line.rtt_ms is not None:
+                    rtts.append(line.rtt_ms)
             emit({"run_id": run_id, "tool": "traceroute", **line.as_event()})
 
             if line.outcome == "reply":
@@ -342,6 +357,12 @@ class ToolService:
                 "hops": hops,
                 "sent": hops,
                 "received": received,
+                "loss_pct": round((hops - received) / hops * 100, 3) if hops else 0.0,
+                "min_rtt_ms": min(rtts) if rtts else None,
+                "avg_rtt_ms": round(sum(rtts) / len(rtts), 2) if rtts else None,
+                "max_rtt_ms": max(rtts) if rtts else None,
+                "started_at": started_at,
+                "finished_at": datetime.now(UTC).isoformat(),
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),
             }
         )
@@ -349,6 +370,7 @@ class ToolService:
     async def run_pathping(self, run_id: str, address: str, emit: EmitEvent) -> None:
         """Probe each hop several times and report loss and latency statistics."""
         started = time.monotonic()
+        started_at = datetime.now(UTC).isoformat()
         emit(
             {
                 "run_id": run_id,
@@ -363,6 +385,9 @@ class ToolService:
 
         reached = False
         hops = 0
+        total_sent = 0
+        total_received = 0
+        all_rtts: list[float] = []
         for hop in range(1, MAX_HOPS + 1):
             hops = hop
             results: list[PingResult] = []
@@ -379,6 +404,10 @@ class ToolService:
                     await asyncio.sleep(self._interval_seconds / PATHING_PROBES)
 
             line = _pathping_from(hop, results, timeout_ms=self._timeout_ms)
+            total_sent += line.sent
+            total_received += line.received
+            if line.avg_rtt_ms is not None:
+                all_rtts.append(line.avg_rtt_ms)
             emit({"run_id": run_id, "tool": "pathping", **line.as_event()})
             if line.outcome == "reply":
                 reached = True
@@ -394,6 +423,16 @@ class ToolService:
                 "reached": reached,
                 "hops": hops,
                 "probes": PATHING_PROBES,
+                "sent": total_sent,
+                "received": total_received,
+                "loss_pct": round((total_sent - total_received) / total_sent * 100, 3)
+                if total_sent
+                else 0.0,
+                "min_rtt_ms": min(all_rtts) if all_rtts else None,
+                "avg_rtt_ms": round(sum(all_rtts) / len(all_rtts), 2) if all_rtts else None,
+                "max_rtt_ms": max(all_rtts) if all_rtts else None,
+                "started_at": started_at,
+                "finished_at": datetime.now(UTC).isoformat(),
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),
             }
         )
@@ -435,6 +474,11 @@ class ToolService:
                 "event": "finished",
                 "ok": result.ok,
                 "found": len(result.addresses),
+                "query": result.query,
+                "addresses": list(result.addresses),
+                "error": result.error,
+                "lookup_ms": result.duration_ms,
+                "at": datetime.now(UTC).isoformat(),
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),
             }
         )
@@ -534,6 +578,13 @@ def _responded(result: PingResult) -> bool:
         and result.status is not None
         and result.status != IP_REQ_TIMED_OUT
     )
+
+
+def _rtt_jitter(values: list[float]) -> float | None:
+    if len(values) < 2:
+        return None
+    differences = [abs(right - left) for left, right in pairwise(values)]
+    return round(sum(differences) / len(differences), 2)
 
 
 def _pathping_from(hop: int, results: list[PingResult], *, timeout_ms: int) -> PathpingLine:
