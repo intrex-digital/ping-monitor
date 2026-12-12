@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+﻿import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { Badge, Button, Card, Input } from '@/components'
@@ -103,7 +103,7 @@ export function ToolsPage() {
   }
 
   return (
-    <div className="flex w-full max-w-4xl flex-col gap-4">
+    <div className="flex w-full flex-col gap-4">
       <Card>
         <form className="flex flex-wrap items-end gap-3" onSubmit={handleSubmit}>
           <div className="w-64">
@@ -173,7 +173,7 @@ export function ToolsPage() {
 
           {visible.length === 0 ? (
             <p className="text-body text-muted">
-              {runEvents.length === 0 ? 'Waiting for output…' : 'Nothing matches.'}
+              {runEvents.length === 0 ? 'Waiting for outputâ€¦' : 'Nothing matches.'}
             </p>
           ) : (
             <pre className="max-h-96 overflow-auto rounded-control bg-background p-3 font-mono text-body">

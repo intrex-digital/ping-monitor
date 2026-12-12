@@ -1,7 +1,7 @@
 # Releasing PingMonitor
 
 The release artifact is **`installer/output/PingMonitor-Setup.exe`** (about 75 MB as built for
-1.1.5). It contains the web UI, the Python application, the monitor engine, PostgreSQL 17, the WinSW
+1.1.6). It contains the web UI, the Python application, the monitor engine, PostgreSQL 17, the WinSW
 service wrapper and the Visual C++ redistributable, so a user needs nothing else installed.
 
 ## Build it
@@ -53,11 +53,11 @@ git. `build-installer.ps1` fetches `vc_redist.x64.exe` when it is missing.
 ## Publish it on GitHub
 
 ```powershell
-git tag -a v1.1.5 -m "PingMonitor 1.1.5"
+git tag -a v1.1.6 -m "PingMonitor 1.1.6"
 git push origin main --tags
-gh release create v1.1.5 installer/output/PingMonitor-Setup.exe `
-  --title "PingMonitor 1.1.5" `
-  --notes-file docs/RELEASE-NOTES-1.1.5.md
+gh release create v1.1.6 installer/output/PingMonitor-Setup.exe `
+  --title "PingMonitor 1.1.6" `
+  --notes-file docs/RELEASE-NOTES-1.1.6.md
 ```
 
 Without the GitHub CLI, create the release in the browser and attach the file.

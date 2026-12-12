@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+﻿import { useQuery } from '@tanstack/react-query'
 
 import { PublicTopBar } from '@/app/TopBar'
 import { Button } from '@/components'
@@ -57,7 +57,7 @@ export function PublicViewPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <PublicTopBar title="Public status" />
+      <PublicTopBar />
 
       <main className="mx-auto w-full max-w-[1600px] flex-1 p-3 sm:p-4 lg:p-5">
         <p className="mb-3 flex flex-wrap items-center gap-3 text-label text-muted">
@@ -71,7 +71,7 @@ export function PublicViewPage() {
           </span>
         </p>
 
-        {status.isPending ? <p className="text-body text-muted">Loading the host status…</p> : null}
+        {status.isPending ? <p className="text-body text-muted">Loading the host statusâ€¦</p> : null}
 
         {status.isError ? (
           <div className="flex flex-col items-start gap-3">
@@ -136,9 +136,9 @@ export function PublicViewPage() {
                         {formatPercent(host.loss_percent)}
                       </td>
                       <td className="border-r border-grid-border px-3 tabular-nums">
-                        {at === null ? '—' : formatStopwatch(duration(host, at))}
+                        {at === null ? 'â€”' : formatStopwatch(duration(host, at))}
                       </td>
-                      <td className="px-3 tabular-nums">{at === null ? '—' : formatClock(at)}</td>
+                      <td className="px-3 tabular-nums">{at === null ? 'â€”' : formatClock(at)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -169,7 +169,7 @@ export function PublicViewPage() {
                   <div className="flex justify-between gap-3 text-label">
                     <span className="text-muted">Status duration</span>
                     <span className="tabular-nums">
-                      {at === null ? '—' : formatStopwatch(duration(host, at))}
+                      {at === null ? 'â€”' : formatStopwatch(duration(host, at))}
                     </span>
                   </div>
                 </li>

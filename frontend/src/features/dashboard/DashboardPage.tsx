@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { AppLayout } from '@/app/AppLayout'
 import { Button, Dialog } from '@/components'
@@ -88,7 +88,7 @@ export function DashboardPage() {
   }
 
   return (
-    <AppLayout title="Dashboard">
+    <AppLayout>
       <div className="flex flex-col gap-3">
         <p ref={announcementRef} className="sr-only" role="status" aria-live="polite" />
 
@@ -107,7 +107,7 @@ export function DashboardPage() {
           resettingAll={resetAll.isPending}
         />
 
-        {hosts.isPending ? <p className="text-body text-muted">Loading hosts…</p> : null}
+        {hosts.isPending ? <p className="text-body text-muted">Loading hostsâ€¦</p> : null}
 
         {hosts.isError ? (
           <div className="flex flex-col items-start gap-3">
@@ -147,7 +147,7 @@ export function DashboardPage() {
 
         {hosts.isSuccess && hosts.data.length > 0 && visible.length === 0 ? (
           <div className="rounded-card border border-border bg-surface p-6">
-            <p className="text-body">No hosts match “{search}”.</p>
+            <p className="text-body">No hosts match â€œ{search}â€.</p>
             <Button variant="secondary" className="mt-3" onClick={() => setSearch('')}>
               Clear search
             </Button>

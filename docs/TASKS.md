@@ -131,6 +131,8 @@ Tasks are in dependency order.
   without reading the protected configuration. *Done: compiling test plus a 16/16 end-to-end run.*
 - [x] **TASK-055** Support unattended installation (`/ADDRESS`, `/PORT`, `/PASSFILE`) and capture every
   installer script's output. *Done: used for the verified install on this machine.*
+- [x] **TASK-061** Simplify the top bar: brand only, no page name; public variant only **Go to
+  Console**; restore full width on Settings and Tools. *Done and checked on screen.*
 - [x] **TASK-060** Make the public status page the landing page, add **Go to Console**, move Settings
   to its own page and put one shared top bar on every page. *Done and checked on screen.*
 - [x] **TASK-058** Convert the console to a single-page application without a sidebar: full-width top

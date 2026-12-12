@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 12 December 2026
-**Version:** 1.1.5
+**Version:** 1.1.6
 
 ## Current Status
 
@@ -17,9 +17,15 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.1.5` is published with `PingMonitor-Setup.exe` (78,224,791 bytes, SHA-256
-`ab583088d3704d523e331b47dd1b9db7abfc430c063f46f33a9acdf1e3eca401`) and installed on this machine.
-`v1.1.4` introduced the single-page console; earlier releases are superseded.
+**Release state:** `v1.1.6` is published with `PingMonitor-Setup.exe` (78,233,072 bytes, SHA-256
+`6ecfdd59bcb929f1fb9990f829d27138c59baf69116646a2efef6c71b8387f70`) and installed on this machine.
+`v1.1.5` made the public page the landing page; earlier releases are superseded.
+
+### 1.1.6: top bar and page width
+
+The top bar shows only the **PingMonitor** brand; the page name beside it was removed and the active
+section link identifies the page. The public variant now shows only **Go to Console** (no section
+links). Settings and Tools use the full page width again.
 
 ### 1.1.5: public landing, Settings page, shared top bar
 

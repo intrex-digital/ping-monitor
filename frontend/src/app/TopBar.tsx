@@ -14,7 +14,7 @@ interface Destination {
   end?: boolean
 }
 
-/** Every page lists the same destinations, so a person can move anywhere from anywhere. */
+/** The signed-in bar lists every section, so a person can move anywhere from anywhere. */
 const DESTINATIONS: Destination[] = [
   { to: '/', label: 'Public', icon: Eye, end: true },
   { to: '/console', label: 'Console', icon: LayoutDashboard },
@@ -27,39 +27,43 @@ const LINK =
   'inline-flex h-9 items-center gap-1.5 rounded-control px-2.5 text-body hover:bg-background'
 
 interface FrameProps {
-  title: string
   home: string
   right: ReactNode
+  sections?: boolean
 }
 
-/** The shared header: brand, page title, the same five destinations, and a page-specific action. */
-function TopBarFrame({ title, home, right }: FrameProps) {
+/**
+ * The shared header. The brand is the page identity; there is no second page name beside it. The
+ * signed-in variant adds the section links, the public variant keeps only its one action.
+ */
+function TopBarFrame({ home, right, sections = false }: FrameProps) {
   return (
     <header className="border-b border-border bg-surface">
       <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
-        <Link to={home} className="text-section-title font-semibold text-primary">
+        <Link to={home} className="text-page-title font-semibold text-primary">
           PingMonitor
         </Link>
-        <h1 className="text-page-title leading-none">{title}</h1>
 
-        <nav
-          aria-label="Sections"
-          className="order-3 flex w-full flex-wrap gap-0.5 sm:order-none sm:ml-2 sm:w-auto"
-        >
-          {DESTINATIONS.map((destination) => (
-            <NavLink
-              key={destination.to}
-              to={destination.to}
-              end={destination.end}
-              className={({ isActive }) =>
-                `${LINK} ${isActive ? 'bg-background font-medium text-primary' : 'text-ink'}`
-              }
-            >
-              <destination.icon aria-hidden="true" className="size-4" />
-              {destination.label}
-            </NavLink>
-          ))}
-        </nav>
+        {sections ? (
+          <nav
+            aria-label="Sections"
+            className="order-3 flex w-full flex-wrap gap-0.5 sm:order-none sm:w-auto"
+          >
+            {DESTINATIONS.map((destination) => (
+              <NavLink
+                key={destination.to}
+                to={destination.to}
+                end={destination.end}
+                className={({ isActive }) =>
+                  `${LINK} ${isActive ? 'bg-background font-medium text-primary' : 'text-ink'}`
+                }
+              >
+                <destination.icon aria-hidden="true" className="size-4" />
+                {destination.label}
+              </NavLink>
+            ))}
+          </nav>
+        ) : null}
 
         <div className="ml-auto flex items-center gap-2">{right}</div>
       </div>
@@ -67,8 +71,8 @@ function TopBarFrame({ title, home, right }: FrameProps) {
   )
 }
 
-/** The signed-in header: connection state, account and sign out. */
-export function AdminTopBar({ title }: { title: string }) {
+/** The signed-in header: section links, connection state, account and sign out. */
+export function AdminTopBar() {
   const session = useSession()
   const isConnected = useLiveConnected()
   const queryClient = useQueryClient()
@@ -82,8 +86,8 @@ export function AdminTopBar({ title }: { title: string }) {
 
   return (
     <TopBarFrame
-      title={title}
       home="/console"
+      sections
       right={
         <>
           <span
@@ -118,11 +122,10 @@ export function AdminTopBar({ title }: { title: string }) {
   )
 }
 
-/** The public header: anyone can read this page, and the console is one button away. */
-export function PublicTopBar({ title }: { title: string }) {
+/** The public header: the brand and the single way into the console. */
+export function PublicTopBar() {
   return (
     <TopBarFrame
-      title={title}
       home="/"
       right={
         <Link

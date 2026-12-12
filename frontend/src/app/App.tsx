@@ -1,4 +1,4 @@
-import { QueryClientProvider } from '@tanstack/react-query'
+﻿import { QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import type { ReactNode } from 'react'
 
@@ -57,7 +57,7 @@ export function App() {
             path="/settings"
             element={
               <Console>
-                <AppLayout title="Settings">
+                <AppLayout>
                   <SettingsPage />
                 </AppLayout>
               </Console>
@@ -67,7 +67,7 @@ export function App() {
             path="/tools"
             element={
               <Console>
-                <AppLayout title="Tools">
+                <AppLayout>
                   <ToolsPage />
                 </AppLayout>
               </Console>

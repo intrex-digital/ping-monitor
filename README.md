@@ -16,7 +16,7 @@ When it finishes, the dashboard is at `http://localhost:59698/` and monitoring r
 service, so it continues with nobody signed in and after a reboot.
 
 What the first screens look like, what the installer does, and the known limitations are in
-[docs/RELEASE-NOTES-1.1.5.md](docs/RELEASE-NOTES-1.1.5.md). To use the product, read
+[docs/RELEASE-NOTES-1.1.6.md](docs/RELEASE-NOTES-1.1.6.md). To use the product, read
 [docs/USER-GUIDE.md](docs/USER-GUIDE.md). To build the installer yourself, see
 [docs/RELEASING.md](docs/RELEASING.md).
 

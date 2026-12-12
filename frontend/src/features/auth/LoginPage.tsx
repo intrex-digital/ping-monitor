@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query'
+﻿import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -54,7 +54,7 @@ export function LoginPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <PublicTopBar title="Sign in" />
+      <PublicTopBar />
       <main className="flex flex-1 items-center justify-center p-4">
         <Card className="w-full max-w-sm">
           <h1 className="text-page-title">PingMonitor</h1>

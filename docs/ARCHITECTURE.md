@@ -50,8 +50,9 @@ The UI is a single-page application with a shared top bar and no sidebar:
 | `/view` | none | Alias of `/` |
 | `/login` | none | Sign in; returns to `/console` |
 
-Every page shares one top bar with links to Public, Console, Logs, Settings and Tools. The public
-variant shows **Go to Console**; the signed-in variant shows the live indicator, account and Sign out.
+Every page shares one top bar. The signed-in variant links Public, Console, Logs, Settings and Tools
+and shows the live indicator, account and Sign out. The public variant shows only the brand and
+**Go to Console**.
 The session-protected pages use the live WebSocket; the public page polls `GET /api/view` instead, so
 an anonymous visitor never opens an authenticated socket. Add/Edit host, Import and host detail are
 dialogs on `/console`; Settings and Tools are pages, like Logs.

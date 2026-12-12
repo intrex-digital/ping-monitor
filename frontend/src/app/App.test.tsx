@@ -24,7 +24,7 @@ describe('App', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: 'Public status' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'PingMonitor' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Go to Console' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
   })

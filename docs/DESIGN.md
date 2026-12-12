@@ -107,8 +107,9 @@ All buttons have hover, focus, disabled and loading states.
 
 ## Layout
 
-- One full-width top bar on every page: brand, page title, Public, Console, Logs, Settings, Tools, and
-  either **Go to Console** or the Live indicator/account/Sign out. There is no sidebar.
+- One full-width top bar on every page: the **PingMonitor** brand, then either the section links
+  (Public, Console, Logs, Settings, Tools) plus the Live indicator/account/Sign out, or — on the
+  public page — only **Go to Console**. The brand is the page identity; there is no second page name.
 - The console is a single page: Add/Edit host, Import, host detail and the confirmations are dialogs;
   Settings and Tools are pages; Export downloads a file. Only Logs, Settings and Tools are separate
   routes.
