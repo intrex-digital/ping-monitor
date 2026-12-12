@@ -324,6 +324,8 @@ run, the 24-hour soak and a browser-driven end-to-end suite.
   1.1.2 fixes the three causes found in the logs; if a future failure appears, the dialog now shows the
   actual PostgreSQL or service log and the files are copied to `%ProgramData%\PingMonitor\logs`.
 - The UI has no Playwright suite. `qa_smoke.py` covers the API and WebSocket, not the rendered screens.
+- `/view` is public by design: anyone who can reach the HTTP port sees the monitored hostnames and
+  their state. Do not expose the port beyond a trusted network (ADR-018).
 - The 24-hour 500-host soak has not been run.
 - The UI bundle is a single 757 kB chunk because Recharts is imported eagerly.
 - `ping_hourly` is not exposed; the API's longest statistics window is 7 days.
