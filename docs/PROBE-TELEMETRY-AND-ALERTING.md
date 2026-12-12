@@ -1,7 +1,7 @@
 # Probe Telemetry and Alerting — Technical Design
 
-**Status:** Partially implemented — migration `0002` and the legacy backfill command are in place.
-Scheduler, ingestion, rollups, evaluation, API and UI are not implemented.
+**Status:** Partially implemented — migration `0002`, the legacy backfill and the local scheduler/worker
+are in place. TCP/UDP protocols, ingestion, rollups, evaluation, API and UI are not implemented.
 **Date:** 12 December 2026
 **Scope:** Version 2 of PingMonitor: immutable probe samples, rollups, distributed workers and stateful
 alert evaluation.
@@ -15,7 +15,8 @@ telemetry. The existing tables remain during the migration.
 | Design and ADR-019…024 | complete |
 | Migration `0002`: tables, partition helpers, seed worker and rules | complete (TASK-063) |
 | Backfill from 1.1.x | complete (TASK-064) |
-| Scheduler, workers, ingestion, rollups, evaluator, API/UI, retention | not started (TASK-065…070) |
+| Scheduler, local worker and leases | complete (TASK-065) |
+| TCP/UDP probes, ingestion, rollups, evaluator, API/UI, retention | not started (TASK-066…070) |
 
 `PingMonitor.exe --backfill-v2` copies hosts, raw results, hourly rollups and outage events in one
 transaction. By default it holds `SHARE ROW EXCLUSIVE` locks on the legacy tables and ping partitions,
@@ -24,6 +25,12 @@ is idempotent and has `--verify-only` and a deliberate `--no-freeze` escape hatc
 one transaction, plan a maintenance window: on a full 14-day raw table the writer is blocked for the
 duration of the copy. Run `--verify-only` afterwards while still frozen if an independent confirmation
 is needed.
+
+The new `ProbeScheduler` gives every target its own interval, spreads new targets deterministically
+inside their interval and applies an 8% deterministic jitter per round. `LocalProbeWorker` dispatches
+up to a bounded concurrency, takes a per-target lease with a TTL longer than the probe timeout, runs the
+probe in a thread, hands the result to a callback and reschedules. It is not started by the service
+yet: TASK-067 supplies the ingestion callback and the cutover; the 1.1.x engine remains active.
 
 The schema and backfill are additive and are not used by the 1.1.x runtime yet; the old tables are
 still authoritative and receive all new write traffic. `alembic check` reports no difference between

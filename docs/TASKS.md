@@ -162,8 +162,10 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
   verify counts and checksums. *Done: `--backfill-v2` (idempotent, default freeze, `--verify-only`),
   mapping + checksum verification, integration tests, and a rerun test. The command is one transaction;
   the runtime still writes legacy tables until TASK-067.*
-- [ ] **TASK-065** Scheduler with per-target intervals, jitter, bounded concurrency and leases; one
-  local worker. *Not started.*
+- [x] **TASK-065** Scheduler with per-target intervals, jitter, bounded concurrency and leases; one
+  local worker. *Done: `ProbeScheduler`, `LocalProbeWorker`, `LeaseManager`/`ProbeLeaseRepository`,
+  target loader; unit/integration tests for intervals, jitter, concurrency, lease contention/expiry.
+  Not started by the service yet; ingestion is TASK-067.*
 - [ ] **TASK-066** TCP-connect and bounded UDP probe implementations beside ICMP, with DNS timing and
   protocol-specific timeouts. *Not started.*
 - [ ] **TASK-067** Ingestion writer + 1-minute/1-hour rollup builder with idempotency, late samples and

@@ -116,8 +116,10 @@ release.
 ## 8. Version 2 Probe Telemetry and Alerts (schema landed, runtime not implemented)
 
 These cases define acceptance for the design in `PROBE-TELEMETRY-AND-ALERTING.md`. The migration/schema
-tests (`tests/test_migration_0002.py`) and the backfill tests (`tests/test_backfill.py`) exist; the
-probe, rollup, scheduler, alert and UI cases remain pending until the corresponding runtime tasks land.
+tests (`tests/test_migration_0002.py`), the backfill tests (`tests/test_backfill.py`), and the
+scheduler/worker/lease tests (`tests/monitor/test_probe_scheduler.py`,
+`tests/monitor/test_probe_worker.py`, `tests/test_lease_repository.py`) exist; the probe protocol,
+rollup, scheduler, alert and UI cases remain pending until the corresponding runtime tasks land.
 
 | Done | ID | Test | Expected result | Type |
 |---|---|---|---|---|

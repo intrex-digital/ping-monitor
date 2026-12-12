@@ -167,7 +167,7 @@ or remove a host, reset statistics or read the outage log. Because the deploymen
 app over HTTP (ADR-010), the exposure is the same one the login page already has.
 
 ## ADR-019: Raw probe samples are immutable and rollups are separate
-**Status:** Accepted (12 December 2026) — schema landed; runtime pending
+**Status:** Accepted (12 December 2026) — schema and backfill landed; runtime pending
 **Context:** The current `ping_results` and `ping_hourly` tables answer simple questions but cannot
 support exact spike inspection, p95/p99, jitter, per-worker history, or a 2-year trend without scanning
 raw rows. Updating a sample after the fact would also make charts and incidents irreproducible.
@@ -180,7 +180,7 @@ recomputing. Queries must state whether they read raw or a rollup. Retention mus
 before its rollup exists.
 
 ## ADR-020: `targets` is canonical; `hosts` is a compatibility view
-**Status:** Accepted (12 December 2026) — schema landed; runtime pending
+**Status:** Accepted (12 December 2026) — schema and backfill landed; runtime pending
 **Context:** The requested model needs protocol, port, per-target interval/timeout, payload, DF, DSCP,
 site, subnet, tags and worker assignment. The current `hosts` table has none of those and is referenced
 by `ping_results`, `ping_hourly` and `status_events`.
@@ -192,7 +192,7 @@ at stage 3 of the migration, after the backfill.
 view and legacy tables is a later, irreversible release gated on a backup and a parallel run.
 
 ## ADR-021: Lease-based scheduling, one local worker first
-**Status:** Accepted (12 December 2026) — schema landed; runtime pending
+**Status:** Accepted (12 December 2026) — local scheduler and leases landed; remote deferred
 **Context:** The scheduler, probe executor, writer and evaluator must be decoupled, and a second worker
 must not probe the same target concurrently. A message broker is not justified for a single Windows
 service and would add an offline dependency.
@@ -206,7 +206,7 @@ assumption between workers. A remote worker protocol and token/mTLS enrollment a
 (ADR-024).
 
 ## ADR-022: Alerting uses durable trigger/clear hysteresis and incidents
-**Status:** Accepted (12 December 2026) — schema landed; runtime pending
+**Status:** Accepted (12 December 2026) — schema and backfill landed; runtime pending
 **Context:** A single failed ping is common and must not page anyone. Down/Up transitions need windows,
 minimum sample counts, separate clear conditions, maintenance/dependency suppression and a stable
 incident identity across restarts.
@@ -220,7 +220,7 @@ does not deliver notifications in this design; notification channels remain a se
 suppressed incident is visible as suppressed, not silently dropped.
 
 ## ADR-023: Tiered retention by partition drop
-**Status:** Accepted (12 December 2026) — schema landed; runtime pending
+**Status:** Accepted (12 December 2026) — schema and backfill landed; runtime pending
 **Context:** At 500 targets and 5 s, raw samples reach ~121 M rows in 14 days. Deleting rows in place
 would bloat the table and block ingestion; keeping everything forever is not affordable.
 **Decision:** Raw samples 14 days (daily partitions), 1-minute rollups 90 days (daily partitions),
@@ -232,7 +232,7 @@ creation is a required operational job; a missing partition fails ingestion for 
 silently losing rows.
 
 ## ADR-024: Remote workers authenticate per worker; enrollment is deferred
-**Status:** Accepted (12 December 2026) — schema landed; runtime pending
+**Status:** Accepted (12 December 2026) — schema and backfill landed; runtime pending
 **Context:** `probe_workers` exists so a later release can place probes at other sites. A shared
 administrator password or an unauthenticated worker endpoint would let any host inject samples or claim
 targets.

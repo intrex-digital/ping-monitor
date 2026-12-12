@@ -98,7 +98,8 @@ failed ping with its reason. Version 1 supports IPv4.
 The v1 engine above remains the shipped path. Version 2 replaces its storage and adds an evaluator; the
 full design is in [`PROBE-TELEMETRY-AND-ALERTING.md`](PROBE-TELEMETRY-AND-ALERTING.md) with
 ADR-019…024. Migration `0002` has added the schema and seeded the local worker/rules; the
-`--backfill-v2` command copies the legacy data. The scheduler, ingestion, evaluator and UI are still to
+`--backfill-v2` command copies the legacy data. The v2 scheduler, local worker and lease manager are
+implemented and tested but not started by the service; ingestion and the writer cutover are still to
 come, so 1.1.x keeps writing the old tables.
 
 The pipeline separates four responsibilities:
