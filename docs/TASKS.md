@@ -188,3 +188,18 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
   with the raw-rollup guard and row retention, `--shadow-compare`, guarded `--retire-legacy`, and a
   synthetic 500-target load harness. The 24-hour 500-target run still needs a dedicated soak window; a
   short smoke run passed.*
+
+## Phase 13 — Path diagnostics (documentation gate complete)
+
+- [ ] **TASK-071** Migration `0004`: `trace_runs`, `trace_hops`, `diagnostic_jobs`, indexes, retention
+  and ORM models.
+- [ ] **TASK-072** Path probe engine: ICMP/UDP/TCP MTR, per-hop statistics, rate-limit heuristic,
+  path hash, PMTUD, TCP timing, reverse DNS/ASN enrichment.
+- [ ] **TASK-073** Diagnostic job queue and API with interactive/scheduled limits, deadlines, audit,
+  cancellation and retention.
+- [ ] **TASK-074** Tools UI: path-diagnostics panel, hop table, PMTUD table, ASN/DNS, path-change
+  evidence and target trace history.
+- [ ] **TASK-075** Evaluator auto-capture on Down/quality incidents, route-change annotation and MTU
+  blackhole finding, plus soak/load validation.
+
+Design: `PATH-DIAGNOSTICS.md`; ADR-026…029.

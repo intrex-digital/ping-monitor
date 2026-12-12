@@ -143,8 +143,7 @@ design is in `PROBE-TELEMETRY-AND-ALERTING.md` and ADR-019…025.
 
 ### Version 2 measurable targets
 
-- 500 targets at 5 s ingest without backlog; a slow target does not delay healthy targets.
-- A true 30-second outage opens exactly one Down incident within 15–20 s; one lost packet opens none.
+- 500 targets at 5 s ingest without backlog; a slow target does not delay healthy targets.- A true 30-second outage opens exactly one Down incident within 15–20 s; one lost packet opens none.
 - A 7-day chart uses 1-minute rollups and answers in under 300 ms.
 - A database outage of 5 minutes does not stop probing; buffered samples are written on recovery or the
   drop counter is visible.
@@ -155,6 +154,27 @@ design is in `PROBE-TELEMETRY-AND-ALERTING.md` and ADR-019…025.
 Email/SMS/chat/webhook delivery, IPv6, SNMP/HTTP checks, multiple user roles and a remote-worker
 enrollment UI remain out of scope for the first v2 implementation. TCP/UDP and multiple vantage points
 move from “out of scope” to “version 2”, but are staged as described in the technical design.
+
+## Path Diagnostics Direction — MTR, PMTUD and Enrichment (Proposed)
+
+The technical design is in `PATH-DIAGNOSTICS.md` and ADR-026…029. This is additive to the v2 probe
+program; the normal ping path and uptime metric are unchanged.
+
+Goals:
+
+- Trace a path with ICMP, UDP high-port or TCP-SYN probes.
+- Run MTR-style repeated probes with per-hop loss, last/avg/best/worst RTT and jitter.
+- Flag probable control-plane rate-limiting when a lossy hop is followed by a clean hop.
+- Persist path hashes and hop responders so ECMP and route changes can be compared across runs.
+- Run PMTUD with DF and record fragmentation-needed versus blackhole, plus TCP handshake timing.
+- Enrich public hops with cached reverse DNS and ASN/org where enabled.
+- Queue interactive diagnostics separately from ping work, with per-target/per-worker limits, audit
+  and short deadlines.
+- Automatically capture an MTR snapshot when a Down or quality incident opens, and annotate route
+  change / MTU blackhole evidence.
+
+Non-goals: packet capture, BGP looking-glass integration, IPv6, and running the web/API process with
+raw-socket privileges.
 
 ## Success Criteria
 

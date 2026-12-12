@@ -189,3 +189,20 @@ These cover the defects found after 1.0.2. `Auto` unless marked.
 
 `Auto` means the test exists and passes in CI. The `Manual` rows are the clean-VM checks in
 `docs/RELEASING.md`.
+
+## 9. Path Diagnostics (planned)
+
+Acceptance cases from `PATH-DIAGNOSTICS.md`:
+
+- `PATH-01` ICMP MTR returns per-hop sent/received/loss/RTT/jitter and a path hash.
+- `PATH-02` A lossy hop followed by a clean hop is flagged probable control-plane rate limit; raw loss
+  remains visible.
+- `PATH-03` UDP and TCP-SYN modes either return hop evidence or an explicit capability error; no hang.
+- `PATH-04` ECMP responders are retained; a changed path hash is visible across runs.
+- `PATH-05` PMTUD distinguishes fragmentation-needed from a timeout blackhole and flags
+  1200-ok/1500-fail.
+- `PATH-06` TCP SYN-to-SYN-ACK timing is separate from ICMP and distinguishes refused/timeout.
+- `PATH-07` Reverse DNS/ASN failures leave null fields and do not fail a run.
+- `PATH-08` Per-target/per-worker limits, queue cap, deadlines and cancellation hold.
+- `PATH-09` Auto-capture creates one MTR per incident window and links it to the incident.
+- `PATH-10` Existing ping/tools behaviour is unchanged when path diagnostics are disabled.

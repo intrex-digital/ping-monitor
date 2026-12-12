@@ -168,6 +168,20 @@ not part of 1.1.x.
 | `target_baselines` | 7-day median used by latency rules | Current |
 | `probe_leases` | Duplicate-probe prevention | Expired rows pruned |
 
+### Planned path diagnostics
+
+`PATH-DIAGNOSTICS.md` (ADR-026…029) adds separate diagnostic tables so MTR/PMTUD history does not
+enter the high-frequency sample stream:
+
+| Table | Contents | Retention |
+|---|---|---|
+| `trace_runs` | MTR/PMTUD run metadata, protocol, port, packet size, path hash, status | 90 days |
+| `trace_hops` | Per-hop responders, ASN/DNS, sent/received/loss, RTT and jitter | 90 days |
+| `diagnostic_jobs` | Interactive/scheduled job queue, requester, parameters, summary | 90 days |
+
+Interactive runs use a separate bounded queue from the scheduled ping/path work. Raw socket/TTL
+capability stays in the probe worker; the API only enqueues and reads results.
+
 Raw sample volume at 500 targets and 5 s is ~8.6 M/day; the tiered retention and capacity estimate are
 in the design document.
 
@@ -191,7 +205,9 @@ in the design document.
 
 The version 2 design adds `/api/targets`, `/api/targets/{id}/samples`, `/api/targets/{id}/series`,
 `/api/alerts/rules`, `/api/alerts/incidents` and `/api/health/engine`; `/api/hosts` remains an alias
-during migration. See `PROBE-TELEMETRY-AND-ALERTING.md`.
+during migration. Path diagnostics add `/api/diagnostics/*` and target trace history; the existing
+`/api/tools/*` endpoints remain the simple interactive tools. See `PROBE-TELEMETRY-AND-ALERTING.md`
+and `PATH-DIAGNOSTICS.md`.
 | `GET /api/health` | Session-protected API liveness |
 | `GET /healthz` | Loopback-only readiness: database and engine |
 

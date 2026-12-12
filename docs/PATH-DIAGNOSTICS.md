@@ -1,0 +1,279 @@
+# Path Diagnostics: MTR, PMTUD, TCP and Route Evidence
+
+**Status:** Proposed — documentation gate for the path-diagnostics work. No schema or runtime code
+changes are made until this document, the ADRs and the task/test updates are reviewed.
+**Date:** 12 December 2026
+**Related:** `PROBE-TELEMETRY-AND-ALERTING.md`, ADR-019…025, TASK-071…075.
+
+## 1. Problem
+
+ICMP ping tells whether a target answers, but not why it does not. When a target degrades, support
+needs path evidence from the same moment: which hop changed, whether loss is real or ICMP
+rate-limiting, whether a firewall blocks ICMP/UDP but permits TCP, whether an MTU blackhole exists,
+and what the reverse DNS/ASN of the path is.
+
+The existing traceroute tool is one-shot ICMP with one probe per hop and stores nothing. It cannot
+compare runs, see ECMP, or distinguish a congested hop from a router that rate-limits TTL-expired
+messages.
+
+## 2. Goals and non-goals
+
+Goals:
+
+- ICMP, UDP high-port and TCP-SYN path probes, with per-hop statistics over repeated probes.
+- MTR-style runs: per-hop sent/received/loss, last/avg/best/worst RTT and jitter.
+- A heuristic that labels apparent loss at hop *k* as probable control-plane rate-limiting when hop
+  *k+1* or the destination is healthy.
+- ECMP/path-change evidence from next-hop IPs and a path hash.
+- PMTUD with DF and increasing payload sizes; flag an MTU blackhole / fragmentation-needed path.
+- TCP handshake timing separated from ICMP RTT.
+- Reverse DNS and ASN/org enrichment for public hops, cached and bounded.
+- Persistent `trace_runs`/`trace_hops` plus `diagnostic_jobs` for on-demand and scheduled runs.
+- Rate-limited interactive execution that cannot block the high-frequency monitor.
+
+Non-goals:
+
+- A full packet-capture/SPAN product, BGP looking-glass integration or continuous per-hop telemetry.
+- Running as a privileged root/Administrator web process. Raw-socket capability stays in the probe
+  worker; the API only queues work.
+- Guaranteed ASN accuracy. ASN data is enrichment, not an alerting input.
+- IPv6 in this stage (the probe layer is IPv4).
+
+## 3. Protocol modes
+
+| Mode | Probe | Port | Use |
+|---|---|---|---|
+| `icmp` | ICMP echo with rising TTL | — | Default path; matches the ping engine |
+| `udp` | UDP datagram to a high port (default 33434+hop) with rising TTL | configurable | Classic traceroute when ICMP echo is filtered |
+| `tcp` | TCP SYN to a target port (default 80/443) with rising TTL | required | Firewalls that permit only service ports; also gives SYN/SYN-ACK timing |
+
+TCP mode needs a raw socket capable of reading the SYN-ACK/ICMP error and matching them to the
+attempt. The Windows probe worker may use a raw socket or a bounded connect-per-hop fallback; the
+fallback reports only the destination handshake time, not intermediate TTL hop identities. The run
+records which implementation was used (`probe_impl`).
+
+All modes share:
+
+- a maximum of 30 hops, a per-probe timeout and a total run deadline (15 s interactive, 60 s
+  scheduled);
+- bounded payload (default 32 bytes, maximum 1400 bytes) and DF option where the platform allows it;
+- source address/interface selection recorded in the run metadata;
+- no external shell process.
+
+## 4. MTR computation
+
+For each hop, send `probes_per_hop` (default 3, maximum 10) attempts spaced by `probe_interval_ms`.
+Aggregate from the *received* responses:
+
+- `sent_count`, `recv_count`, `loss_pct = (sent-recv)/sent*100`;
+- `rtt_min_us`, `rtt_avg_us`, `rtt_max_us`, `jitter_us` (mean absolute consecutive difference);
+- `last_rtt_us`;
+- `hop_ip` (first/most frequent responder), `hop_hostname`, `asn`, `as_org`;
+- `statuses` (ICMP status names/TCP result);
+- `loss_is_probable_rate_limit`: true when hop *k* has loss > 0 while the next responding hop or the
+  destination has loss == 0 (and its RTT did not rise proportionally); this is a **flag**, not a
+  factual assertion.
+
+True/false loss is a heuristic. The UI shows “apparent loss (possible control-plane rate limit)” and
+never suppresses the raw values.
+
+ECMP: collect distinct responding `hop_ip` values across attempts. A run with more than one responder
+at a hop records a sorted tuple. `path_hash` is SHA-256 of the ordered `(hop_index, sorted(responders))`
+tuples. Comparing `path_hash` across runs shows a route change. A path change alone is not an alert;
+the rules in section 7 decide whether it matters.
+
+## 5. PMTUD, TCP and enrichment
+
+### PMTUD
+
+- Send DF probes at sizes `[576, 1200, 1400, 1472, 1500]` (configurable), from smaller to larger,
+  until failure.
+- A success at size *n* and failure at *m>n* is an MTU ceiling between them.
+- `ICMP Type 3 Code 4` (fragmentation needed) is recorded explicitly; a timeout without an ICMP error
+  is a **possible blackhole** and is labelled differently.
+- `mtu_blackhole` = a small size (≤1200) succeeds while the required/large size (≥1472) times out or
+  reports fragmentation needed, with DF set.
+- The run records every size/result. The UI shows the table and the suggested path MTU.
+
+### TCP handshake timing
+
+The `tcp` path mode and the TCP probe report:
+
+- SYN-to-SYN-ACK latency, measured separately from ICMP;
+- connection refused versus timeout versus no route;
+- the resolved destination address and port.
+
+### Reverse DNS and ASN
+
+- Reverse DNS uses the system resolver (`PTR`), cached for 1 hour, timeout 2 s.
+- ASN uses Team Cymru DNS (`origin.asn.cymru.com`/`asn.cymru.com`) for public addresses; private/
+  loopback/link-local addresses are labelled `private`, `loopback`, `link-local` locally with no
+  external lookup.
+- Both are best effort: a failure leaves the field null and never fails the trace.
+- ASN lookup is disabled by default on an air-gapped deployment and can be disabled by setting
+  `PINGMONITOR_ASN_LOOKUP=0`.
+
+## 6. Data model
+
+New migration `0004` adds:
+
+```sql
+CREATE TABLE trace_runs (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  target_id BIGINT REFERENCES targets(id) ON DELETE CASCADE,
+  worker_id INT NOT NULL REFERENCES probe_workers(id),
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at TIMESTAMPTZ,
+  mode TEXT NOT NULL CHECK (mode IN ('icmp','udp','tcp')),
+  probe_impl TEXT NOT NULL DEFAULT 'icmp-api',
+  dest_port INT,
+  max_hops INT NOT NULL,
+  packet_size INT NOT NULL,
+  df_flag BOOLEAN NOT NULL DEFAULT false,
+  probes_per_hop INT NOT NULL,
+  path_hash CHAR(64),
+  status TEXT NOT NULL CHECK (status IN ('running','completed','failed','cancelled')),
+  error_detail TEXT,
+  initiated_by TEXT,
+  diagnostic_job_id BIGINT
+);
+CREATE INDEX ix_trace_runs_target_started ON trace_runs(target_id, started_at DESC);
+
+CREATE TABLE trace_hops (
+  run_id BIGINT NOT NULL REFERENCES trace_runs(id) ON DELETE CASCADE,
+  hop_num INT NOT NULL,
+  hop_ip INET,
+  hop_ip_alt INET[],
+  hop_hostname TEXT,
+  asn INT,
+  as_org TEXT,
+  sent_count INT NOT NULL,
+  recv_count INT NOT NULL,
+  loss_pct NUMERIC(6,3) NOT NULL,
+  rtt_min_us INT,
+  rtt_avg_us INT,
+  rtt_max_us INT,
+  jitter_us INT,
+  last_rtt_us INT,
+  probable_rate_limit BOOLEAN NOT NULL DEFAULT false,
+  statuses TEXT[],
+  PRIMARY KEY (run_id, hop_num)
+);
+
+CREATE TABLE diagnostic_jobs (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  requested_by TEXT NOT NULL,
+  target_id BIGINT REFERENCES targets(id) ON DELETE CASCADE,
+  worker_id INT NOT NULL REFERENCES probe_workers(id),
+  tool_type TEXT NOT NULL CHECK (tool_type IN ('mtr','pmtud','tcp_probe','dns_trace')),
+  params_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  status TEXT NOT NULL CHECK (status IN ('queued','running','completed','failed','cancelled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  started_at TIMESTAMPTZ,
+  finished_at TIMESTAMPTZ,
+  output_summary JSONB,
+  error_detail TEXT
+);
+CREATE INDEX ix_diagnostic_jobs_status_created ON diagnostic_jobs(status, created_at);
+```
+
+Optional `trace_hops.asn`/`as_org` enrich; no separate ASN table in stage 1.
+
+`trace_runs`/`trace_hops` are diagnostic history, not a replacement for `probe_samples`. They are
+retained for 90 days; `diagnostic_jobs` for 90 days. A retention task deletes older rows by
+`started_at`/`created_at`.
+
+## 7. Execution architecture and safety
+
+### Pools
+
+- **Scheduled path watchers:** low frequency (default 5 min, minimum 60 s), one MTR run per critical
+  target, queued through the scheduled pool. Never starts a run if one is active for the target.
+- **Interactive specialist runs:** separate queue/worker with a 15 s deadline (MTR/PMTUD) and a 30 s
+  PMTUD hard cap. Results are returned by polling the job; progress is emitted on the live channel.
+
+### Limits
+
+- `max_active_per_target = 1` across all pools.
+- `max_active_per_worker = 4` interactive + `2` scheduled (configurable, never unbounded).
+- Rate limit per session: 1 run per 5 s and 10 runs per 5 min; per target: 1 per 30 s.
+- Queue cap 50; when full, return 429 with a readable message rather than silently dropping.
+- Total run deadline enforced by `asyncio.wait_for`; cancellation closes sockets and marks the run
+  `cancelled`.
+
+### Privilege
+
+The API process never opens raw sockets. The probe worker owns raw/TTL capability; a future Windows
+service split can run only that worker with the required privilege. The current local worker runs as
+`LocalService`; the API layer only enqueues and reads results.
+
+### Audit and output
+
+Every interactive request records `requested_by` (administrator identity or `interactive`), target,
+tool, protocol/port and a sanitized parameter set. Output is bounded: no command lines, no arbitrary
+payload contents, no raw packet dumps. Live events carry the same sanitized fields as the stored rows.
+
+## 8. Rules and automatic capture
+
+### Auto-trace on ping anomaly
+
+When the v2 evaluator opens a Down or latency/loss quality incident for a target, it enqueues one
+scheduled snapshot MTR (3 probes/hop) if no trace is active. The snapshot is linked to the incident
+(`diagnostic_job_id`) and is visible in its detail. Rate: one capture per target per 5 minutes.
+
+### Route-change evidence
+
+Compare `path_hash` of the latest run with the previous completed run. If it changes while a firing
+incident exists, add a `route_change` health event detail/incident annotation. This is evidence, not
+an alert by itself.
+
+### MTU blackhole flag
+
+A PMTUD job with `mtu_blackhole=true` opens/annotates a warning diagnostic finding. It does not page by
+default; operators can promote it to a rule in a later phase.
+
+## 9. API and UI
+
+- `POST /api/diagnostics/traces` — start MTR/path/PMTUD/TCP run; returns job/run id.
+- `GET /api/diagnostics/jobs/{id}` — status, params, summary, run id.
+- `GET /api/targets/{id}/traces?limit=…` — recent runs and hops.
+- `GET /api/targets/{id}/traces/{run_id}` — one run with hop table.
+- Existing `/api/tools/traceroute` remains the simple one-shot interactive tool; it can delegate to
+  the path engine after the cutover.
+
+UI:
+
+- Tools → **Path diagnostics** panel: target, mode (ICMP/UDP/TCP), port, hops, probes/hop, payload/DF,
+  PMTUD sizes.
+- Result: hop table with loss, RTT min/avg/max/last/jitter, reverse DNS/ASN, probable-rate-limit flag,
+  ECMP responders, path hash.
+- PMTUD table with size/DF/result and blackhole banner.
+- Target detail → recent path runs with route-change markers.
+
+## 10. Implementation stages
+
+1. Docs/ADRs and task/test cases (this document).
+2. Migration `0004` + models + retention.
+3. Path probe engine: ICMP MTR, UDP, TCP-SYN, PMTUD, reverse DNS/ASN, path hash and loss heuristic.
+4. Diagnostic job queue, limits, audit, API.
+5. UI Tools path panel and target trace history.
+6. Evaluator auto-capture and route-change annotation.
+7. Load/soak validation and rollout.
+
+Each stage is additive; the existing ping engine and `/api/tools/*` stay working.
+
+## 11. Acceptance cases
+
+- ICMP MTR over a known path returns hops with sent/recv/loss/RTT/jitter and a stable path hash.
+- A hop with apparent loss followed by a clean hop is flagged probable rate-limit, not silently
+  treated as congestion.
+- UDP and TCP modes return either hop data or an explicit “raw socket/TTL capability unavailable”
+  error; the API never hangs.
+- PMTUD reports fragmentation-needed versus blackhole distinctly and flags a 1200-ok/1500-fail path.
+- TCP timing reports SYN-to-SYN-ACK separately from ICMP and distinguishes refused/timeout.
+- Reverse DNS/ASN failures leave fields null and do not fail a run.
+- A second interactive run for the same target is rejected/queued per the limits; a 50-job queue
+  returns 429.
+- Killing a run marks it cancelled and closes its sockets.
+- Auto-capture creates exactly one MTR per target/incident window and links it to the incident.
+- Existing ping/Tools behaviour is unchanged when path diagnostics are disabled.

@@ -25,6 +25,13 @@ traceroute, pathping and nslookup output and a larger live-message buffer. The i
 still be 1.2.2 until the hotfix is installed. The 24-hour soak/cutover remain pending. Earlier releases
 are superseded.
 
+### Path diagnostics: documentation gate complete
+
+`docs/PATH-DIAGNOSTICS.md` and ADR-026…029 define MTR, PMTUD, TCP path probes, reverse DNS/ASN
+enrichment, `trace_runs`/`trace_hops`/`diagnostic_jobs`, the separate interactive queue and the
+auto-capture rules. No path-diagnostics schema or runtime code is present yet; implementation starts
+with TASK-071.
+
 ### Version 2: tooling and APIs landed; 24h soak/cutover pending
 
 `docs/PROBE-TELEMETRY-AND-ALERTING.md` defines immutable `probe_samples`, 1-minute/1-hour rollups,

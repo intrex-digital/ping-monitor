@@ -255,3 +255,43 @@ open; alerting needs one deterministic rule before the evaluator is built.
 **Consequences:** UDP targets must be configured only for services that answer (DNS, NTP, echo, or a
 known responder). Operators must not add a UDP port merely because the host is expected to be up. The
 strict rule is exposed by the target API/UI; a send-only option remains deferred.
+
+## ADR-026: Path diagnostics use separate trace tables
+**Status:** Accepted (12 December 2026) - design gate; implementation TASK-071/072
+**Context:** MTR runs have per-hop statistics and PMTUD has per-size results. Storing them in
+`probe_samples` would mix diagnostic payloads with the high-frequency ping stream and make both
+retention and queries worse.
+**Decision:** Add `trace_runs`, `trace_hops` and `diagnostic_jobs` in migration `0004`. Raw ping data
+and rollups are unchanged. Trace history is retained 90 days and never feeds the normal uptime metric.
+**Consequences:** Diagnostics are queryable without bloating `probe_samples`; the UI must join a run
+to its hops, and retention needs a separate path.
+
+## ADR-027: Interactive and scheduled path work use separate bounded pools
+**Status:** Accepted (12 December 2026) - design gate
+**Context:** A 30-hop MTR can run for tens of seconds. Letting it share the high-frequency ping queue
+would delay monitoring and let a person create a probe storm.
+**Decision:** Scheduled path watchers and interactive diagnostics have separate concurrency budgets.
+Per-target concurrency is one across both. Interactive runs have a 15 s deadline (PMTUD 30 s), a
+50-job queue and a per-session/per-target rate limit. The API never opens raw sockets; the worker does.
+**Consequences:** Interactive diagnostics may be refused with 429 rather than queued forever. A worker
+failure affects diagnostics before it affects ping monitoring.
+
+## ADR-028: Hop loss is reported with a rate-limit heuristic, never hidden
+**Status:** Accepted (12 December 2026) - design gate
+**Context:** Routers commonly rate-limit TTL-expired/ICMP error generation. A lossy hop can be followed
+by a clean hop, which is evidence of control-plane policing rather than a forwarding problem.
+**Decision:** Store raw `sent`/`recv`/loss at every hop. Add `probable_rate_limit` when a lossy hop is
+followed by a clean next hop/destination; label it in the UI as apparent loss. Do not suppress the
+raw values or alert solely on the hop loss.
+**Consequences:** Operants can distinguish congestion from control-plane limits. The heuristic can be
+wrong, so the label is explicit and the raw counters remain available.
+
+## ADR-029: ASN/reverse-DNS enrichment is best effort and private by default
+**Status:** Accepted (12 December 2026) - design gate
+**Context:** Teams need to know whether a hop is LAN, ISP, transit or cloud, but external DNS/ASN
+queries leak path addresses and may be unavailable on air-gapped networks.
+**Decision:** Reverse DNS uses the system resolver. ASN uses Team Cymru DNS only for public addresses;
+private/loopback/link-local addresses are labelled locally. Both are cached and time-bounded. ASN
+lookup is disabled with `PINGMONITOR_ASN_LOOKUP=0` and never fails a trace.
+**Consequences:** Enrichment fields may be null. Deployments can keep all path data local; ASN data
+is informational, never an alert input.
