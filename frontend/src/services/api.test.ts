@@ -49,4 +49,26 @@ describe('request', () => {
 
     await expect(request('/api/hosts')).rejects.toThrow('already there')
   })
+
+  it('does not force a JSON content type onto a FormData upload', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(respond(200, { rows: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const body = new FormData()
+    body.append('file', new File(['name,address\nhost,10.0.0.1\n'], 'hosts.csv'))
+
+    await request('/api/hosts/import/preview', { method: 'POST', body })
+
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Headers
+    expect(headers.has('Content-Type')).toBe(false)
+  })
+
+  it('still sets JSON for a normal request body', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(respond(200, { ok: true }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await request('/api/hosts', { method: 'POST', body: JSON.stringify({ name: 'x' }) })
+
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Headers
+    expect(headers.get('Content-Type')).toBe('application/json')
+  })
 })

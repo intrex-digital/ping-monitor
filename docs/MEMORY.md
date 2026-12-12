@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 12 December 2026
-**Version:** 1.2.0
+**Version:** 1.2.1
 
 ## Current Status
 
@@ -17,12 +17,12 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.2.0` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.2.0` with `PingMonitor-Setup.exe`
-(78,310,101 bytes, SHA-256
-`63AA2B40E0A11C01E41A1F73D431580A4C854ACC53F1BAA77EDEA41951B44B96`). The installed product is still
-1.1.6: the upgrade needs an elevated UAC prompt and the 24-hour soak/cutover remain pending.
-Earlier releases are superseded.
+**Release state:** `v1.2.1` is published at
+`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.2.1` with `PingMonitor-Setup.exe`
+(78,308,463 bytes, SHA-256
+`1C593C90695E6D4340A4AB5B965EE71A8CEE2CAB2F04F7C9B95F5C5F7E9BAB78`). It fixes multipart CSV/TSV
+upload. The installed product may still be 1.2.0 until the hotfix is installed; 1.1.6 was the prior
+installed baseline. The 24-hour soak/cutover remain pending. Earlier releases are superseded.
 
 ### Version 2: tooling and APIs landed; 24h soak/cutover pending
 

@@ -40,10 +40,17 @@ function messageFrom(body: unknown): string | null {
 }
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // A FormData body must go out with the browser-generated multipart boundary, not our JSON
+  // content type. Sending application/json here makes FastAPI report the file field as missing.
+  const headers = new Headers(init.headers)
+  if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+
   const response = await fetch(path, {
     credentials: 'same-origin',
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}) },
+    headers,
   })
 
   if (response.status === 204) {
