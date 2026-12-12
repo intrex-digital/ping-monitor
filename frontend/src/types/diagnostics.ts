@@ -12,6 +12,8 @@ export interface DiagnosticJob {
   readonly started_at: string | null
   readonly finished_at: string | null
   readonly output_summary: Record<string, unknown> | null
+  readonly triggered_by: string
+  readonly incident_id: number | null
   readonly error_detail: string | null
 }
 

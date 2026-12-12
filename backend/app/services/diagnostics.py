@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -80,6 +80,52 @@ class PathDiagnosticsService:
             },
         )
 
+    async def maybe_auto_trace(
+        self,
+        target_id: int,
+        *,
+        worker_id: int,
+        incident_id: int | None,
+        reason: str,
+        maintenance: bool = False,
+        upstream_down: bool = False,
+        cooldown_seconds: int = 600,
+    ) -> StartedDiagnostic | None:
+        """Capture one MTR for an anomaly if cooldown/dedup/suppression allow it."""
+        if maintenance or upstream_down or target_id in self._active_targets:
+            return None
+        async with session_scope(self._session_factory) as session:
+            recent = await session.scalar(
+                select(DiagnosticJob)
+                .where(
+                    DiagnosticJob.target_id == target_id,
+                    DiagnosticJob.worker_id == worker_id,
+                    DiagnosticJob.triggered_by == "auto_rule",
+                    DiagnosticJob.created_at
+                    >= datetime.now(UTC) - timedelta(seconds=cooldown_seconds),
+                )
+                .order_by(DiagnosticJob.created_at.desc())
+                .limit(1)
+            )
+            if recent is not None:
+                return None
+        return await self._start(
+            target_id,
+            tool_type="mtr",
+            requested_by="auto_rule",
+            triggered_by="auto_rule",
+            incident_id=incident_id,
+            worker_id=worker_id,
+            params={
+                "mode": "icmp",
+                "probes_per_hop": 3,
+                "max_hops": 30,
+                "packet_size": 32,
+                "reason": reason,
+                "worker_id": worker_id,
+            },
+        )
+
     async def start_pmtud(self, target_id: int, *, requested_by: str) -> StartedDiagnostic:
         return await self._start(
             target_id,
@@ -110,6 +156,9 @@ class PathDiagnosticsService:
         tool_type: str,
         requested_by: str,
         params: dict[str, Any],
+        triggered_by: str = "manual",
+        incident_id: int | None = None,
+        worker_id: int | None = None,
     ) -> StartedDiagnostic:
         if self.active >= MAX_ACTIVE_JOBS or self._queued >= MAX_JOB_QUEUE:
             raise DiagnosticBusyError("diagnostic queue is full; wait for a run to finish")
@@ -123,10 +172,12 @@ class PathDiagnosticsService:
             job = DiagnosticJob(
                 requested_by=requested_by,
                 target_id=target_id,
-                worker_id=self._worker_id,
+                worker_id=worker_id if worker_id is not None else self._worker_id,
                 tool_type=tool_type,
                 params_json=params,
                 status="queued",
+                triggered_by=triggered_by,
+                incident_id=incident_id,
             )
             session.add(job)
             await session.flush()
@@ -217,9 +268,9 @@ class PathDiagnosticsService:
 
     async def _run_pmtud(self, job_id: int, target_id: int, address: str) -> None:
         try:
-            result = await asyncio.wait_for(self._engine.pmtud(address), timeout=30)
+            result = await asyncio.wait_for(self._engine.pmtud(address), timeout=10)
         except TimeoutError as error:
-            raise DiagnosticError("the PMTUD run exceeded 30 seconds") from error
+            raise DiagnosticError("the PMTUD run exceeded 10 seconds") from error
         await self._set_job(
             job_id,
             status="completed",
@@ -228,6 +279,9 @@ class PathDiagnosticsService:
                 "address": address,
                 "path_mtu": result.path_mtu,
                 "blackhole": result.blackhole,
+                "classification": result.classification,
+                "header_bytes": result.header_bytes,
+                "probes": result.probes,
                 "points": [
                     {
                         "size": point.size,
@@ -235,6 +289,7 @@ class PathDiagnosticsService:
                         "status": point.status,
                         "error": point.error,
                         "rtt_ms": point.rtt_ms,
+                        "wire_mtu": point.wire_mtu,
                     }
                     for point in result.points
                 ],

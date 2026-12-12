@@ -1,4 +1,4 @@
-"""Tests for ICMP MTR and PMTUD path diagnostics."""
+﻿"""Tests for ICMP MTR and PMTUD path diagnostics."""
 
 import asyncio
 
@@ -75,26 +75,67 @@ def test_udp_path_mode_reports_capability_instead_of_hanging() -> None:
         run(engine.trace("10.0.0.1", mode="udp"))
 
 
-def test_pmtud_distinguishes_fragmentation_needed_and_blackhole() -> None:
-    probe = ScriptedPathProbe(
-        {},
-        pmtud={
-            576: PingResult.reply(1.0, address="10.0.0.1"),
-            1200: PingResult.reply(2.0, address="10.0.0.1"),
-            1400: PingResult.reply(3.0, address="10.0.0.1"),
-            1472: PingResult.failed("IP_PACKET_TOO_BIG", status=11009),
-            1500: PingResult.timeout(),
-        },
-    )
-    engine = PathEngine(probe, enrich=False)
-    result = run(engine.pmtud("10.0.0.1"))
+class MtuProbe:
+    def __init__(self, ceiling: int, *, timeout_above: bool = False) -> None:
+        self.ceiling = ceiling
+        self.timeout_above = timeout_above
+        self.calls: list[int] = []
 
-    assert result.path_mtu == 1400
+    def ping(
+        self,
+        address: str,
+        *,
+        timeout_ms: int,
+        ttl: int | None,
+        payload_bytes: int,
+        df: bool,
+    ) -> PingResult:
+        self.calls.append(payload_bytes)
+        if payload_bytes <= self.ceiling:
+            return PingResult.reply(1.0, address=address)
+        if self.timeout_above:
+            return PingResult.timeout()
+        return PingResult.failed("IP_PACKET_TOO_BIG", status=11009)
+
+
+def test_pmtud_clear_max_endpoint() -> None:
+    probe = MtuProbe(2000)
+    result = run(PathEngine(probe, enrich=False).pmtud("10.0.0.1"))
+
+    assert result.classification == "clear"
+    assert result.path_mtu == 1500
+    assert result.probes == 1
+    assert result.points[0].wire_mtu == 1500
+
+
+def test_pmtud_binary_search_finds_path_mtu_in_budget() -> None:
+    probe = MtuProbe(1400)
+    result = run(PathEngine(probe, enrich=False).pmtud("10.0.0.1"))
+
+    assert result.classification == "path-mtu-found"
+    assert result.path_mtu in (1427, 1428)
+    assert result.probes <= 10
+    assert any(point.result == "fragmentation-needed" for point in result.points)
+
+
+def test_pmtud_flags_timeout_blackhole() -> None:
+    probe = MtuProbe(548, timeout_above=True)
+    result = run(PathEngine(probe, enrich=False).pmtud("10.0.0.1"))
+
+    assert result.classification == "mtu-blackhole"
+    assert result.path_mtu == 576
     assert result.blackhole is True
-    assert [point.result for point in result.points] == [
-        "ok",
-        "ok",
-        "ok",
-        "fragmentation-needed",
-        "timeout",
-    ]
+    assert result.probes <= 10
+
+
+def test_pmtud_reports_unreachable_when_minimum_fails() -> None:
+    probe = MtuProbe(0, timeout_above=True)
+    result = run(PathEngine(probe, enrich=False).pmtud("10.0.0.1"))
+
+    assert result.classification == "unreachable"
+    assert result.path_mtu is None
+
+
+def test_pmtud_rejects_ipv6_instead_of_using_ipv4_overhead() -> None:
+    with pytest.raises(PathCapabilityError, match="IPv6"):
+        run(PathEngine(MtuProbe(2000), enrich=False).pmtud("2001:db8::1"))

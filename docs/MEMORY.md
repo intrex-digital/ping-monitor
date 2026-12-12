@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 12 December 2026
-**Version:** 1.3.0
+**Version:** 1.3.1
 
 ## Current Status
 
@@ -17,12 +17,12 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.3.0` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.3.0` with `PingMonitor-Setup.exe`
-(78,410,981 bytes, SHA-256
-`9A0411978A60890C45239E2BE1F36B34EADC4271C96261F61EB9D1F964647B27`). It adds ICMP MTR, PMTUD,
-TCP timing, path hashes and a persisted diagnostic queue/UI. The installed product may still be older
-until the upgrade is run. The 24-hour soak/v2 cutover remain pending. Earlier releases are superseded.
+**Release state:** `v1.3.1` is published at
+`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.3.1` with `PingMonitor-Setup.exe`
+(78,358,296 bytes, SHA-256
+`27939B95A7E29E58D9CD8897980537CF4801C76D9572E22588D791BE0B2369FE`). It adds auto-trace
+cooldown/suppression fields and the bounded MTU search. The installed product may still be older until
+the upgrade is run. The 24-hour soak/v2 cutover remain pending. Earlier releases are superseded.
 
 ### Path diagnostics: ICMP MTR, PMTUD and TCP timing implemented
 
@@ -36,7 +36,8 @@ TASK-075 is in progress: ADR-030 defines a persisted 10-minute auto-trace cooldo
 deduplication and upstream/maintenance suppression, with `triggered_by`/`incident_id` linkage.
 ADR-031 replaces the stepped PMTUD sweep with a ≤10-probe binary/step search, endpoint verification
 and explicit clear/path-mtu-found/blackhole/unreachable classification (IPv4 28-byte overhead;
-IPv6 explicitly rejected for now).
+IPv6 explicitly rejected for now). The cooldown service and MTU search are implemented; wiring the
+callback into the live v2 evaluator and route-change annotations remain.
 
 ### Version 2: tooling and APIs landed; 24h soak/cutover pending
 

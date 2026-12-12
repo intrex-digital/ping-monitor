@@ -17,7 +17,9 @@ explicit capability error on this worker, and evaluator auto-capture/route annot
 | Reverse DNS/ASN enrichment | complete (best effort) |
 | Diagnostic queue/API/UI and retention | complete |
 | UDP/TCP hop discovery | explicit capability error on the local ICMP worker |
-| Auto-capture, route-change annotation and MTU finding | pending (TASK-075) |
+| Auto-trace cooldown/dedup/suppression service and job trigger fields | complete |
+| Bounded binary/step PMTUD and IPv6 rejection | complete |
+| Auto-capture wired to the live evaluator, route-change annotation, MTU finding | pending (TASK-075) |
 
 ## 1. Problem
 
@@ -263,7 +265,7 @@ The result stores every size/result and the classification; no binary-search sta
 
 - **Scheduled path watchers:** low frequency (default 5 min, minimum 60 s), one MTR run per critical
   target, queued through the scheduled pool. Never starts a run if one is active for the target.
-- **Interactive specialist runs:** separate queue/worker with a 15 s MTR deadline and a 30 s PMTUD
+- **Interactive specialist runs:** separate queue/worker with a 15 s MTR deadline and a 10 s PMTUD
   hard cap. Results are returned by polling the job; progress is emitted on the live channel.
 - `max_active_per_target = 1` across both pools; `max_active_per_worker = 4` interactive + 2
   scheduled; queue cap 50. A full queue returns 429, never silently drops.

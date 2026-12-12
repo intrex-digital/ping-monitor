@@ -67,6 +67,8 @@ class JobRead(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     output_summary: dict[str, object] | None
+    triggered_by: str
+    incident_id: int | None
     error_detail: str | None
 
 
@@ -203,6 +205,8 @@ async def read_job(
         started_at=job.started_at,
         finished_at=job.finished_at,
         output_summary=job.output_summary,
+        triggered_by=job.triggered_by,
+        incident_id=job.incident_id,
         error_detail=job.error_detail,
     )
 

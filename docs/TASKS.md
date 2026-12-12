@@ -205,6 +205,7 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
 - [ ] **TASK-075** Evaluator auto-capture on Down/quality incidents, route-change annotation and MTU
   blackhole finding, plus soak/load validation. *In progress: auto-trace trigger flow and the bounded
   MTU search are documented; implementation uses a persisted 10-minute cooldown, incident linkage and
-  a ≤10-probe IPv4 DF search (ADR-030/031).*
+  a ≤10-probe IPv4 DF search (ADR-030/031). Auto-trace service/cooldown/MTU search are implemented;
+  wiring the callback into the live v2 evaluator and route-change annotations remain.*
 
 Design: `PATH-DIAGNOSTICS.md`; ADR-026…029.

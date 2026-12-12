@@ -10,6 +10,8 @@ the 500-target load test (TASK-070) will show whether batched metric queries are
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -34,6 +36,7 @@ from app.models import (
 
 FLAP_WINDOW = timedelta(hours=1)
 DOWN_RULE_METRIC = "consecutive_timeouts"
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +59,12 @@ class EvaluationReport:
 
 class AlertEvaluator:
     """Evaluate all enabled rules for the active local worker."""
+
+    def __init__(
+        self,
+        auto_trace: Callable[[int, int, str], Awaitable[None]] | None = None,
+    ) -> None:
+        self._auto_trace = auto_trace
 
     async def evaluate(self, session: AsyncSession, *, now: datetime) -> EvaluationReport:
         moment = now.astimezone(UTC)
@@ -213,6 +222,11 @@ class AlertEvaluator:
                 opened += 1
                 if suppressed_by is not None:
                     suppressed += 1
+                elif self._auto_trace is not None:
+                    try:
+                        await self._auto_trace(target.id, worker_id, rule.metric)
+                    except Exception:
+                        logger.exception("auto-trace trigger failed for target %s", target.id)
         else:
             state.condition_since = None
             clear_ok = True

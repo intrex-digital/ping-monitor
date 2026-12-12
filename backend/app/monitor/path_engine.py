@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import ipaddress
 import json
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -105,6 +106,7 @@ class PmtudPoint:
     status: int | None = None
     error: str | None = None
     rtt_ms: float | None = None
+    wire_mtu: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +115,9 @@ class PmtudResult:
     points: tuple[PmtudPoint, ...]
     path_mtu: int | None
     blackhole: bool
+    classification: str = "path-mtu-found"
+    header_bytes: int = 28
+    probes: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,16 +220,44 @@ class PathEngine:
         )
 
     async def pmtud(
-        self, address: str, *, sizes: tuple[int, ...] = (576, 1200, 1400, 1472, 1500)
+        self,
+        address: str,
+        *,
+        min_payload: int = 548,
+        max_payload: int = 1472,
+        step_tolerance: int = 1,
+        max_probes: int = 10,
     ) -> PmtudResult:
+        """Bounded IPv4 DF search from the max endpoint, then binary/step verification.
+
+        Payload is the ICMP payload; IPv4 wire MTU adds 28 bytes (20 IP + 8 ICMP). IPv6 is rejected
+        explicitly until an IPv6 probe exists instead of reporting an MTU with the wrong overhead.
+        """
+        try:
+            parsed = ipaddress.ip_address(address)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, ipaddress.IPv6Address):
+            raise PathCapabilityError("IPv6 PMTUD is not enabled; the current probe is IPv4-only")
+
+        low_payload = max(min_payload, 1)
+        high_payload = max(max_payload, low_payload + 1)
+        tolerance = min(max(step_tolerance, 1), 16)
+        budget = min(max(max_probes, 2), 10)
+        header_bytes = 28
         points: list[PmtudPoint] = []
-        for size in sorted(set(sizes)):
+        timeout_seen = False
+
+        async def probe(payload: int) -> PmtudPoint | None:
+            nonlocal timeout_seen
+            if len(points) >= budget:
+                return None
             result = await asyncio.to_thread(
                 self._probe.ping,
                 address,
                 timeout_ms=self._timeout_ms,
                 ttl=128,
-                payload_bytes=size,
+                payload_bytes=payload,
                 df=True,
             )
             if result.outcome is PingOutcome.REPLY:
@@ -233,26 +266,78 @@ class PathEngine:
                 outcome = "fragmentation-needed"
             elif result.outcome is PingOutcome.TIMEOUT:
                 outcome = "timeout"
+                timeout_seen = True
             else:
                 outcome = "error"
-            points.append(
-                PmtudPoint(
-                    size=size,
-                    result=outcome,
-                    status=result.status,
-                    error=result.error,
-                    rtt_ms=result.rtt_ms,
-                )
+            point = PmtudPoint(
+                size=payload,
+                result=outcome,
+                status=result.status,
+                error=result.error,
+                rtt_ms=result.rtt_ms,
+                wire_mtu=payload + header_bytes,
+            )
+            points.append(point)
+            return point
+
+        max_point = await probe(high_payload)
+        if max_point is not None and max_point.result == "ok":
+            return PmtudResult(
+                address=address,
+                points=tuple(points),
+                path_mtu=high_payload + header_bytes,
+                blackhole=False,
+                classification="clear",
+                header_bytes=header_bytes,
+                probes=len(points),
             )
 
-        successes = [point.size for point in points if point.result == "ok"]
-        failures = [point.size for point in points if point.result != "ok"]
-        path_mtu = max(successes) if successes else None
-        blackhole = bool(
-            any(size <= 1200 for size in successes) and any(size >= 1472 for size in failures)
-        )
+        min_point = await probe(low_payload)
+        if min_point is None or min_point.result != "ok":
+            return PmtudResult(
+                address=address,
+                points=tuple(points),
+                path_mtu=None,
+                blackhole=False,
+                classification="unreachable",
+                header_bytes=header_bytes,
+                probes=len(points),
+            )
+
+        low = low_payload
+        high = high_payload
+        while high - low > tolerance and len(points) < budget:
+            middle = low + (high - low) // 2
+            point = await probe(middle)
+            if point is None:
+                break
+            if point.result == "ok":
+                low = middle
+            else:
+                high = middle
+
+        verification = await probe(low)
+        if verification is not None and verification.result != "ok":
+            return PmtudResult(
+                address=address,
+                points=tuple(points),
+                path_mtu=None,
+                blackhole=False,
+                classification="unreachable",
+                header_bytes=header_bytes,
+                probes=len(points),
+            )
+
+        path_mtu = low + header_bytes
+        blackhole = timeout_seen
         return PmtudResult(
-            address=address, points=tuple(points), path_mtu=path_mtu, blackhole=blackhole
+            address=address,
+            points=tuple(points),
+            path_mtu=path_mtu,
+            blackhole=blackhole,
+            classification="mtu-blackhole" if blackhole else "path-mtu-found",
+            header_bytes=header_bytes,
+            probes=len(points),
         )
 
     async def tcp_timing(

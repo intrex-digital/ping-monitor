@@ -9,14 +9,14 @@ Version 1 targets **Windows** only.
 ## Install it
 
 Download **`PingMonitor-Setup.exe`** from the [latest release](../../releases/latest) and run it as
-administrator. It installs everything it needs — the dashboard, the monitor service and a private
-PostgreSQL — and asks only for the address to listen on, the port and an administrator password.
+administrator. It installs everything it needs â€” the dashboard, the monitor service and a private
+PostgreSQL â€” and asks only for the address to listen on, the port and an administrator password.
 
 When it finishes, the dashboard is at `http://localhost:59698/` and monitoring runs as a Windows
 service, so it continues with nobody signed in and after a reboot.
 
 What the first screens look like, what the installer does, and the known limitations are in
-[docs/RELEASE-NOTES-1.3.0.md](docs/RELEASE-NOTES-1.3.0.md). To use the product, read
+[docs/RELEASE-NOTES-1.3.1.md](docs/RELEASE-NOTES-1.3.1.md). To use the product, read
 [docs/USER-GUIDE.md](docs/USER-GUIDE.md). To build the installer yourself, see
 [docs/RELEASING.md](docs/RELEASING.md).
 

@@ -17,6 +17,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     String,
     Text,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -33,6 +34,12 @@ class DiagnosticJob(Base):
             name="status",
         ),
         Index("ix_diagnostic_jobs_status_created", "status", "created_at"),
+        Index(
+            "ix_diagnostic_jobs_target_auto",
+            "target_id",
+            "created_at",
+            postgresql_where=text("triggered_by = 'auto_rule'"),
+        ),
         PrimaryKeyConstraint("id"),
     )
 
@@ -47,6 +54,10 @@ class DiagnosticJob(Base):
         JSONB, server_default="'{}'::jsonb", nullable=False
     )
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    triggered_by: Mapped[str] = mapped_column(String(16), server_default="manual", nullable=False)
+    incident_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("alert_incidents.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default="now()", nullable=False
     )

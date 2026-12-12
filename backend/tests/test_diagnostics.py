@@ -114,3 +114,33 @@ async def test_one_active_diagnostic_per_target(factory) -> None:
 
     async with session_scope(factory) as session:
         await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})
+
+
+async def test_auto_trace_respects_cooldown_and_suppression(factory) -> None:
+    async with session_scope(factory) as session:
+        target = Target(name="auto-target", host_or_ip="10.200.0.3")
+        session.add(target)
+        await session.flush()
+        target_id = target.id
+
+    service = PathDiagnosticsService(factory, engine=FakePathEngine())  # type: ignore[arg-type]
+    first = await service.maybe_auto_trace(
+        target_id, worker_id=1, incident_id=None, reason="consecutive_timeouts"
+    )
+    assert first is not None
+    second = await service.maybe_auto_trace(
+        target_id, worker_id=1, incident_id=None, reason="consecutive_timeouts"
+    )
+    assert second is None
+    suppressed = await service.maybe_auto_trace(
+        target_id,
+        worker_id=1,
+        incident_id=None,
+        reason="consecutive_timeouts",
+        upstream_down=True,
+    )
+    assert suppressed is None
+    await service.stop()
+
+    async with session_scope(factory) as session:
+        await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})
