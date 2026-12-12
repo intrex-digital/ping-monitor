@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import random
 import time
 import uuid
@@ -143,6 +144,12 @@ def main() -> int:
         parser.error("speed cannot be negative")
     if args.targets < 1 or args.interval < 1:
         parser.error("targets and interval must be positive")
+    database_url = os.environ.get("PINGMONITOR_DATABASE_URL", "")
+    if not database_url or "..." in database_url:
+        parser.error(
+            "set PINGMONITOR_DATABASE_URL to a real disposable PostgreSQL URL, "
+            "for example postgresql+asyncpg://postgres@127.0.0.1:55480/postgres"
+        )
     report = asyncio.run(run(args))
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0
