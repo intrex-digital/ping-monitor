@@ -191,14 +191,17 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
 
 ## Phase 13 — Path diagnostics (documentation gate complete)
 
-- [ ] **TASK-071** Migration `0004`: `trace_runs`, `trace_hops`, `diagnostic_jobs`, indexes, retention
-  and ORM models.
-- [ ] **TASK-072** Path probe engine: ICMP/UDP/TCP MTR, per-hop statistics, rate-limit heuristic,
-  path hash, PMTUD, TCP timing, reverse DNS/ASN enrichment.
-- [ ] **TASK-073** Diagnostic job queue and API with interactive/scheduled limits, deadlines, audit,
-  cancellation and retention.
-- [ ] **TASK-074** Tools UI: path-diagnostics panel, hop table, PMTUD table, ASN/DNS, path-change
-  evidence and target trace history.
+- [x] **TASK-071** Migration `0004`: `trace_runs`, `trace_hops`, `diagnostic_jobs`, indexes, retention
+  and ORM models. *Done; `alembic check` clean.*
+- [x] **TASK-072** Path probe engine: ICMP MTR, per-hop statistics, rate-limit heuristic, path hash,
+  PMTUD, TCP timing, reverse DNS/ASN enrichment. *Done for ICMP; UDP/TCP hop discovery reports an
+  explicit raw-socket capability error and TCP timing is separate.*
+- [x] **TASK-073** Diagnostic job queue and API with interactive/scheduled limits, deadlines, audit,
+  cancellation and retention. *Done: persisted jobs/traces, per-target/per-worker limits, 15 s/30 s
+  deadlines, `/api/diagnostics/*` and target trace history.*
+- [x] **TASK-074** Tools UI: path-diagnostics panel, hop table, PMTUD table, ASN/DNS, path-change
+  evidence and target trace history. *Done: MTR/PMTUD/TCP panel with hop table and summaries; PMTUD
+  points are shown in the job summary.*
 - [ ] **TASK-075** Evaluator auto-capture on Down/quality incidents, route-change annotation and MTU
   blackhole finding, plus soak/load validation.
 

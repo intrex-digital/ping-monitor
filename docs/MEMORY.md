@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 12 December 2026
-**Version:** 1.2.3
+**Version:** 1.3.0
 
 ## Current Status
 
@@ -17,20 +17,21 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.2.3` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.2.3` with `PingMonitor-Setup.exe`
-(78,310,040 bytes, SHA-256
-`DFB0D9767DCB16AFA1CB2C8EACC7CDB5E8CFD0FAC6796E7DF21614EE4782B8E1`). It adds detailed ping,
-traceroute, pathping and nslookup output and a larger live-message buffer. The installed product may
-still be 1.2.2 until the hotfix is installed. The 24-hour soak/cutover remain pending. Earlier releases
-are superseded.
+**Release state:** `v1.3.0` is published at
+`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.3.0` with `PingMonitor-Setup.exe`
+(78,410,981 bytes, SHA-256
+`9A0411978A60890C45239E2BE1F36B34EADC4271C96261F61EB9D1F964647B27`). It adds ICMP MTR, PMTUD,
+TCP timing, path hashes and a persisted diagnostic queue/UI. The installed product may still be older
+until the upgrade is run. The 24-hour soak/v2 cutover remain pending. Earlier releases are superseded.
 
-### Path diagnostics: documentation gate complete
+### Path diagnostics: ICMP MTR, PMTUD and TCP timing implemented
 
-`docs/PATH-DIAGNOSTICS.md` and ADR-026…029 define MTR, PMTUD, TCP path probes, reverse DNS/ASN
-enrichment, `trace_runs`/`trace_hops`/`diagnostic_jobs`, the separate interactive queue and the
-auto-capture rules. No path-diagnostics schema or runtime code is present yet; implementation starts
-with TASK-071.
+Migration `0004` adds `trace_runs`, `trace_hops` and `diagnostic_jobs`. `PathEngine` runs ICMP MTR
+with per-hop loss/RTT/jitter, a probable-control-plane-rate-limit flag, path hashes, PMTUD DF sweeps,
+TCP SYN-to-SYN-ACK timing and best-effort reverse DNS/ASN. `PathDiagnosticsService` persists jobs,
+enforces per-target/per-worker limits and 15 s/30 s deadlines. Tools has a Path diagnostics panel.
+UDP/TCP hop discovery is an explicit capability error on the local ICMP worker. Auto-capture/route
+annotation/MTU finding remain TASK-075.
 
 ### Version 2: tooling and APIs landed; 24h soak/cutover pending
 

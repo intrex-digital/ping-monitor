@@ -19,6 +19,8 @@ from fastapi.staticfiles import StaticFiles
 from app.api.alerts import router as alerts_router
 from app.api.auth import router as auth_router
 from app.api.deps import get_current_user
+from app.api.diagnostics import router as diagnostics_router
+from app.api.diagnostics import target_router as diagnostics_target_router
 from app.api.health import probe_router
 from app.api.health import router as health_router
 from app.api.hosts import router as hosts_router
@@ -37,6 +39,7 @@ from app.network.dns import DnsCache
 from app.network.icmp import IcmpPinger
 from app.services.alerts import AlertQueryService
 from app.services.auth import Authenticator, AuthService
+from app.services.diagnostics import PathDiagnosticsService
 from app.services.history import HistoryService
 from app.services.hosts import HostService
 from app.services.importing import HostImportService
@@ -90,6 +93,9 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        diagnostics = getattr(application.state, "diagnostics", None)
+        if diagnostics is not None:
+            await diagnostics.stop()
         await runner.stop()
 
 
@@ -106,6 +112,7 @@ def create_app(
     tools: ToolService | None = None,
     target_service: TargetService | None = None,
     alert_service: AlertQueryService | None = None,
+    diagnostics_service: PathDiagnosticsService | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -164,6 +171,11 @@ def create_app(
     application.state.alerts = (
         alert_service if alert_service is not None else AlertQueryService(session_factory)
     )
+    application.state.diagnostics = (
+        diagnostics_service
+        if diagnostics_service is not None
+        else PathDiagnosticsService(session_factory)
+    )
 
     application.include_router(auth_router, prefix=API_PREFIX)
     application.include_router(live_router, prefix=API_PREFIX)
@@ -179,6 +191,8 @@ def create_app(
     application.include_router(targets_router, prefix=API_PREFIX)
     application.include_router(workers_router, prefix=API_PREFIX)
     application.include_router(alerts_router, prefix=API_PREFIX)
+    application.include_router(diagnostics_router, prefix=API_PREFIX)
+    application.include_router(diagnostics_target_router, prefix=API_PREFIX)
     application.include_router(monitoring_router, prefix=API_PREFIX)
     application.include_router(tools_router, prefix=API_PREFIX)
     # The read-only status page is public; it is registered here, without the session dependency.

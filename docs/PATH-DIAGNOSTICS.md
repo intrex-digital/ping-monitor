@@ -1,9 +1,23 @@
 # Path Diagnostics: MTR, PMTUD, TCP and Route Evidence
 
-**Status:** Proposed — documentation gate for the path-diagnostics work. No schema or runtime code
-changes are made until this document, the ADRs and the task/test updates are reviewed.
+**Status:** Partially implemented — migration `0004`, ICMP MTR, PMTUD, TCP timing, reverse DNS/ASN
+enrichment, the persisted job queue, API and Tools panel are in place. UDP/TCP hop discovery returns an
+explicit capability error on this worker, and evaluator auto-capture/route annotation is still pending.
 **Date:** 12 December 2026
-**Related:** `PROBE-TELEMETRY-AND-ALERTING.md`, ADR-019…025, TASK-071…075.
+**Related:** `PROBE-TELEMETRY-AND-ALERTING.md`, ADR-019…029, TASK-071…075.
+
+### Implementation status
+
+| Part | Status |
+|---|---|
+| Design and ADR-026…029 | complete |
+| Migration `0004` (`trace_runs`, `trace_hops`, `diagnostic_jobs`) | complete |
+| ICMP MTR, per-hop statistics, rate-limit heuristic, path hash | complete |
+| PMTUD and TCP timing | complete |
+| Reverse DNS/ASN enrichment | complete (best effort) |
+| Diagnostic queue/API/UI and retention | complete |
+| UDP/TCP hop discovery | explicit capability error on the local ICMP worker |
+| Auto-capture, route-change annotation and MTU finding | pending (TASK-075) |
 
 ## 1. Problem
 

@@ -164,25 +164,39 @@ def send_echo(
     destination: ipaddress.IPv4Address,
     timeout_ms: int,
     ttl: int | None = None,
+    payload_bytes: int = len(_REQUEST_PAYLOAD),
+    df: bool = False,
 ) -> PingResult:
     """Send one echo request over an open ICMP `handle`.
 
-    `ttl` sets the hop limit, which is what traceroute uses to make a router answer.
+    `ttl` sets the hop limit, which is what traceroute uses to make a router answer. `payload_bytes`
+    and `df` are for path-MTU probes.
     """
-    request = ctypes.create_string_buffer(_REQUEST_PAYLOAD, len(_REQUEST_PAYLOAD))
+    if payload_bytes < 0 or payload_bytes > 65500:
+        return PingResult.failed("the payload size must be between 0 and 65500 bytes")
+    payload = (
+        _REQUEST_PAYLOAD * ((payload_bytes + len(_REQUEST_PAYLOAD) - 1) // len(_REQUEST_PAYLOAD))
+    )[:payload_bytes]
+    request = ctypes.create_string_buffer(payload, len(payload))
     reply_buffer = ctypes.create_string_buffer(
-        ctypes.sizeof(_IcmpEchoReply) + len(_REQUEST_PAYLOAD) + _REPLY_HEADER_BYTES
+        ctypes.sizeof(_IcmpEchoReply) + len(payload) + _REPLY_HEADER_BYTES
     )
 
     options = None
-    if ttl is not None:
-        options = _IpOptionInformation(ttl=ttl, tos=0, flags=0, options_size=0, options_data=None)
+    if ttl is not None or df:
+        options = _IpOptionInformation(
+            ttl=ttl if ttl is not None else 128,
+            tos=0,
+            flags=2 if df else 0,
+            options_size=0,
+            options_data=None,
+        )
 
     replies = library.IcmpSendEcho(
         handle,
         to_ipaddr(destination),
         ctypes.byref(request),
-        len(_REQUEST_PAYLOAD),
+        len(payload),
         ctypes.byref(options) if options is not None else None,
         ctypes.byref(reply_buffer),
         len(reply_buffer),
@@ -201,7 +215,13 @@ class IcmpPinger:
     """Sends echo requests through the Windows ICMP API."""
 
     def ping(
-        self, address: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS, ttl: int | None = None
+        self,
+        address: str,
+        *,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+        ttl: int | None = None,
+        payload_bytes: int = len(_REQUEST_PAYLOAD),
+        df: bool = False,
     ) -> PingResult:
         """Send one echo request to `address`.
 
@@ -222,7 +242,15 @@ class IcmpPinger:
             return PingResult.failed("Windows would not open an ICMP handle")
 
         try:
-            return send_echo(library, handle, destination, timeout_ms, ttl=ttl)
+            return send_echo(
+                library,
+                handle,
+                destination,
+                timeout_ms,
+                ttl=ttl,
+                payload_bytes=payload_bytes,
+                df=df,
+            )
         finally:
             library.IcmpCloseHandle(handle)
 

@@ -37,6 +37,8 @@ class MaintenanceReport:
     health_events_deleted: int = 0
     incidents_deleted: int = 0
     leases_deleted: int = 0
+    trace_runs_deleted: int = 0
+    diagnostic_jobs_deleted: int = 0
 
 
 class MaintenanceService:
@@ -232,6 +234,7 @@ class MaintenanceService:
     ) -> None:
         health_cutoff = now - timedelta(days=HEALTH_RETENTION_DAYS)
         incident_cutoff = now - timedelta(days=INCIDENT_RETENTION_DAYS)
+        diagnostic_cutoff = now - timedelta(days=90)
         if dry_run:
             report.health_events_deleted = int(
                 await session.scalar(
@@ -254,6 +257,20 @@ class MaintenanceService:
                 )
                 or 0
             )
+            report.trace_runs_deleted = int(
+                await session.scalar(
+                    text("SELECT count(*) FROM trace_runs WHERE started_at < :cutoff"),
+                    {"cutoff": diagnostic_cutoff},
+                )
+                or 0
+            )
+            report.diagnostic_jobs_deleted = int(
+                await session.scalar(
+                    text("SELECT count(*) FROM diagnostic_jobs WHERE created_at < :cutoff"),
+                    {"cutoff": diagnostic_cutoff},
+                )
+                or 0
+            )
             return
 
         health = await session.execute(
@@ -268,9 +285,19 @@ class MaintenanceService:
             text("DELETE FROM probe_leases WHERE lease_until < :now"),
             {"now": now},
         )
+        traces = await session.execute(
+            text("DELETE FROM trace_runs WHERE started_at < :cutoff"),
+            {"cutoff": diagnostic_cutoff},
+        )
+        jobs = await session.execute(
+            text("DELETE FROM diagnostic_jobs WHERE created_at < :cutoff"),
+            {"cutoff": diagnostic_cutoff},
+        )
         report.health_events_deleted = int(getattr(health, "rowcount", 0) or 0)
         report.incidents_deleted = int(getattr(incidents, "rowcount", 0) or 0)
         report.leases_deleted = int(getattr(leases, "rowcount", 0) or 0)
+        report.trace_runs_deleted = int(getattr(traces, "rowcount", 0) or 0)
+        report.diagnostic_jobs_deleted = int(getattr(jobs, "rowcount", 0) or 0)
 
     @staticmethod
     async def _exists(session: AsyncSession, name: str) -> bool:

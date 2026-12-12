@@ -1,9 +1,18 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
+import { useQuery } from '@tanstack/react-query'
 
 import { Badge, Button, Card, Input } from '@/components'
 import { useLiveStatus } from '@/features/live/useLiveStatus'
+import { useTargets } from '@/features/targets/useTargets'
 import { ApiError } from '@/services/api'
+import {
+  fetchDiagnosticJob,
+  fetchTraceRun,
+  startMtr,
+  startPmtud,
+  startTcpTiming,
+} from '@/services/diagnostics'
 import { startNslookup, startPathping, startPing, startTraceroute } from '@/services/tools'
 import type { ToolEvent } from '@/types/tools'
 import { formatLatency, formatTime } from '@/utils/format'
@@ -58,7 +67,7 @@ function describe(event: ToolEvent): string {
   }
 
   if (event.tool === 'nslookup' && event.event === 'result') {
-    return `${event.query ?? event.address ?? ''} → ${event.addresses?.length ? event.addresses.join(', ') : 'no address'} | ${event.lookup_ms === undefined ? 'lookup time unknown' : `${event.lookup_ms.toFixed(2)} ms`}${event.error ? ` | ${event.error}` : ''}`
+    return `${event.query ?? event.address ?? ''} -> ${event.addresses?.length ? event.addresses.join(', ') : 'no address'} | ${event.lookup_ms === undefined ? 'lookup time unknown' : `${event.lookup_ms.toFixed(2)} ms`}${event.error ? ` | ${event.error}` : ''}`
   }
 
   if (event.tool === 'pathping') {
@@ -98,6 +107,31 @@ export function ToolsPage() {
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const [pathTargetId, setPathTargetId] = useState<number | ''>('')
+  const [pathJobId, setPathJobId] = useState<number | null>(null)
+  const [pathError, setPathError] = useState<string | null>(null)
+  const [pathStarting, setPathStarting] = useState(false)
+  const [pathTcpPort, setPathTcpPort] = useState('443')
+
+  const targets = useTargets()
+  const pathJob = useQuery({
+    queryKey: ['diagnostic-job', pathJobId],
+    queryFn: () => fetchDiagnosticJob(pathJobId as number),
+    enabled: pathJobId !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status
+      return status === 'queued' || status === 'running' ? 1000 : false
+    },
+  })
+  const pathTraceId =
+    typeof pathJob.data?.output_summary?.run_id === 'number'
+      ? pathJob.data.output_summary.run_id
+      : null
+  const pathTrace = useQuery({
+    queryKey: ['diagnostic-trace', pathTargetId, pathTraceId],
+    queryFn: () => fetchTraceRun(pathTargetId as number, pathTraceId as number),
+    enabled: pathTargetId !== '' && pathTraceId !== null,
+  })
 
   const runEvents = useMemo(
     () => (runId === null ? [] : toolEvents.filter((event) => event.run_id === runId)),
@@ -149,6 +183,28 @@ export function ToolsPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     await run('ping')
+  }
+
+  async function runPath(kind: 'mtr' | 'pmtud' | 'tcp') {
+    if (pathTargetId === '') {
+      setPathError('Choose a target.')
+      return
+    }
+    setPathError(null)
+    setPathStarting(true)
+    try {
+      const started =
+        kind === 'mtr'
+          ? await startMtr(pathTargetId)
+          : kind === 'pmtud'
+            ? await startPmtud(pathTargetId)
+            : await startTcpTiming(pathTargetId, Number(pathTcpPort))
+      setPathJobId(started.job_id)
+    } catch (caught) {
+      setPathError(caught instanceof ApiError ? caught.message : 'Could not start the diagnostic.')
+    } finally {
+      setPathStarting(false)
+    }
   }
 
   return (
@@ -210,6 +266,149 @@ export function ToolsPage() {
         ) : null}
       </Card>
 
+      <Card>
+        <p className="mb-2 text-section-title">Path diagnostics</p>
+        <p className="mb-3 text-label text-muted">
+          Queued separately from ping. MTR is ICMP with repeated probes per hop; PMTUD uses DF
+          sizes; TCP timing measures SYN-to-SYN-ACK on the chosen port.
+        </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex min-w-56 flex-col gap-1 text-label font-medium text-ink">
+            Target
+            <select
+              className="h-10 rounded-control border border-control-border bg-surface px-3 text-body"
+              value={pathTargetId}
+              onChange={(event) =>
+                setPathTargetId(event.target.value === '' ? '' : Number(event.target.value))
+              }
+            >
+              <option value="">Choose a targetÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦</option>
+              {(targets.data ?? []).map((target) => (
+                <option key={target.id} value={target.id}>
+                  {target.name} ({target.host_or_ip})
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button
+            type="button"
+            isLoading={pathStarting}
+            disabled={pathTargetId === '' || pathStarting}
+            onClick={() => void runPath('mtr')}
+          >
+            MTR
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pathTargetId === '' || pathStarting}
+            onClick={() => void runPath('pmtud')}
+          >
+            PMTUD
+          </Button>
+          <Input
+            label="TCP port"
+            inputMode="numeric"
+            value={pathTcpPort}
+            onChange={(event) => setPathTcpPort(event.target.value)}
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pathTargetId === '' || pathStarting}
+            onClick={() => void runPath('tcp')}
+          >
+            TCP timing
+          </Button>
+        </div>
+        {pathError ? <p className="mt-2 text-label text-status-down">{pathError}</p> : null}
+        {pathJob.data ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-label">
+            <Badge
+              tone={
+                pathJob.data.status === 'completed'
+                  ? 'up'
+                  : pathJob.data.status === 'failed'
+                    ? 'down'
+                    : 'warning'
+              }
+            >
+              {pathJob.data.status}
+            </Badge>
+            <span className="text-muted">job #{pathJob.data.id}</span>
+            {pathJob.data.error_detail ? (
+              <span className="text-status-down">{pathJob.data.error_detail}</span>
+            ) : null}
+          </div>
+        ) : null}
+        {pathJob.data?.output_summary && pathJob.data.tool_type !== 'mtr' ? (
+          <pre className="mt-3 max-h-64 overflow-auto rounded-control bg-background p-3 font-mono text-label">
+            {JSON.stringify(pathJob.data.output_summary, null, 2)}
+          </pre>
+        ) : null}
+        {pathTrace.data ? (
+          <div className="mt-3 overflow-x-auto">
+            <p className="mb-2 text-label text-muted">
+              path {pathTrace.data.path_hash?.slice(0, 12) ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'} Ãƒâ€šÃ‚Â·{' '}
+              {pathTrace.data.hops.length} hops Ãƒâ€šÃ‚Â· {pathTrace.data.probes_per_hop} probes/hop
+            </p>
+            <table className="w-full min-w-[760px] border-collapse text-label">
+              <thead className="bg-grid-header text-grid-header-text">
+                <tr>
+                  {[
+                    'Hop',
+                    'Responder',
+                    'Hostname',
+                    'ASN',
+                    'Sent/Recv',
+                    'Loss',
+                    'Min/Avg/Max/Last',
+                    'Jitter',
+                    'Note',
+                  ].map((heading) => (
+                    <th key={heading} className="px-2 py-1 text-left">
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {pathTrace.data.hops.map((hop) => (
+                  <tr key={hop.hop_num} className="border-t border-border">
+                    <td className="px-2 py-1">{hop.hop_num}</td>
+                    <td className="px-2 py-1 font-mono">{hop.hop_ip ?? '*'}</td>
+                    <td className="px-2 py-1">{hop.hop_hostname ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'}</td>
+                    <td className="px-2 py-1">
+                      {hop.asn === null ? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â' : `AS${hop.asn}`}
+                    </td>
+                    <td className="px-2 py-1 tabular-nums">
+                      {hop.recv_count}/{hop.sent_count}
+                    </td>
+                    <td className="px-2 py-1 tabular-nums">{hop.loss_pct.toFixed(1)}%</td>
+                    <td className="px-2 py-1 tabular-nums">
+                      {formatLatency(hop.rtt_min_us === null ? null : hop.rtt_min_us / 1000)} /{' '}
+                      {formatLatency(hop.rtt_avg_us === null ? null : hop.rtt_avg_us / 1000)} /{' '}
+                      {formatLatency(hop.rtt_max_us === null ? null : hop.rtt_max_us / 1000)} /{' '}
+                      {formatLatency(hop.last_rtt_us === null ? null : hop.last_rtt_us / 1000)}
+                    </td>
+                    <td className="px-2 py-1 tabular-nums">
+                      {formatLatency(hop.jitter_us === null ? null : hop.jitter_us / 1000)}
+                    </td>
+                    <td className="px-2 py-1">
+                      {hop.probable_rate_limit ? (
+                        <Badge tone="warning">possible rate limit</Badge>
+                      ) : (
+                        'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </Card>
+
       {runId !== null ? (
         <Card>
           <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
@@ -238,25 +437,26 @@ export function ToolsPage() {
 
           {visible.length === 0 ? (
             <p className="text-body text-muted">
-              {runEvents.length === 0 ? 'Waiting for output…' : 'Nothing matches.'}
+              {runEvents.length === 0 ? 'Waiting for outputÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦' : 'Nothing matches.'}
             </p>
           ) : (
             <>
               {lookupResult ? (
                 <div className="mb-3 rounded-control border border-border bg-background p-3 text-body">
                   <p>
-                    <span className="text-muted">Query:</span> {lookupResult.query ?? '—'}
+                    <span className="text-muted">Query:</span>{' '}
+                    {lookupResult.query ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'}
                   </p>
                   <p>
                     <span className="text-muted">Addresses:</span>{' '}
                     {lookupResult.addresses?.length ? lookupResult.addresses.join(', ') : 'none'}
                   </p>
                   <p className="text-label text-muted">
-                    {lookupResult.resolver ?? 'system DNS'} ·{' '}
+                    {lookupResult.resolver ?? 'system DNS'} Ãƒâ€šÃ‚Â·{' '}
                     {lookupResult.lookup_ms === undefined
                       ? 'lookup time unknown'
                       : `${lookupResult.lookup_ms.toFixed(2)} ms`}
-                    {lookupResult.error ? ` · ${lookupResult.error}` : ''}
+                    {lookupResult.error ? ` Ãƒâ€šÃ‚Â· ${lookupResult.error}` : ''}
                   </p>
                 </div>
               ) : null}

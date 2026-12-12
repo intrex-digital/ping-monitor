@@ -1,0 +1,116 @@
+"""Persistence tests for the path-diagnostic job queue."""
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.core.database import create_session_factory, session_scope
+from app.models import Target
+from app.monitor.path_engine import PathHop, PathRun
+from app.services.diagnostics import DiagnosticBusyError, PathDiagnosticsService
+
+pytestmark = pytest.mark.integration
+
+
+class FakePathEngine:
+    async def trace(self, address: str, **kwargs: object) -> PathRun:
+        now = datetime.now(UTC)
+        return PathRun(
+            address=address,
+            mode="icmp",
+            probes_per_hop=3,
+            max_hops=30,
+            packet_size=32,
+            df=False,
+            hops=(
+                PathHop(
+                    hop_num=1,
+                    hop_ips=("10.0.0.1",),
+                    hostname="router.local",
+                    asn=None,
+                    as_org=None,
+                    sent_count=3,
+                    recv_count=3,
+                    loss_pct=0,
+                    rtt_min_us=1000,
+                    rtt_avg_us=1200,
+                    rtt_max_us=1400,
+                    jitter_us=200,
+                    last_rtt_us=1200,
+                    statuses=("IP_TTL_EXPIRED_TRANSIT",),
+                ),
+            ),
+            path_hash="a" * 64,
+            reached=True,
+            started_at=now,
+            finished_at=now + timedelta(seconds=1),
+        )
+
+    async def pmtud(self, address: str) -> object:
+        raise AssertionError("not used")
+
+    async def tcp_timing(self, address: str, *, port: int, timeout_ms: int) -> object:
+        raise AssertionError("not used")
+
+
+@pytest.fixture
+async def factory(database_url: str):
+    engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
+    yield create_session_factory(engine)
+    await engine.dispose()
+
+
+async def test_an_mtr_job_persists_run_and_hops(factory) -> None:
+    async with session_scope(factory) as session:
+        target = Target(name="path-target", host_or_ip="10.200.0.1")
+        session.add(target)
+        await session.flush()
+        target_id = target.id
+
+    service = PathDiagnosticsService(factory, engine=FakePathEngine())  # type: ignore[arg-type]
+    started = await service.start_mtr(target_id, requested_by="tester")
+
+    for _ in range(200):
+        job = await service.job(started.job_id)
+        if job is not None and job.status == "completed":
+            break
+        await asyncio.sleep(0.01)
+
+    assert job is not None
+    assert job.status == "completed"
+    assert job.output_summary is not None
+    run_id = job.output_summary["run_id"]
+
+    run, hops = await service.trace(run_id)
+    assert run is not None
+    assert run.path_hash == "a" * 64
+    assert len(hops) == 1
+    assert str(hops[0].hop_ip) == "10.0.0.1"
+    assert hops[0].hop_hostname == "router.local"
+    assert hops[0].probable_rate_limit is False
+
+    async with session_scope(factory) as session:
+        await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})
+    await service.stop()
+
+
+async def test_one_active_diagnostic_per_target(factory) -> None:
+    async with session_scope(factory) as session:
+        target = Target(name="path-target-2", host_or_ip="10.200.0.2")
+        session.add(target)
+        await session.flush()
+        target_id = target.id
+
+    service = PathDiagnosticsService(factory, engine=FakePathEngine())  # type: ignore[arg-type]
+    first = await service.start_mtr(target_id, requested_by="tester")
+    assert first.job_id
+    with pytest.raises(DiagnosticBusyError, match="already running"):
+        await service.start_mtr(target_id, requested_by="tester")
+    await service.stop()
+
+    async with session_scope(factory) as session:
+        await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})

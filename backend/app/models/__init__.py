@@ -6,6 +6,7 @@ schema in tests.
 
 from app.models.alerting import AlertIncident, AlertRule, AlertRuleState
 from app.models.base import Base
+from app.models.diagnostics import DiagnosticJob, TraceHop, TraceRun
 from app.models.event import StatusEvent
 from app.models.host import Host
 from app.models.ping import OUTCOME_VALUES, PingHourly, PingRecord
@@ -29,6 +30,7 @@ __all__ = [
     "AlertRule",
     "AlertRuleState",
     "Base",
+    "DiagnosticJob",
     "Host",
     "MaintenanceWindow",
     "PingHourly",
@@ -45,6 +47,8 @@ __all__ = [
     "TargetDependency",
     "TargetHealthEvent",
     "TargetState",
+    "TraceHop",
+    "TraceRun",
     "User",
     "UserSession",
 ]
