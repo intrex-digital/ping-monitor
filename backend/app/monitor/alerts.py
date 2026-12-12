@@ -1,0 +1,556 @@
+"""Durable alert evaluation for the version 2 rules.
+
+The evaluator is deliberately synchronous with respect to a caller-supplied `now`: it reads raw
+samples, computes the rule metric, updates `alert_rule_states`, opens/updates/resolves incidents and
+updates `target_states`. Every evaluation is one transaction owned by the caller.
+
+The first implementation evaluates target-by-target against raw samples. That is exact and simple;
+the 500-target load test (TASK-070) will show whether batched metric queries are needed.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from itertools import pairwise
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import (
+    AlertIncident,
+    AlertRule,
+    AlertRuleState,
+    MaintenanceWindow,
+    ProbeSample,
+    ProbeWorker,
+    Target,
+    TargetBaseline,
+    TargetDependency,
+    TargetHealthEvent,
+    TargetState,
+)
+
+FLAP_WINDOW = timedelta(hours=1)
+DOWN_RULE_METRIC = "consecutive_timeouts"
+
+
+@dataclass(frozen=True, slots=True)
+class Metric:
+    value: float | None
+    sample_count: int
+    eligible: bool
+    trailing_oks: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationReport:
+    targets: int
+    rules: int
+    opened: int
+    updated: int
+    resolved: int
+    suppressed: int
+
+
+class AlertEvaluator:
+    """Evaluate all enabled rules for the active local worker."""
+
+    async def evaluate(self, session: AsyncSession, *, now: datetime) -> EvaluationReport:
+        moment = now.astimezone(UTC)
+        rules = (
+            (
+                await session.execute(
+                    select(AlertRule).where(AlertRule.enabled.is_(True)).order_by(AlertRule.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        targets = (
+            (
+                await session.execute(
+                    select(Target).where(Target.enabled.is_(True)).order_by(Target.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        workers = (
+            (await session.execute(select(ProbeWorker.id).where(ProbeWorker.status == "active")))
+            .scalars()
+            .all()
+        )
+        if not workers:
+            workers = [1]
+        if not rules or not targets:
+            return EvaluationReport(0, len(rules), 0, 0, 0, 0)
+
+        opened = updated = resolved = suppressed = 0
+        max_window = max(rule.window_seconds for rule in rules)
+        for target in targets:
+            maintenance = await self._maintenance_active(session, target, moment)
+            baseline = None
+            for worker_id in workers:
+                samples = await self._samples(session, target.id, worker_id, moment, max_window)
+                if not samples:
+                    continue
+                baseline = await self._baseline(session, target.id, worker_id)
+                flap_count = await self._flap_count(session, target.id, worker_id, moment)
+                for rule in rules:
+                    outcome = await self._evaluate_rule(
+                        session,
+                        rule=rule,
+                        target=target,
+                        worker_id=worker_id,
+                        samples=samples,
+                        flap_count=flap_count,
+                        baseline=baseline,
+                        maintenance=maintenance,
+                        now=moment,
+                    )
+                    opened += outcome[0]
+                    updated += outcome[1]
+                    resolved += outcome[2]
+                    suppressed += outcome[3]
+                await self._update_health(
+                    session,
+                    target=target,
+                    worker_id=worker_id,
+                    samples=samples,
+                    now=moment,
+                )
+        return EvaluationReport(
+            targets=len(targets),
+            rules=len(rules),
+            opened=opened,
+            updated=updated,
+            resolved=resolved,
+            suppressed=suppressed,
+        )
+
+    async def _evaluate_rule(
+        self,
+        session: AsyncSession,
+        *,
+        rule: AlertRule,
+        target: Target,
+        worker_id: int,
+        samples: list[ProbeSample],
+        flap_count: int,
+        baseline: TargetBaseline | None,
+        maintenance: bool,
+        now: datetime,
+    ) -> tuple[int, int, int, int]:
+        metric = _metric(rule, samples, flap_count=flap_count, now=now)
+        if not metric.eligible or metric.value is None:
+            return 0, 0, 0, 0
+
+        state = await session.get(AlertRuleState, (rule.id, target.id, worker_id))
+        if state is None:
+            state = AlertRuleState(
+                rule_id=rule.id,
+                target_id=target.id,
+                worker_id=worker_id,
+            )
+            session.add(state)
+
+        threshold = float(rule.threshold_value)
+        if rule.baseline_multiplier is not None and baseline is not None:
+            threshold = max(threshold, float(rule.baseline_multiplier) * baseline.p50_us)
+        triggered = _compare(metric.value, rule.operator, threshold)
+        if rule.metric == DOWN_RULE_METRIC:
+            triggered = metric.value >= threshold or (
+                _window_loss(samples, rule.window_seconds, now) >= 95
+                and _window_count(samples, rule.window_seconds, now) >= 10
+            )
+
+        state.last_value = _decimal(metric.value)
+        state.last_evaluated_at = now
+        incident = await self._open_incident(session, rule.id, target.id, worker_id)
+
+        opened = updated = resolved = suppressed = 0
+        if triggered:
+            if state.condition_since is None:
+                state.condition_since = now
+            state.clear_since = None
+            due = (
+                rule.metric in {DOWN_RULE_METRIC, "flap_count_1h"}
+                or (now - state.condition_since).total_seconds() >= rule.window_seconds
+            )
+            if incident is not None:
+                self._update_incident(incident, metric, rule)
+                updated += 1
+                if maintenance:
+                    incident.suppressed = True
+                    incident.suppressed_by = None
+                    suppressed += 1
+                else:
+                    await self._set_dependency_suppression(
+                        session, incident=incident, target=target, worker_id=worker_id
+                    )
+                    if incident.suppressed:
+                        suppressed += 1
+            elif due and not maintenance:
+                suppressed_by = await self._dependency_suppressor(
+                    session, target_id=target.id, worker_id=worker_id
+                )
+                session.add(
+                    AlertIncident(
+                        rule_id=rule.id,
+                        target_id=target.id,
+                        worker_id=worker_id,
+                        state="firing",
+                        opened_at=now,
+                        peak_value=_decimal(metric.value),
+                        last_value=_decimal(metric.value),
+                        sample_count=metric.sample_count,
+                        suppressed=suppressed_by is not None,
+                        suppressed_by=suppressed_by,
+                    )
+                )
+                opened += 1
+                if suppressed_by is not None:
+                    suppressed += 1
+        else:
+            state.condition_since = None
+            clear_ok = True
+            if rule.metric == DOWN_RULE_METRIC:
+                clear_ok = metric.trailing_oks >= int(rule.threshold_value)
+            if incident is not None:
+                if not clear_ok:
+                    state.clear_since = None
+                else:
+                    if state.clear_since is None:
+                        state.clear_since = now
+                    if (now - state.clear_since).total_seconds() >= rule.clear_window_seconds:
+                        incident.state = "resolved"
+                        incident.resolved_at = now
+                        state.clear_since = None
+                        resolved += 1
+            else:
+                state.clear_since = None
+
+        if incident is not None and incident.state == "firing" and maintenance:
+            incident.suppressed = True
+            incident.suppressed_by = None
+            suppressed += 1
+
+        return opened, updated, resolved, suppressed
+
+    async def _open_incident(
+        self, session: AsyncSession, rule_id: int, target_id: int, worker_id: int
+    ) -> AlertIncident | None:
+        return await session.scalar(
+            select(AlertIncident).where(
+                AlertIncident.rule_id == rule_id,
+                AlertIncident.target_id == target_id,
+                AlertIncident.worker_id == worker_id,
+                AlertIncident.state == "firing",
+            )
+        )
+
+    @staticmethod
+    def _update_incident(incident: AlertIncident, metric: Metric, rule: AlertRule) -> None:
+        value = _decimal(metric.value)
+        incident.last_value = value
+        incident.sample_count = metric.sample_count
+        if value is not None:
+            if rule.operator in {"gt", "gte"}:
+                incident.peak_value = (
+                    value if incident.peak_value is None else max(incident.peak_value, value)
+                )
+            else:
+                incident.peak_value = (
+                    value if incident.peak_value is None else min(incident.peak_value, value)
+                )
+
+    async def _set_dependency_suppression(
+        self,
+        session: AsyncSession,
+        *,
+        incident: AlertIncident,
+        target: Target,
+        worker_id: int,
+    ) -> None:
+        suppressed_by = await self._dependency_suppressor(
+            session, target_id=target.id, worker_id=worker_id
+        )
+        incident.suppressed = suppressed_by is not None
+        incident.suppressed_by = suppressed_by
+
+    async def _dependency_suppressor(
+        self, session: AsyncSession, *, target_id: int, worker_id: int
+    ) -> int | None:
+        upstream_ids = (
+            (
+                await session.execute(
+                    select(TargetDependency.depends_on_target_id).where(
+                        TargetDependency.target_id == target_id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not upstream_ids:
+            return None
+        row = await session.execute(
+            select(AlertIncident.target_id)
+            .join(AlertRule, AlertRule.id == AlertIncident.rule_id)
+            .where(
+                AlertIncident.target_id.in_(upstream_ids),
+                AlertIncident.worker_id == worker_id,
+                AlertIncident.state == "firing",
+                AlertRule.metric == DOWN_RULE_METRIC,
+            )
+            .limit(1)
+        )
+        return row.scalar_one_or_none()
+
+    async def _maintenance_active(
+        self, session: AsyncSession, target: Target, now: datetime
+    ) -> bool:
+        condition = and_(
+            MaintenanceWindow.starts_at <= now,
+            MaintenanceWindow.ends_at > now,
+            or_(
+                MaintenanceWindow.target_id == target.id,
+                and_(
+                    MaintenanceWindow.target_id.is_(None),
+                    MaintenanceWindow.site == target.site,
+                ),
+            ),
+        )
+        return bool(
+            await session.scalar(
+                select(func.count()).select_from(MaintenanceWindow).where(condition)
+            )
+        )
+
+    async def _baseline(
+        self, session: AsyncSession, target_id: int, worker_id: int
+    ) -> TargetBaseline | None:
+        return await session.get(TargetBaseline, (target_id, worker_id))
+
+    async def _samples(
+        self,
+        session: AsyncSession,
+        target_id: int,
+        worker_id: int,
+        now: datetime,
+        window_seconds: int,
+    ) -> list[ProbeSample]:
+        since = now - timedelta(seconds=window_seconds)
+        return list(
+            (
+                await session.execute(
+                    select(ProbeSample)
+                    .where(
+                        ProbeSample.target_id == target_id,
+                        ProbeSample.worker_id == worker_id,
+                        ProbeSample.ts >= since,
+                        ProbeSample.ts <= now,
+                    )
+                    .order_by(ProbeSample.ts)
+                )
+            ).scalars()
+        )
+
+    async def _flap_count(
+        self, session: AsyncSession, target_id: int, worker_id: int, now: datetime
+    ) -> int:
+        row = await session.scalar(
+            select(func.count())
+            .select_from(TargetHealthEvent)
+            .where(
+                TargetHealthEvent.target_id == target_id,
+                TargetHealthEvent.worker_id == worker_id,
+                TargetHealthEvent.at >= now - FLAP_WINDOW,
+                or_(
+                    and_(
+                        TargetHealthEvent.from_state == "up",
+                        TargetHealthEvent.to_state.in_(("down", "degraded")),
+                    ),
+                    and_(
+                        TargetHealthEvent.from_state.in_(("down", "degraded")),
+                        TargetHealthEvent.to_state == "up",
+                    ),
+                ),
+            )
+        )
+        return int(row or 0)
+
+    async def _update_health(
+        self,
+        session: AsyncSession,
+        *,
+        target: Target,
+        worker_id: int,
+        samples: list[ProbeSample],
+        now: datetime,
+    ) -> None:
+        incidents = (
+            await session.execute(
+                select(AlertIncident, AlertRule.metric)
+                .join(AlertRule, AlertRule.id == AlertIncident.rule_id)
+                .where(
+                    AlertIncident.target_id == target.id,
+                    AlertIncident.worker_id == worker_id,
+                    AlertIncident.state == "firing",
+                )
+            )
+        ).all()
+        has_down = any(metric == DOWN_RULE_METRIC for _incident, metric in incidents)
+        if has_down:
+            health = "down"
+        elif incidents:
+            health = "degraded"
+        else:
+            health = "up"
+
+        state = await session.get(TargetState, (target.id, worker_id))
+        previous = state.health_state if state is not None else "unknown"
+        if state is None:
+            state = TargetState(
+                target_id=target.id,
+                worker_id=worker_id,
+                health_state=health,
+                state_since=now,
+            )
+            session.add(state)
+        elif state.health_state != health:
+            state.health_state = health
+            state.state_since = now
+            session.add(
+                TargetHealthEvent(
+                    target_id=target.id,
+                    worker_id=worker_id,
+                    from_state=previous,
+                    to_state=health,
+                    at=now,
+                    reason="alert-evaluator",
+                )
+            )
+
+        latest = samples[-1] if samples else None
+        state.last_sample_at = latest.ts if latest is not None else state.last_sample_at
+        state.last_rtt_us = latest.rtt_us if latest is not None else state.last_rtt_us
+        state.current_loss_streak = _trailing_losses(samples)
+        state.flap_count_1h = await self._flap_count(session, target.id, worker_id, now)
+        state.updated_at = now
+
+
+def _metric(
+    rule: AlertRule, samples: list[ProbeSample], *, flap_count: int, now: datetime
+) -> Metric:
+    window = _window(samples, rule.window_seconds, now)
+    if rule.metric == DOWN_RULE_METRIC:
+        trailing = _trailing_losses(samples)
+        return Metric(
+            value=float(trailing),
+            sample_count=len(window),
+            eligible=len(window) >= rule.min_samples,
+            trailing_oks=_trailing_oks(samples),
+        )
+
+    if rule.metric == "flap_count_1h":
+        return Metric(
+            value=float(flap_count),
+            sample_count=flap_count,
+            eligible=True,
+        )
+
+    sent = len(window)
+    successes = [
+        sample.rtt_us for sample in window if sample.status == 0 and sample.rtt_us is not None
+    ]
+    if rule.metric == "loss_pct":
+        if sent < rule.min_samples:
+            return Metric(None, sent, False)
+        loss = (sent - len(successes)) / sent * 100.0
+        return Metric(loss, sent, True)
+
+    if rule.metric == "rtt_p95_us":
+        if len(successes) < rule.min_samples:
+            return Metric(None, len(successes), False)
+        return Metric(_percentile(successes, 0.95), len(successes), True)
+
+    if rule.metric == "jitter_us":
+        if len(successes) < max(2, rule.min_samples):
+            return Metric(None, len(successes), False)
+        value = _jitter(successes)
+        return Metric(value, len(successes), True)
+
+    return Metric(None, sent, False)
+
+
+def _window(samples: list[ProbeSample], seconds: int, now: datetime) -> list[ProbeSample]:
+    cutoff = now - timedelta(seconds=seconds)
+    return [sample for sample in samples if cutoff <= sample.ts <= now]
+
+
+def _window_count(samples: list[ProbeSample], seconds: int, now: datetime) -> int:
+    return len(_window(samples, seconds, now))
+
+
+def _window_loss(samples: list[ProbeSample], seconds: int, now: datetime) -> float:
+    window = _window(samples, seconds, now)
+    if not window:
+        return 0.0
+    ok = sum(1 for sample in window if sample.status == 0)
+    return (len(window) - ok) / len(window) * 100.0
+
+
+def _trailing_losses(samples: list[ProbeSample]) -> int:
+    count = 0
+    for sample in reversed(samples):
+        if sample.status == 0:
+            break
+        count += 1
+    return count
+
+
+def _trailing_oks(samples: list[ProbeSample]) -> int:
+    count = 0
+    for sample in reversed(samples):
+        if sample.status != 0:
+            break
+        count += 1
+    return count
+
+
+def _percentile(values: list[int], fraction: float) -> float:
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return float(ordered[0])
+    position = (len(ordered) - 1) * fraction
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    weight = position - lower
+    return ordered[lower] + (ordered[upper] - ordered[lower]) * weight
+
+
+def _jitter(values: list[int]) -> float:
+    differences = [abs(right - left) for left, right in pairwise(values)]
+    return sum(differences) / len(differences) if differences else 0.0
+
+
+def _compare(value: float, operator: str, threshold: float) -> bool:
+    if operator == "gt":
+        return value > threshold
+    if operator == "gte":
+        return value >= threshold
+    if operator == "lt":
+        return value < threshold
+    return value <= threshold
+
+
+def _decimal(value: float | None) -> Decimal | None:
+    if value is None:
+        return None
+    return Decimal(str(round(value, 3)))
+
+
+__all__ = ["AlertEvaluator", "EvaluationReport"]

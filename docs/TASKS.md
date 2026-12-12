@@ -174,8 +174,11 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
   exact percentiles/jitter/streaks. *Done: bounded `IngestionWriter`, transactional `IngestionService`,
   exact `RollupBuilder` (p95/p99, jitter, loss streak), late 1m recompute and sealed 1h via migration
   0003. State/evaluator work remains TASK-068.*
-- [ ] **TASK-068** Durable alert evaluator: trigger/clear hysteresis, minimum samples, maintenance,
-  dependency suppression, incidents and flap counting. *Not started.*
+- [x] **TASK-068** Durable alert evaluator: trigger/clear hysteresis, minimum samples, maintenance,
+  dependency suppression, incidents and flap counting. *Done: `AlertEvaluator` with raw-window metrics,
+  durable `alert_rule_states`, coalesced incidents, maintenance/dependency suppression, target health
+  and flap events; integration tests for Down hysteresis, minimum samples, maintenance, dependency,
+  Route Flapping and idempotency.*
 - [ ] **TASK-069** API/UI: targets, Degraded/Unknown, alert incidents, raw/rollup target detail,
   advanced target fields, public states. *Not started.*
 - [ ] **TASK-070** Retention/partition maintenance, shadow-mode comparison, legacy-table retirement and

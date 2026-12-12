@@ -1,8 +1,7 @@
 # Probe Telemetry and Alerting — Technical Design
 
-**Status:** Partially implemented — migration `0002`/`0003`, the legacy backfill, the local
-scheduler/worker, ICMP/TCP/UDP probes and ingestion with exact rollups are in place. The evaluator,
-API and UI are not implemented.
+**Status:** Partially implemented — migration `0002`/`0003`, backfill, scheduler/worker, protocol probes,
+ingestion/rollups and the durable alert evaluator are in place. API/UI and retention are not implemented.
 **Date:** 12 December 2026
 **Scope:** Version 2 of PingMonitor: immutable probe samples, rollups, distributed workers and stateful
 alert evaluation.
@@ -19,7 +18,8 @@ telemetry. The existing tables remain during the migration.
 | Scheduler, local worker and leases | complete (TASK-065) |
 | ICMP, TCP-connect and bounded UDP probes, DNS timing | complete (TASK-066) |
 | Ingestion queue/writer and exact 1m/1h rollups, sealing | complete (TASK-067) |
-| Evaluator, API/UI, retention | not started (TASK-068…070) |
+| Durable evaluator: hysteresis, maintenance/dependency suppression, incidents, flap | complete (TASK-068) |
+| API/UI and retention | not started (TASK-069…070) |
 
 `PingMonitor.exe --backfill-v2` copies hosts, raw results, hourly rollups and outage events in one
 transaction. By default it holds `SHARE ROW EXCLUSIVE` locks on the legacy tables and ping partitions,
@@ -34,8 +34,10 @@ inside their interval and applies an 8% deterministic jitter per round. `LocalPr
 up to a bounded concurrency, takes a per-target lease with a TTL longer than the probe timeout, calls
 `ProbeExecutor` in a thread (ICMP, TCP-connect or bounded UDP), hands the result to a callback and
 reschedules. `ProbeExecutor` records DNS lookup time for hostnames and enforces the target timeout in
-each protocol. It is not started by the service yet: TASK-067 supplies the ingestion callback and the
-cutover; the 1.1.x engine remains active.
+each protocol. `IngestionWriter`/`IngestionService` turn completed probes into immutable samples and
+exact rollups. `AlertEvaluator` applies the six seeded rules with durable state, suppression and
+incidents. None of these components is started by the service yet; the cutover and shadow mode remain
+pending, so the 1.1.x engine stays active.
 
 The schema and backfill are additive and are not used by the 1.1.x runtime yet; the old tables are
 still authoritative and receive all new write traffic. `alembic check` reports no difference between

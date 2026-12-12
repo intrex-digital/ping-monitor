@@ -99,8 +99,9 @@ The v1 engine above remains the shipped path. Version 2 replaces its storage and
 full design is in [`PROBE-TELEMETRY-AND-ALERTING.md`](PROBE-TELEMETRY-AND-ALERTING.md) with
 ADR-019…025. Migration `0002` has added the schema and seeded the local worker/rules; the
 `--backfill-v2` command copies the legacy data. The v2 scheduler, local worker, lease manager,
-ICMP/TCP/UDP protocol executors and ingestion/rollup builder are implemented and tested but not started
-by the service; the writer cutover is still to come, so 1.1.x keeps writing the old tables.
+ICMP/TCP/UDP protocol executors, ingestion/rollup builder and alert evaluator are implemented and
+tested but not started by the service; the writer cutover is still to come, so 1.1.x keeps writing the
+old tables.
 
 The pipeline separates four responsibilities:
 
