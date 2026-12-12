@@ -1,6 +1,4 @@
-import { Pencil, RotateCcw, Trash2 } from 'lucide-react'
-import { Link } from 'react-router-dom'
-
+﻿import { Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { useNarrowLayout } from '@/lib/useMediaQuery'
 import type { Host } from '@/types/host'
 import {
@@ -16,10 +14,11 @@ import type { MonitorRow, MonitorState } from './rows'
 interface HostGridProps {
   rows: readonly MonitorRow[]
   snapshotAt: string | null
-  /** The hosts screen also offers Edit; the dashboard leaves it out. */
+  /** Opening a host shows its detail dialog. */
+  onOpen?: (host: Host) => void
   onEdit?: (host: Host) => void
-  onDelete: (host: Host) => void
-  onReset: (host: Host) => void
+  onDelete?: (host: Host) => void
+  onReset?: (host: Host) => void
   resettingHostId?: number | null
 }
 
@@ -89,8 +88,8 @@ function Actions({
 }: {
   row: MonitorRow
   onEdit?: (host: Host) => void
-  onDelete: (host: Host) => void
-  onReset: (host: Host) => void
+  onDelete?: (host: Host) => void
+  onReset?: (host: Host) => void
   resetting: boolean
 }) {
   const button =
@@ -110,27 +109,31 @@ function Actions({
           Edit
         </button>
       ) : null}
-      <button
-        type="button"
-        className={button}
-        onClick={() => onDelete(row.host)}
-        aria-label={`Delete ${row.host.name}`}
-        title="Delete"
-      >
-        <Trash2 aria-hidden="true" className="size-3.5" />
-        Delete
-      </button>
-      <button
-        type="button"
-        className={button}
-        onClick={() => onReset(row.host)}
-        disabled={resetting}
-        aria-label={`Reset ${row.host.name}`}
-        title="Reset"
-      >
-        <RotateCcw aria-hidden="true" className="size-3.5" />
-        Reset
-      </button>
+      {onDelete ? (
+        <button
+          type="button"
+          className={button}
+          onClick={() => onDelete(row.host)}
+          aria-label={`Delete ${row.host.name}`}
+          title="Delete"
+        >
+          <Trash2 aria-hidden="true" className="size-3.5" />
+          Delete
+        </button>
+      ) : null}
+      {onReset ? (
+        <button
+          type="button"
+          className={button}
+          onClick={() => onReset(row.host)}
+          disabled={resetting}
+          aria-label={`Reset ${row.host.name}`}
+          title="Reset"
+        >
+          <RotateCcw aria-hidden="true" className="size-3.5" />
+          Reset
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -139,12 +142,15 @@ function Actions({
 export function HostGrid({
   rows,
   snapshotAt,
+  onOpen,
   onEdit,
   onDelete,
   onReset,
   resettingHostId = null,
 }: HostGridProps) {
   const isNarrow = useNarrowLayout()
+  const hasActions = Boolean(onEdit || onDelete || onReset)
+  const headings = hasActions ? HEADINGS : HEADINGS.slice(0, -1)
 
   if (isNarrow) {
     return (
@@ -155,9 +161,17 @@ export function HostGrid({
               <div className="min-w-0">
                 <p className="truncate font-medium">
                   <span className="mr-1.5 text-muted">{index + 1}</span>
-                  <Link to={`/hosts/${String(row.host.id)}`} className="hover:underline">
-                    {row.host.name}
-                  </Link>
+                  {onOpen ? (
+                    <button
+                      type="button"
+                      className="hover:underline"
+                      onClick={() => onOpen(row.host)}
+                    >
+                      {row.host.name}
+                    </button>
+                  ) : (
+                    row.host.name
+                  )}
                 </p>
                 <p className="truncate font-mono text-label text-muted">{row.host.address}</p>
               </div>
@@ -200,13 +214,15 @@ export function HostGrid({
             </dl>
 
             <div className="mt-1 border-t border-grid-border pt-1">
-              <Actions
-                row={row}
-                onEdit={onEdit}
-                onDelete={onDelete}
-                onReset={onReset}
-                resetting={resettingHostId === row.host.id}
-              />
+              {hasActions ? (
+                <Actions
+                  row={row}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                  onReset={onReset}
+                  resetting={resettingHostId === row.host.id}
+                />
+              ) : null}
             </div>
           </li>
         ))}
@@ -216,13 +232,13 @@ export function HostGrid({
 
   return (
     <div className="overflow-x-auto rounded-card border border-grid-border bg-surface">
-      <table className="w-full min-w-[1180px] border-collapse text-body">
+      <table className="w-full min-w-[1040px] border-collapse text-body">
         <caption className="sr-only">
           Hosts with their live status, counters, ten-minute statistics and actions
         </caption>
         <thead>
           <tr className="bg-grid-header text-grid-header-text">
-            {HEADINGS.map((heading) => (
+            {headings.map((heading) => (
               <th
                 key={heading}
                 scope="col"
@@ -243,13 +259,20 @@ export function HostGrid({
             >
               <td className={`${CELL} text-right text-label text-muted`}>{index + 1}</td>
               <td className={`${CELL} max-w-56`}>
-                <Link
-                  to={`/hosts/${String(row.host.id)}`}
-                  className="block truncate hover:underline"
-                  title={row.host.name}
-                >
-                  {row.host.name}
-                </Link>
+                {onOpen ? (
+                  <button
+                    type="button"
+                    className="block max-w-full truncate text-left hover:underline"
+                    title={row.host.name}
+                    onClick={() => onOpen(row.host)}
+                  >
+                    {row.host.name}
+                  </button>
+                ) : (
+                  <span className="block truncate" title={row.host.name}>
+                    {row.host.name}
+                  </span>
+                )}
               </td>
               <td className={`${CELL} max-w-48 truncate font-mono`} title={row.host.address}>
                 {row.host.address}
@@ -274,15 +297,17 @@ export function HostGrid({
               <td className={`${CELL} ${NUMBER}`}>
                 {snapshotAt === null ? '—' : formatClock(snapshotAt)}
               </td>
-              <td className={`${CELL} w-px`}>
-                <Actions
-                  row={row}
-                  onEdit={onEdit}
-                  onDelete={onDelete}
-                  onReset={onReset}
-                  resetting={resettingHostId === row.host.id}
-                />
-              </td>
+              {hasActions ? (
+                <td className={`${CELL} w-px`}>
+                  <Actions
+                    row={row}
+                    onEdit={onEdit}
+                    onDelete={onDelete}
+                    onReset={onReset}
+                    resetting={resettingHostId === row.host.id}
+                  />
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>

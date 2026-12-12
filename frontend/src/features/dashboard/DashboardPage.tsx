@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 
 import { AppLayout } from '@/app/AppLayout'
 import { Button, Dialog } from '@/components'
+import { HostDetailPage } from '@/features/hosts/HostDetailPage'
 import { HostFormDialog } from '@/features/hosts/HostFormDialog'
 import {
   useDeleteHost,
@@ -10,11 +10,14 @@ import {
   useResetAllStats,
   useResetHostStats,
 } from '@/features/hosts/useHosts'
+import { ImportPage } from '@/features/import/ImportPage'
 import { useLiveStatus } from '@/features/live/useLiveStatus'
 import { HostGrid } from '@/features/monitoring/HostGrid'
 import { MonitorToolbar } from '@/features/monitoring/MonitorToolbar'
 import { buildMonitorRows } from '@/features/monitoring/rows'
+import { SettingsPage } from '@/features/settings/SettingsPage'
 import { useSettings } from '@/features/settings/useSettings'
+import { ToolsPage } from '@/features/tools/ToolsPage'
 import type { Host } from '@/types/host'
 import { formatShortTime } from '@/utils/format'
 
@@ -28,6 +31,11 @@ export function DashboardPage() {
 
   const [search, setSearch] = useState('')
   const [formOpen, setFormOpen] = useState(false)
+  const [editing, setEditing] = useState<Host | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [detail, setDetail] = useState<Host | null>(null)
   const [removing, setRemoving] = useState<Host | null>(null)
   const [resetting, setResetting] = useState<Host | null>(null)
   const [confirmResetAll, setConfirmResetAll] = useState(false)
@@ -60,8 +68,6 @@ export function DashboardPage() {
     )
   }, [rows, search])
 
-  // Screen readers hear state changes, not every counter refresh. Writing the text straight into the
-  // live region avoids a second render for something only a screen reader reads.
   const previousStates = useRef(new Map<number, string>())
   const announcementRef = useRef<HTMLParagraphElement>(null)
 
@@ -80,8 +86,17 @@ export function DashboardPage() {
     }
   }, [rows])
 
+  function openAdd() {
+    setEditing(null)
+    setFormOpen(true)
+  }
+
   return (
-    <AppLayout title="Dashboard">
+    <AppLayout
+      title="Dashboard"
+      onSettings={() => setSettingsOpen(true)}
+      onTools={() => setToolsOpen(true)}
+    >
       <div className="flex flex-col gap-3">
         <p ref={announcementRef} className="sr-only" role="status" aria-live="polite" />
 
@@ -94,7 +109,8 @@ export function DashboardPage() {
         <MonitorToolbar
           search={search}
           onSearch={setSearch}
-          onAdd={() => setFormOpen(true)}
+          onAdd={openAdd}
+          onImport={() => setImportOpen(true)}
           onResetAll={() => setConfirmResetAll(true)}
           resettingAll={resetAll.isPending}
         />
@@ -114,13 +130,10 @@ export function DashboardPage() {
           <div className="rounded-card border border-border bg-surface p-6">
             <p className="text-body">No hosts yet. Add one, or import a list.</p>
             <div className="mt-3 flex gap-2">
-              <Button onClick={() => setFormOpen(true)}>Add host</Button>
-              <Link
-                to="/hosts/import"
-                className="inline-flex h-9 items-center rounded-control border border-control-border px-3 text-body text-ink hover:bg-background"
-              >
+              <Button onClick={openAdd}>Add host</Button>
+              <Button variant="secondary" onClick={() => setImportOpen(true)}>
                 Import
-              </Link>
+              </Button>
             </div>
           </div>
         ) : null}
@@ -129,6 +142,11 @@ export function DashboardPage() {
           <HostGrid
             rows={visible}
             snapshotAt={snapshot?.at ?? null}
+            onOpen={setDetail}
+            onEdit={(host) => {
+              setEditing(host)
+              setFormOpen(true)
+            }}
             onDelete={setRemoving}
             onReset={setResetting}
             resettingHostId={resetHost.isPending ? resetHost.variables : null}
@@ -145,7 +163,69 @@ export function DashboardPage() {
         ) : null}
       </div>
 
-      {formOpen ? <HostFormDialog host={null} onClose={() => setFormOpen(false)} /> : null}
+      {formOpen ? (
+        <HostFormDialog
+          key={editing?.id ?? 'new'}
+          host={editing}
+          onClose={() => setFormOpen(false)}
+        />
+      ) : null}
+
+      <Dialog
+        open={importOpen}
+        title="Import hosts"
+        size="xl"
+        onClose={() => setImportOpen(false)}
+        footer={
+          <Button variant="secondary" onClick={() => setImportOpen(false)}>
+            Close
+          </Button>
+        }
+      >
+        <ImportPage />
+      </Dialog>
+
+      <Dialog
+        open={settingsOpen}
+        title="Settings"
+        size="lg"
+        onClose={() => setSettingsOpen(false)}
+        footer={
+          <Button variant="secondary" onClick={() => setSettingsOpen(false)}>
+            Close
+          </Button>
+        }
+      >
+        <SettingsPage />
+      </Dialog>
+
+      <Dialog
+        open={toolsOpen}
+        title="Network tools"
+        size="lg"
+        onClose={() => setToolsOpen(false)}
+        footer={
+          <Button variant="secondary" onClick={() => setToolsOpen(false)}>
+            Close
+          </Button>
+        }
+      >
+        <ToolsPage />
+      </Dialog>
+
+      <Dialog
+        open={detail !== null}
+        title={detail?.name ?? 'Host'}
+        size="xl"
+        onClose={() => setDetail(null)}
+        footer={
+          <Button variant="secondary" onClick={() => setDetail(null)}>
+            Close
+          </Button>
+        }
+      >
+        {detail !== null ? <HostDetailPage hostId={detail.id} /> : null}
+      </Dialog>
 
       <Dialog
         open={removing !== null}

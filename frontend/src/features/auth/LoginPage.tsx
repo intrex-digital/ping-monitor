@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 
 import { Button, Card, Input } from '@/components'
 import { ApiError } from '@/services/api'
@@ -72,6 +73,11 @@ export function LoginPage() {
             Sign in
           </Button>
         </form>
+        <p className="mt-4 text-center text-label">
+          <Link to="/view" className="text-primary hover:underline">
+            View host status without signing in
+          </Link>
+        </p>
       </Card>
     </main>
   )

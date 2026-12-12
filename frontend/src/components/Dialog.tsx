@@ -1,3 +1,4 @@
+import { X } from 'lucide-react'
 import type { MouseEvent, ReactNode } from 'react'
 import { useEffect, useId, useRef } from 'react'
 
@@ -8,6 +9,14 @@ export interface DialogProps {
   children: ReactNode
   /** Usually the action buttons, shown along the bottom edge. */
   footer?: ReactNode
+  /** Wider dialogs for the import preview and the host detail. */
+  size?: 'md' | 'lg' | 'xl'
+}
+
+const WIDTH: Record<NonNullable<DialogProps['size']>, string> = {
+  md: 'max-w-md',
+  lg: 'max-w-2xl',
+  xl: 'max-w-5xl',
 }
 
 /**
@@ -17,7 +26,7 @@ export interface DialogProps {
  * The `open` prop stays the single source of truth: Escape is intercepted and reported through
  * `onClose` rather than letting the element close itself.
  */
-export function Dialog({ open, title, onClose, children, footer }: DialogProps) {
+export function Dialog({ open, title, onClose, children, footer, size = 'md' }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
@@ -58,16 +67,32 @@ export function Dialog({ open, title, onClose, children, footer }: DialogProps) 
     }
   }
 
+  // A closed dialog has no content: keeping the panels mounted would start their queries and file
+  // watchers for a screen nobody is looking at.
+  if (!open) {
+    return null
+  }
+
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
       onClick={handleClick}
-      className="w-full max-w-md rounded-card border border-border bg-surface p-0 text-ink shadow-card backdrop:bg-ink/40"
+      className={`m-auto max-h-[90vh] w-full ${WIDTH[size]} overflow-y-auto rounded-card border border-border bg-surface p-0 text-ink shadow-card backdrop:bg-ink/40`}
     >
-      <h2 id={titleId} className="border-b border-border px-4 py-3 text-section-title">
-        {title}
-      </h2>
+      <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
+        <h2 id={titleId} className="text-section-title">
+          {title}
+        </h2>
+        <button
+          type="button"
+          className="rounded-control p-1 text-muted hover:bg-background hover:text-ink"
+          onClick={onClose}
+          aria-label="Close"
+        >
+          <X aria-hidden="true" className="size-4" />
+        </button>
+      </div>
       <div className="px-4 py-3">{children}</div>
       {footer ? (
         <div className="flex justify-end gap-2 border-t border-border px-4 py-3">{footer}</div>

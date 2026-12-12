@@ -51,6 +51,9 @@ Security is part of every task, not a step before release. Numbers marked *(prop
   *(An unattended install passes the administrator password through `/PASSFILE`; the installer reads
   it into memory and writes only the temporary file the password-setting mode consumes. The caller
   should delete the file afterwards.)*
+- `/view` and `GET /api/view` are deliberately public and read-only (ADR-018). They expose only the
+  description, address, state, latency and loss of each host, never notes, groups or settings. Every
+  management route stays behind the session.
 - Generate a random database password and application key for each installation.
 - Encrypt stored secrets with Windows DPAPI **and** restrict the file to administrators and the service account. Encryption alone does not stop other local users.
   *(Implemented: machine-scope DPAPI because the service runs as `LocalService`; the config folder is

@@ -33,50 +33,58 @@ minutes.
 
 ## Dashboard
 
-The dashboard shows every host with its current state and latency, updated once a second. The five
-cards at the top count Total, Up, Down, Warning and Paused; select one to filter the table.
+The console is one page with no sidebar. The search field and the four buttons — **Add Host**,
+**Import**, **Export**, **Reset All Ping Stats** — sit above the live grid. **Logs**, **Public view**,
+**Settings** and **Tools** are in the top bar; everything except Logs opens a pop-up.
 
-| State | Meaning |
+The grid shows every host, updated once a second:
+
+| Column | Meaning |
 |---|---|
-| **Up** | The host answered the last ping |
-| **Warning** | It is up, but slow (above the warning latency) or losing packets (above the warning loss) |
-| **Down** | Three pings in a row failed |
-| **Paused** | Monitoring is switched off for this host |
+| Description / Host | The name you gave it and its IPv4 address or hostname |
+| Status | **UP**, **DOWN**, **PAUSED** or **WAITING**, with a coloured dot |
+| Latency | The last reply; `—` when there is none |
+| Sent / Received / Loss % | Totals since the service started or the last reset |
+| Last 10M Sent / Received / Loss % | The same counters for the last ten minutes |
+| Status Duration | How long the displayed state has lasted |
+| Time | When the row was last refreshed |
+| Action | Edit, Delete and Reset |
+
+A host that is up but slow or losing packets keeps the **UP** word and turns amber.
 
 The dot and the word at the top right say whether the live channel is connected. If it says
-**Offline**, the values on the page are old; the connection retries by itself, and a banner shows the
-time of the last data.
+**Offline**, the values are old; the connection retries by itself and a banner shows the last data.
 
-Below 768 pixels wide the table becomes a list of cards.
+Below 768 pixels wide the grid becomes a list of cards.
 
-## Hosts
+## Host management
 
-**Hosts** lists every host with search, a state filter and sortable columns.
+Host add, edit and delete are console-only.
 
-- **Add host** asks for a name (required) and an address (an IPv4 address or hostname); group and notes
-  are optional.
+- **Add Host** asks for a description (required) and a host (an IPv4 address or hostname); group and
+  notes are optional.
 - **Edit** changes the details.
-- **Pause** stops pinging without deleting history; **Resume** starts it again.
-- **Remove** deletes the host with its results and outage history after a confirmation that names it.
+- **Delete** removes the host with its results and outage history after a confirmation that names it.
+- **Reset** clears that host's counters and stored results; the host and its outage log stay.
+- **Reset All Ping Stats** does the same for every host after a confirmation.
 
 An invalid address and a duplicate address are both refused, the duplicate with the name of the host
 that already uses it.
 
 ## Import from a file
 
-**Import** accepts a `.csv` or `.tsv` file up to 2 MB and 2,000 rows, with the columns
-`name,address` and optionally `group,notes`. A header row is optional and the column names may be
-`name`/`host`/`hostname` and `address`/`ip`/`ip address`.
+**Import** opens a pop-up and accepts a `.csv` or `.tsv` file up to 2 MB and 2,000 rows, with the
+columns `name,address` and optionally `group,notes`. A header row is optional and the column names may
+be `name`/`host`/`hostname` and `address`/`ip`/`ip address`.
 
-Choose a file and the screen previews it: every row is marked **Will be added**, **Duplicate** or
-**Invalid**, with the reason. Nothing is written until you press **Add N hosts**. A sample file is
-available from the same screen. Files saved by Excel as Windows-1252 and tab-separated are read
-correctly.
+Choosing a file previews it: every row is marked **Will be added**, **Duplicate** or **Invalid**, with
+the reason. Nothing is written until you press **Add N hosts**. A sample file is available from the
+same pop-up. Files saved by Excel as Windows-1252 and tab-separated are read correctly.
 
 ## Host detail
 
-Select a host name on the dashboard or in the host list. The page shows its state, the statistics for
-a time range (1 hour, 24 hours or 7 days), a latency chart and its outage history.
+Select a host's description on the dashboard. A pop-up shows its state, statistics for a time range
+(1 hour, 24 hours or 7 days), a latency chart and its outage history.
 
 - TX is the number of pings sent and RX the number answered.
 - Success and loss are percentages of TX.
@@ -86,13 +94,21 @@ a time range (1 hour, 24 hours or 7 days), a latency chart and its outage histor
 
 ## Logs
 
-**Logs** lists outages: which host, when it went down, when it recovered and how long it lasted. An
-outage still running says **Still down** and its duration counts to now. Filter by host, by outcome
-(All, Still down, Recovered) and by date range (All time, last hour, last 24 hours, last 7 days).
+**Logs** is the one separate page. It lists outages: which host, when it went down, when it recovered
+and how long it lasted. An outage still running says **Still down** and its duration counts to now.
+Filter by host, by outcome (All, Still down, Recovered) and by date range (All time, last hour, last 24
+hours, last 7 days). The PingMonitor name in the top bar returns to the console.
+
+## Public view
+
+`http://<machine>:59698/view` is a read-only status page anyone on the network can open without a
+password. It refreshes every five seconds and shows only the description, host, status, latency, loss
+and status duration. It cannot add, edit, pause or delete a host, reset statistics or read the outage
+log; those stay in the console. The sign-in page links to it as well.
 
 ## Tools
 
-**Tools** runs a ping or a traceroute on demand.
+**Tools** in the top bar opens a pop-up that runs a ping or a traceroute on demand.
 
 - **Ping** sends 1 to 20 packets to an address or hostname.
 - **Traceroute** walks up to 30 hops.
@@ -102,7 +118,7 @@ outage still running says **Still down** and its duration counts to now. Filter 
 
 ## Settings
 
-**Settings** changes monitoring without a restart:
+**Settings** in the top bar opens a pop-up that changes monitoring without a restart:
 
 - **Interval** — how often each host is pinged, at least 1 second.
 - **Retry** — how often a suspect host is retried, at least 1 second.
@@ -196,10 +212,10 @@ install finds them; only an explicit **No** deletes the data.
 |---|---|---|
 | 1 | Install on Windows without installing a database or packages by hand | Setup bundles PostgreSQL, the runtime and the wrapper |
 | 2 | Open the dashboard and sign in | `http://localhost:59698/`, password form |
-| 3 | Add, edit and remove a host | **Hosts** screen and its dialogs |
-| 4 | Import 100 hosts from CSV or TSV in one step | **Import**, preview then one **Add** action |
+| 3 | Add, edit and remove a host | The console's **Add Host** / **Edit** / **Delete** dialogs |
+| 4 | Import 100 hosts from CSV or TSV in one step | **Import** pop-up, preview then one **Add** action |
 | 5 | See live status and latency for all hosts | **Dashboard**, refreshed every second |
 | 6 | See TX, RX, success and loss for any host | Host detail statistics for 1 h / 24 h / 7 d |
 | 7 | Find when a host went down, recovered and for how long | **Logs**, with host, state and date filters |
-| 8 | Run a ping and a traceroute from the dashboard | **Tools** |
+| 8 | Run a ping and a traceroute from the dashboard | **Tools** pop-up |
 | 9 | Restart the computer and find monitoring running | Both services start automatically (checked on a clean VM as a release step) |

@@ -11,7 +11,11 @@ from app.main import API_PREFIX, create_app
 from tests.fakes import PASSWORD, FakeAuthenticator
 
 # Signing in is the way to get a session, and signing out with no session is harmless.
-PUBLIC_PATHS = {f"{API_PREFIX}/auth/login", f"{API_PREFIX}/auth/logout"}
+PUBLIC_PATHS = {
+    f"{API_PREFIX}/auth/login",
+    f"{API_PREFIX}/auth/logout",
+    f"{API_PREFIX}/view",
+}
 
 HTTP_METHODS = {"get", "post", "patch", "put", "delete"}
 
@@ -179,3 +183,13 @@ def test_signing_in_is_the_only_route_that_needs_no_session() -> None:
 
     assert response.status_code == 200
     assert f"{API_PREFIX}/auth/login" not in {path for _m, path in protected_operations()}
+
+
+def test_the_public_view_needs_no_session_and_returns_no_management_data() -> None:
+    client = TestClient(make_app())
+
+    response = client.get(f"{API_PREFIX}/view")
+
+    assert response.status_code == 200
+    assert response.json()["hosts"] == []
+    assert f"{API_PREFIX}/view" not in {path for _m, path in protected_operations()}

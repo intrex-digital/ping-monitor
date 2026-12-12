@@ -21,7 +21,7 @@ describe('Dialog', () => {
       </Dialog>,
     )
 
-    expect(dialog).not.toHaveAttribute('open')
+    expect(screen.queryByRole('dialog', { name: 'Remove host' })).not.toBeInTheDocument()
   })
 
   it('reports Escape instead of closing itself', () => {

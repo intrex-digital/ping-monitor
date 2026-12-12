@@ -107,25 +107,24 @@ All buttons have hover, focus, disabled and loading states.
 
 ## Layout
 
-- Left sidebar: Dashboard, Hosts, Logs, Tools, Settings.
-- Top bar: page title, connection indicator, account menu.
+- One full-width top bar: brand, page title, Live indicator, Logs, Public view, Settings, Tools,
+  account and Sign out. There is no sidebar.
+- The console is a single page: Add/Edit host, Import, Settings, Tools and host detail are dialogs;
+  Export downloads a file; Reset asks for confirmation. Only Logs is a separate SPA route.
+- The public status page is its own read-only screen at `/view`, with no management actions.
 
 | Screen | Contents |
 |---|---|
-| Login | Password form |
-| Dashboard | Search, Add/Import/Export/Reset All, live monitoring grid |
-| Hosts | The same grid with Edit, Delete and Reset for each host |
-| Host detail | Status, statistics, latency chart, event history |
-| Logs | Up/down events with filters |
-| Tools | Ping and traceroute with filterable output |
-| Settings | Interval, timeout, thresholds, password |
+| Dashboard | Search, Add/Import/Export/Reset All, live monitoring grid, Edit/Delete/Reset, host detail dialog |
+| Logs | Dedicated page: up/down events with filters |
+| Public view | `/view`, no session, read-only description/host/status/latency/loss |
 
 ## UX Requirements
 
 ### Responsive
-- **Under 768px:** sidebar becomes a menu, and table rows become cards.
-- **768 to 1199px:** icon-only sidebar.
-- **1200px and above:** full layout.
+- **Under 768px:** the top bar wraps, and table rows become cards.
+- **768 to 1199px:** the monitoring table scrolls horizontally when it cannot fit.
+- **1200px and above:** the full grid fits the available width; the shell has no fixed sidebar.
 
 ### States
 

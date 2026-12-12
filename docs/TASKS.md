@@ -131,6 +131,11 @@ Tasks are in dependency order.
   without reading the protected configuration. *Done: compiling test plus a 16/16 end-to-end run.*
 - [x] **TASK-055** Support unattended installation (`/ADDRESS`, `/PORT`, `/PASSFILE`) and capture every
   installer script's output. *Done: used for the verified install on this machine.*
+- [x] **TASK-058** Convert the console to a single-page application without a sidebar: full-width top
+  bar, dialog-based sections, dedicated Logs page and fluid layout. *Done and checked at desktop and
+  phone widths.*
+- [x] **TASK-059** Add the public read-only `/view` page and `GET /api/view`, keeping host management
+  console-only. *Done; management routes still answer 401 without a session.*
 - [x] **TASK-056** Build the reference monitoring grid: numbered rows, Description/Host, live counters,
   last-ten-minute statistics, status duration, per-row Delete/Reset, CSV export and reset endpoints.
   *Done, covered by tracker/route tests and checked on screen.*

@@ -150,3 +150,16 @@ from the file into the installer's memory, written only to the temporary file th
 wizard performs still run before anything is installed. `/VERYSILENT` is supported.
 **Consequences:** The caller owns the password file and should delete it after setup. A log of the
 setup command line contains the path, not the secret.
+
+## ADR-018: Public read-only status page
+**Status:** Accepted (12 December 2026)
+**Context:** The console requires a session, but a wall display or a colleague on the same network
+needs to know whether the monitored hosts are up. Giving them the administrator password is not
+acceptable. The dashboard is a single-page application, so a second public screen can share the bundle.
+**Decision:** `/view` is a public SPA screen. It calls `GET /api/view`, which has no session dependency
+and returns only the description, address, state, latency, loss and when the state began. Notes, groups,
+settings, counters and every management operation stay behind the session. The endpoint is read-only.
+**Consequences:** Anyone who can reach the HTTP port can see the monitored hostnames and their state;
+that is the point of the page, and it is documented in `SECURITY.md`. The page cannot add, edit, pause
+or remove a host, reset statistics or read the outage log. Because the deployment is a local network
+app over HTTP (ADR-010), the exposure is the same one the login page already has.

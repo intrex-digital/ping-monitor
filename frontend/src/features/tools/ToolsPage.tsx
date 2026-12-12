@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { AppLayout } from '@/app/AppLayout'
 import { Badge, Button, Card, Input } from '@/components'
 import { useLiveStatus } from '@/features/live/useLiveStatus'
 import { ApiError } from '@/services/api'
@@ -104,99 +103,97 @@ export function ToolsPage() {
   }
 
   return (
-    <AppLayout title="Tools">
-      <div className="flex max-w-3xl flex-col gap-4">
+    <div className="flex flex-col gap-4">
+      <Card>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={handleSubmit}>
+          <div className="w-64">
+            <Input
+              label="Address"
+              value={address}
+              placeholder="10.0.0.1 or a hostname"
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          </div>
+          <div className="w-28">
+            <Input
+              label="Packets"
+              type="number"
+              min={1}
+              max={20}
+              value={count}
+              onChange={(event) => setCount(event.target.value)}
+            />
+          </div>
+          <Button type="submit" isLoading={isStarting} disabled={address.trim() === ''}>
+            Ping
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={address.trim() === '' || isStarting}
+            onClick={() => void run('traceroute')}
+          >
+            Traceroute
+          </Button>
+        </form>
+
+        {error ? <p className="mt-2 text-label text-status-down">{error}</p> : null}
+        {!isConnected && runId !== null ? (
+          <p className="mt-2 text-label text-status-warning">
+            Connection lost. Output will resume when it reconnects.
+          </p>
+        ) : null}
+      </Card>
+
+      {runId !== null ? (
         <Card>
-          <form className="flex flex-wrap items-end gap-3" onSubmit={handleSubmit}>
+          <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
             <div className="w-64">
               <Input
-                label="Address"
-                value={address}
-                placeholder="10.0.0.1 or a hostname"
-                onChange={(event) => setAddress(event.target.value)}
+                label="Search the output"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
               />
             </div>
-            <div className="w-28">
-              <Input
-                label="Packets"
-                type="number"
-                min={1}
-                max={20}
-                value={count}
-                onChange={(event) => setCount(event.target.value)}
-              />
+            <div className="flex gap-1" role="group" aria-label="Filter the output">
+              {FILTERS.map((option) => (
+                <Button
+                  key={option.value}
+                  size="touch"
+                  variant={filter === option.value ? 'primary' : 'secondary'}
+                  aria-pressed={filter === option.value}
+                  onClick={() => setFilter(option.value)}
+                >
+                  {option.label}
+                </Button>
+              ))}
             </div>
-            <Button type="submit" isLoading={isStarting} disabled={address.trim() === ''}>
-              Ping
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={address.trim() === '' || isStarting}
-              onClick={() => void run('traceroute')}
-            >
-              Traceroute
-            </Button>
-          </form>
+          </div>
 
-          {error ? <p className="mt-2 text-label text-status-down">{error}</p> : null}
-          {!isConnected && runId !== null ? (
-            <p className="mt-2 text-label text-status-warning">
-              Connection lost. Output will resume when it reconnects.
+          {visible.length === 0 ? (
+            <p className="text-body text-muted">
+              {runEvents.length === 0 ? 'Waiting for output…' : 'Nothing matches.'}
+            </p>
+          ) : (
+            <pre className="max-h-96 overflow-auto rounded-control bg-background p-3 font-mono text-body">
+              {visible.map(({ event, text }) => (
+                <div
+                  key={`${event.run_id}-${String(event.event)}-${String(event.sequence ?? event.hop ?? '')}`}
+                >
+                  {text}
+                </div>
+              ))}
+            </pre>
+          )}
+
+          {runEvents.some((event) => event.event === 'finished') ? (
+            <p className="mt-2">
+              <Badge tone="up">Finished</Badge>
             </p>
           ) : null}
         </Card>
-
-        {runId !== null ? (
-          <Card>
-            <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
-              <div className="w-64">
-                <Input
-                  label="Search the output"
-                  type="search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </div>
-              <div className="flex gap-1" role="group" aria-label="Filter the output">
-                {FILTERS.map((option) => (
-                  <Button
-                    key={option.value}
-                    size="touch"
-                    variant={filter === option.value ? 'primary' : 'secondary'}
-                    aria-pressed={filter === option.value}
-                    onClick={() => setFilter(option.value)}
-                  >
-                    {option.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-
-            {visible.length === 0 ? (
-              <p className="text-body text-muted">
-                {runEvents.length === 0 ? 'Waiting for output…' : 'Nothing matches.'}
-              </p>
-            ) : (
-              <pre className="max-h-96 overflow-auto rounded-control bg-background p-3 font-mono text-body">
-                {visible.map(({ event, text }) => (
-                  <div
-                    key={`${event.run_id}-${String(event.event)}-${String(event.sequence ?? event.hop ?? '')}`}
-                  >
-                    {text}
-                  </div>
-                ))}
-              </pre>
-            )}
-
-            {runEvents.some((event) => event.event === 'finished') ? (
-              <p className="mt-2">
-                <Badge tone="up">Finished</Badge>
-              </p>
-            ) : null}
-          </Card>
-        ) : null}
-      </div>
-    </AppLayout>
+      ) : null}
+    </div>
   )
 }

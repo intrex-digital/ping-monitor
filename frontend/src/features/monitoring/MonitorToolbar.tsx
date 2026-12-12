@@ -1,5 +1,4 @@
-﻿import { Download, FolderOpen, Plus, RotateCcw, Search } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Download, FolderOpen, Plus, RotateCcw, Search } from 'lucide-react'
 
 import { EXPORT_FILE_URL } from '@/services/hosts'
 
@@ -8,6 +7,7 @@ interface MonitorToolbarProps {
   onSearch: (value: string) => void
   onAdd: () => void
   addLabel?: string
+  onImport: () => void
   onResetAll: () => void
   resettingAll?: boolean
 }
@@ -23,6 +23,7 @@ export function MonitorToolbar({
   onSearch,
   onAdd,
   addLabel = 'Add Host',
+  onImport,
   onResetAll,
   resettingAll = false,
 }: MonitorToolbarProps) {
@@ -43,26 +44,31 @@ export function MonitorToolbar({
         />
       </label>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <button
           type="button"
           onClick={onAdd}
-          className="inline-flex h-9 items-center justify-center gap-2 rounded-control bg-primary px-4 text-body font-medium text-white hover:bg-primary-hover"
+          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-control bg-primary px-4 text-body font-medium text-white hover:bg-primary-hover"
         >
           <Plus aria-hidden="true" className="size-4" />
           {addLabel}
         </button>
-        <Link to="/hosts/import" className={secondary}>
+        <button type="button" onClick={onImport} className={`${secondary} w-full`}>
           <FolderOpen aria-hidden="true" className="size-4" />
           Import
-        </Link>
-        <a href={EXPORT_FILE_URL} download className={secondary}>
+        </button>
+        <a href={EXPORT_FILE_URL} download className={`${secondary} w-full`}>
           <Download aria-hidden="true" className="size-4" />
           Export
         </a>
-        <button type="button" onClick={onResetAll} disabled={resettingAll} className={secondary}>
+        <button
+          type="button"
+          onClick={onResetAll}
+          disabled={resettingAll}
+          className={`${secondary} w-full`}
+        >
           <RotateCcw aria-hidden="true" className="size-4" />
-          {resettingAll ? 'Resettingâ€¦' : 'Reset All Ping Stats'}
+          {resettingAll ? 'Resetting…' : 'Reset All Ping Stats'}
         </button>
       </div>
     </div>

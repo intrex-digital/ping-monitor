@@ -1,4 +1,4 @@
-; PingMonitor installer.
+﻿; PingMonitor installer.
 ;
 ; Build with:  iscc installer\pingmonitor.iss   (from the repository root)
 ; Requires Inno Setup 6 and an output folder from installer\scripts\build-app.ps1, plus the
@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PingMonitor"
-#define AppVersion "1.1.3"
+#define AppVersion "1.1.4"
 #define AppPublisher "PingMonitor"
 #define ServiceName "PingMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=1.1.3.0
+VersionInfoVersion=1.1.4.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}

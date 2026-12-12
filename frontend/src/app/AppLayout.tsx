@@ -1,57 +1,34 @@
-import {
-  Activity,
-  FileUp,
-  LayoutDashboard,
-  ListOrdered,
-  LogOut,
-  Menu,
-  Settings,
-  Wrench,
-} from 'lucide-react'
-import { useState } from 'react'
-import type { ReactNode } from 'react'
+import { Activity, Eye, LogOut, Settings, Wrench } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
+import type { ReactNode } from 'react'
 
-import { Button } from '@/components'
 import { useSession } from '@/features/auth/useSession'
 import { useLiveConnected } from '@/features/live/useLiveStatus'
 import { logout } from '@/services/auth'
-import { cn } from '@/lib/cn'
-
-interface Destination {
-  to: string
-  label: string
-  icon: typeof LayoutDashboard
-}
-
-const DESTINATIONS: Destination[] = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/hosts', label: 'Hosts', icon: ListOrdered },
-  { to: '/hosts/import', label: 'Import', icon: FileUp },
-  { to: '/logs', label: 'Logs', icon: Activity },
-  { to: '/tools', label: 'Tools', icon: Wrench },
-  { to: '/settings', label: 'Settings', icon: Settings },
-]
 
 interface AppLayoutProps {
   title: string
   children: ReactNode
+  /** The console opens its Settings and Tools dialogs; the Logs page does not. */
+  onSettings?: () => void
+  onTools?: () => void
 }
 
+const LINK =
+  'inline-flex h-9 items-center gap-2 rounded-control px-2.5 text-body hover:bg-background'
+const ICON_BUTTON =
+  'inline-flex size-9 items-center justify-center rounded-control text-ink hover:bg-background'
+
 /**
- * The shell every signed-in screen sits in: a sidebar of destinations and a top bar with the page
- * title and the account.
- *
- * Below 768px the sidebar becomes a menu the top bar opens; from 768 to 1199 it is icons only; from
- * 1200 it shows the words too (DESIGN.md).
+ * The single-page shell: one full-width top bar, no sidebar. Destinations are buttons or dialogs on
+ * the console; only Logs is a separate route, and the public status page opens in its own layout.
  */
-export function AppLayout({ title, children }: AppLayoutProps) {
+export function AppLayout({ title, children, onSettings, onTools }: AppLayoutProps) {
   const session = useSession()
   const isConnected = useLiveConnected()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const [isMenuOpen, setMenuOpen] = useState(false)
 
   async function handleSignOut() {
     await logout()
@@ -60,56 +37,17 @@ export function AppLayout({ title, children }: AppLayoutProps) {
   }
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <aside
-        className={cn(
-          'fixed inset-y-0 left-0 z-20 flex w-60 flex-col border-r border-border bg-surface p-3',
-          'transition-transform md:static md:w-16 md:translate-x-0 xl:w-60',
-          isMenuOpen ? 'translate-x-0' : '-translate-x-full',
-        )}
-        aria-label="Sections"
-      >
-        <p className="mb-4 hidden px-2 text-section-title xl:block">PingMonitor</p>
-        <nav className="flex flex-col gap-1">
-          {DESTINATIONS.map((destination) => (
-            <NavLink
-              key={destination.to}
-              to={destination.to}
-              end={destination.to === '/'}
-              onClick={() => setMenuOpen(false)}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-3 rounded-control px-2 py-2 text-body',
-                  isActive
-                    ? 'bg-background font-medium text-primary'
-                    : 'text-ink hover:bg-background',
-                )
-              }
-            >
-              <destination.icon aria-hidden="true" className="size-5 shrink-0" />
-              <span className="md:hidden xl:inline">{destination.label}</span>
-            </NavLink>
-          ))}
-        </nav>
-      </aside>
+    <div className="flex min-h-screen flex-col bg-background">
+      <header className="border-b border-border bg-surface">
+        <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
+          <Link to="/" className="text-section-title font-semibold text-primary">
+            PingMonitor
+          </Link>
+          <h1 className="text-page-title leading-none">{title}</h1>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="rounded-control p-1 hover:bg-background md:hidden"
-              onClick={() => setMenuOpen((open) => !open)}
-              aria-label="Show sections"
-              aria-expanded={isMenuOpen}
-            >
-              <Menu aria-hidden="true" className="size-5" />
-            </button>
-            <h1 className="text-page-title">{title}</h1>
-          </div>
-          <div className="flex items-center gap-3">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
             <span
-              className="flex items-center gap-1.5 text-label text-muted"
+              className="mr-1 flex items-center gap-1.5 text-label text-muted"
               title={
                 isConnected
                   ? 'The live channel is connected'
@@ -118,23 +56,61 @@ export function AppLayout({ title, children }: AppLayoutProps) {
             >
               <span
                 aria-hidden="true"
-                className={cn(
-                  'size-2 shrink-0 rounded-full',
-                  isConnected ? 'bg-status-up' : 'bg-status-down',
-                )}
+                className={`size-2 shrink-0 rounded-full ${
+                  isConnected ? 'bg-status-up' : 'bg-status-down'
+                }`}
               />
               {isConnected ? 'Live' : 'Offline'}
             </span>
-            <span className="text-label text-muted">{session.data?.username}</span>
-            <Button variant="ghost" onClick={handleSignOut}>
-              <LogOut aria-hidden="true" className="size-4" />
-              Sign out
-            </Button>
-          </div>
-        </header>
 
-        <main className="flex-1 p-4">{children}</main>
-      </div>
+            <NavLink
+              to="/logs"
+              className={({ isActive }) =>
+                `${LINK} ${isActive ? 'bg-background font-medium text-primary' : 'text-ink'}`
+              }
+            >
+              <Activity aria-hidden="true" className="size-4" />
+              <span className="hidden sm:inline">Logs</span>
+            </NavLink>
+            <Link to="/view" className={`${LINK} text-ink`}>
+              <Eye aria-hidden="true" className="size-4" />
+              <span className="hidden sm:inline">Public view</span>
+            </Link>
+            {onSettings ? (
+              <button
+                type="button"
+                className={`${LINK} text-ink`}
+                onClick={onSettings}
+                aria-label="Settings"
+                title="Settings"
+              >
+                <Settings aria-hidden="true" className="size-4" />
+                <span className="hidden lg:inline">Settings</span>
+              </button>
+            ) : null}
+            {onTools ? (
+              <button
+                type="button"
+                className={`${LINK} text-ink`}
+                onClick={onTools}
+                aria-label="Tools"
+                title="Tools"
+              >
+                <Wrench aria-hidden="true" className="size-4" />
+                <span className="hidden lg:inline">Tools</span>
+              </button>
+            ) : null}
+
+            <span className="hidden text-label text-muted md:inline">{session.data?.username}</span>
+            <button type="button" className={ICON_BUTTON} onClick={handleSignOut} title="Sign out">
+              <LogOut aria-hidden="true" className="size-4" />
+              <span className="sr-only">Sign out</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-[1600px] flex-1 p-3 sm:p-4 lg:p-5">{children}</main>
     </div>
   )
 }

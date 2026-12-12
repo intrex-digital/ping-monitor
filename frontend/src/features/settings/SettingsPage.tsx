@@ -3,7 +3,6 @@ import type { FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 
-import { AppLayout } from '@/app/AppLayout'
 import { Button, Card, Input } from '@/components'
 import { ApiError } from '@/services/api'
 import { logout } from '@/services/auth'
@@ -115,77 +114,75 @@ export function SettingsPage() {
   }
 
   return (
-    <AppLayout title="Settings">
-      <div className="flex max-w-xl flex-col gap-4">
-        <Card>
-          <form className="flex flex-col gap-3" onSubmit={handleSave}>
-            <p className="text-section-title">Monitoring</p>
+    <div className="flex flex-col gap-4">
+      <Card>
+        <form className="flex flex-col gap-3" onSubmit={handleSave}>
+          <p className="text-section-title">Monitoring</p>
 
-            {effective === null ? (
-              <p className="text-body text-muted">Loading…</p>
-            ) : (
-              FIELDS.map((field) => (
-                <Input
-                  key={field.key}
-                  label={field.label}
-                  hint={field.hint}
-                  type="number"
-                  step={field.step}
-                  value={String(effective[field.key])}
-                  onChange={(event) =>
-                    setDraft({ ...effective, [field.key]: Number(event.target.value) })
-                  }
-                />
-              ))
-            )}
+          {effective === null ? (
+            <p className="text-body text-muted">Loading…</p>
+          ) : (
+            FIELDS.map((field) => (
+              <Input
+                key={field.key}
+                label={field.label}
+                hint={field.hint}
+                type="number"
+                step={field.step}
+                value={String(effective[field.key])}
+                onChange={(event) =>
+                  setDraft({ ...effective, [field.key]: Number(event.target.value) })
+                }
+              />
+            ))
+          )}
 
-            <div className="flex items-center gap-3">
-              <Button type="submit" isLoading={save.isPending} disabled={effective === null}>
-                Save settings
-              </Button>
-              {saved ? <span className="text-label text-status-up">Saved and applied.</span> : null}
-              {error ? <span className="text-label text-status-down">{error}</span> : null}
-            </div>
-          </form>
-        </Card>
+          <div className="flex items-center gap-3">
+            <Button type="submit" isLoading={save.isPending} disabled={effective === null}>
+              Save settings
+            </Button>
+            {saved ? <span className="text-label text-status-up">Saved and applied.</span> : null}
+            {error ? <span className="text-label text-status-down">{error}</span> : null}
+          </div>
+        </form>
+      </Card>
 
-        <Card>
-          <form className="flex flex-col gap-3" onSubmit={handlePassword}>
-            <p className="text-section-title">Password</p>
-            <Input
-              label="Current password"
-              type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-            />
-            <Input
-              label="New password"
-              type="password"
-              autoComplete="new-password"
-              hint="At least 12 characters"
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-            />
-            <div className="flex items-center gap-3">
-              <Button
-                type="submit"
-                variant="secondary"
-                isLoading={changePassword.isPending}
-                disabled={currentPassword.length === 0 || newPassword.length === 0}
-              >
-                Change password
-              </Button>
-              {passwordMessage ? (
-                <span className="text-label text-status-up">{passwordMessage}</span>
-              ) : null}
-              {passwordError ? (
-                <span className="text-label text-status-down">{passwordError}</span>
-              ) : null}
-            </div>
-          </form>
-        </Card>
-      </div>
-    </AppLayout>
+      <Card>
+        <form className="flex flex-col gap-3" onSubmit={handlePassword}>
+          <p className="text-section-title">Password</p>
+          <Input
+            label="Current password"
+            type="password"
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={(event) => setCurrentPassword(event.target.value)}
+          />
+          <Input
+            label="New password"
+            type="password"
+            autoComplete="new-password"
+            hint="At least 12 characters"
+            value={newPassword}
+            onChange={(event) => setNewPassword(event.target.value)}
+          />
+          <div className="flex items-center gap-3">
+            <Button
+              type="submit"
+              variant="secondary"
+              isLoading={changePassword.isPending}
+              disabled={currentPassword.length === 0 || newPassword.length === 0}
+            >
+              Change password
+            </Button>
+            {passwordMessage ? (
+              <span className="text-label text-status-up">{passwordMessage}</span>
+            ) : null}
+            {passwordError ? (
+              <span className="text-label text-status-down">{passwordError}</span>
+            ) : null}
+          </div>
+        </form>
+      </Card>
+    </div>
   )
 }

@@ -38,6 +38,19 @@ PingMonitorDatabase service (PostgreSQL, 127.0.0.1 only, LocalService)
 The backend is one process that serves the API, the web UI and the monitoring engine. Node.js is
 needed only to build the UI, not on the installed machine.
 
+The UI is a single-page application with four routes and no sidebar:
+
+| Route | Session | Purpose |
+|---|---|---|
+| `/` | required | Console: search, Add/Import/Export/Reset All, live grid; every other section is a dialog |
+| `/logs` | required | The only separate management page: up/down history |
+| `/view` | none | Public read-only status, fed by the unauthenticated `GET /api/view` (ADR-018) |
+| `/login` | none | Sign in |
+
+Add/Edit host, Import, Settings, Tools and host detail are dialogs on `/`, so moving between them does
+not reload the page. The console calls the session-protected API; the public page's endpoint returns
+only description, address, state, latency and loss, and cannot change anything.
+
 ## Windows services
 
 | Service | Host | Runs as | Notes |
@@ -201,7 +214,7 @@ pingmonitor/
 |  `- src/
 |     |- app/            # routing and providers
 |     |- components/     # reusable UI
-|     |- features/       # auth, dashboard, hosts, import, logs, tools
+|     |- features/       # auth, dashboard, monitoring grid, import, logs, public view, settings, tools
 |     |- services/       # API and WebSocket clients
 |     |- lib/
 |     |- types/

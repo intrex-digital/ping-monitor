@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { Link } from 'react-router-dom'
 
 import { Badge, Button } from '@/components'
 import { SAMPLE_FILE_URL } from '@/services/hosts'
@@ -39,7 +38,7 @@ export function ImportPage() {
   const rows: readonly ImportRow[] = preview.data?.rows ?? []
 
   return (
-    <div className="flex max-w-4xl flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <p className="text-body text-muted">
         Choose a CSV or TSV file with the columns <span className="font-mono">name,address</span>,
         and optionally <span className="font-mono">group,notes</span>. Nothing is added until you
@@ -131,9 +130,6 @@ export function ImportPage() {
             >
               Add {preview.data.valid_count} host{preview.data.valid_count === 1 ? '' : 's'}
             </Button>
-            <Link to="/hosts" className="text-body text-primary underline-offset-2 hover:underline">
-              Back to hosts
-            </Link>
           </div>
         </>
       ) : null}

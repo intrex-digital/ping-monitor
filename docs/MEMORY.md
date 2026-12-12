@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 12 December 2026
-**Version:** 1.1.3
+**Version:** 1.1.4
 
 ## Current Status
 
@@ -17,10 +17,20 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.1.3` is published with `PingMonitor-Setup.exe` (78,230,856 bytes, SHA-256
-`302bf9b64c3d1d3141903aa317ddf9977201eb9e440a1300ad3ea4611cd2c60c`) and installed on this machine with
-the reference monitoring grid and teal theme. `v1.1.2` was the release that first completed the
-installer; `v1.1.1` and `v1.1.0` are superseded.
+**Release state:** `v1.1.4` is published with `PingMonitor-Setup.exe` (78,232,295 bytes, SHA-256
+`3cacb8378d2400d5725f0fbb2a18a70bb9a4040342a54ab204f96aa71273f791`) and installed on this machine.
+`v1.1.3` added the reference grid; `v1.1.2` was the release that first completed the installer;
+`v1.1.1` and `v1.1.0` are superseded.
+
+### 1.1.4: the single-page console
+
+The sidebar is gone. `/` is the console: one top bar (Logs, Public view, Settings, Tools, account,
+Sign out), a search field, four full-width actions and the numbered grid. Add/Edit, Import, Settings,
+Tools and host detail are centred dialogs with a close X and a 90% height cap. `/logs` is the one
+separate management page. `/view` is a public, read-only page fed by the unauthenticated
+`GET /api/view`; it returns only description, host, state, latency and loss, and every management API
+still requires a session. The table has a 1040 px floor and scrolls below that, becoming cards under
+768 px; the toolbar is a 2 × 2 grid on a phone.
 
 ### 1.1.3: the reference dashboard grid
 

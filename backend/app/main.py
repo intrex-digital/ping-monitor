@@ -24,6 +24,7 @@ from app.api.hosts import router as hosts_router
 from app.api.live import router as live_router
 from app.api.monitoring import router as monitoring_router
 from app.api.tools import router as tools_router
+from app.api.view import router as view_router
 from app.core.config import get_settings
 from app.core.database import get_session_factory
 from app.core.http_guard import install_middleware
@@ -164,6 +165,8 @@ def create_app(
     application.include_router(hosts_router, prefix=API_PREFIX)
     application.include_router(monitoring_router, prefix=API_PREFIX)
     application.include_router(tools_router, prefix=API_PREFIX)
+    # The read-only status page is public; it is registered here, without the session dependency.
+    application.include_router(view_router, prefix=API_PREFIX, tags=["view"])
     _mount_web_ui(application, get_settings().static_dir)
     return application
 
