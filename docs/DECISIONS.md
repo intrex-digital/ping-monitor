@@ -254,4 +254,4 @@ open; alerting needs one deterministic rule before the evaluator is built.
 "reply expected" option can add send-only mode without changing the schema or the worker.
 **Consequences:** UDP targets must be configured only for services that answer (DNS, NTP, echo, or a
 known responder). Operators must not add a UDP port merely because the host is expected to be up. The
-strict rule is visible in the UI/API documentation when TASK-069 lands.
+strict rule is exposed by the target API/UI; a send-only option remains deferred.

@@ -4,7 +4,7 @@ import type { Host } from '@/types/host'
 import type { HostStatus } from '@/types/monitoring'
 import { lossPercent } from '@/utils/format'
 
-export type MonitorState = 'up' | 'down' | 'warning' | 'paused' | 'unknown'
+export type MonitorState = 'up' | 'degraded' | 'down' | 'warning' | 'paused' | 'unknown'
 
 export interface MonitorRow {
   host: Host

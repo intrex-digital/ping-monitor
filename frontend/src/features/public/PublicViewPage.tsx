@@ -1,4 +1,4 @@
-﻿import { useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 
 import { PublicTopBar } from '@/app/TopBar'
 import { Button } from '@/components'
@@ -8,13 +8,15 @@ import { formatClock, formatLatency, formatPercent, formatStopwatch } from '@/ut
 
 const LABEL: Record<PublicState, string> = {
   up: 'UP',
+  degraded: 'DEGRADED',
   down: 'DOWN',
   paused: 'PAUSED',
-  unknown: 'WAITING',
+  unknown: 'UNKNOWN',
 }
 
 const DOT: Record<PublicState, string> = {
   up: 'bg-status-up',
+  degraded: 'bg-status-warning',
   down: 'bg-status-down',
   paused: 'bg-status-paused',
   unknown: 'bg-muted',
@@ -22,6 +24,7 @@ const DOT: Record<PublicState, string> = {
 
 const TEXT: Record<PublicState, string> = {
   up: 'text-status-up',
+  degraded: 'text-status-warning',
   down: 'text-status-down',
   paused: 'text-status-paused',
   unknown: 'text-muted',
@@ -71,7 +74,9 @@ export function PublicViewPage() {
           </span>
         </p>
 
-        {status.isPending ? <p className="text-body text-muted">Loading the host statusâ€¦</p> : null}
+        {status.isPending ? (
+          <p className="text-body text-muted">Loading the host statusâ€¦</p>
+        ) : null}
 
         {status.isError ? (
           <div className="flex flex-col items-start gap-3">

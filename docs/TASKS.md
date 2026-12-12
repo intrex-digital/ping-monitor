@@ -179,7 +179,9 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
   durable `alert_rule_states`, coalesced incidents, maintenance/dependency suppression, target health
   and flap events; integration tests for Down hysteresis, minimum samples, maintenance, dependency,
   Route Flapping and idempotency.*
-- [ ] **TASK-069** API/UI: targets, Degraded/Unknown, alert incidents, raw/rollup target detail,
-  advanced target fields, public states. *Not started.*
+- [x] **TASK-069** API/UI: targets, Degraded/Unknown, alert incidents, raw/rollup target detail,
+  advanced target fields, public states. *Done: `/api/targets` CRUD + state/samples/series, `/api/workers`,
+  `/api/alerts/rules` and incidents, Targets/Alerts pages with advanced fields and detail, Degraded
+  public/console states. Legacy `/api/hosts` remains the writer surface.*
 - [ ] **TASK-070** Retention/partition maintenance, shadow-mode comparison, legacy-table retirement and
   the 24-hour 500-target load test. *Not started.*

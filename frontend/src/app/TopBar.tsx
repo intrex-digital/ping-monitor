@@ -1,4 +1,13 @@
-import { Activity, Eye, LayoutDashboard, LogOut, Settings, Wrench } from 'lucide-react'
+import {
+  Activity,
+  Bell,
+  Eye,
+  LayoutDashboard,
+  LogOut,
+  Settings,
+  Target as TargetIcon,
+  Wrench,
+} from 'lucide-react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -18,6 +27,8 @@ interface Destination {
 const DESTINATIONS: Destination[] = [
   { to: '/', label: 'Public', icon: Eye, end: true },
   { to: '/console', label: 'Console', icon: LayoutDashboard },
+  { to: '/targets', label: 'Targets', icon: TargetIcon },
+  { to: '/alerts', label: 'Alerts', icon: Bell },
   { to: '/logs', label: 'Logs', icon: Activity },
   { to: '/settings', label: 'Settings', icon: Settings },
   { to: '/tools', label: 'Tools', icon: Wrench },

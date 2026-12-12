@@ -1,4 +1,4 @@
-﻿import { Pencil, RotateCcw, Trash2 } from 'lucide-react'
+import { Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { useNarrowLayout } from '@/lib/useMediaQuery'
 import type { Host } from '@/types/host'
 import {
@@ -25,6 +25,7 @@ interface HostGridProps {
 const DOT: Record<MonitorState, string> = {
   up: 'bg-status-up',
   warning: 'bg-status-warning',
+  degraded: 'bg-status-warning',
   down: 'bg-status-down',
   paused: 'bg-status-paused',
   unknown: 'bg-muted',
@@ -33,6 +34,7 @@ const DOT: Record<MonitorState, string> = {
 const STATE_TEXT: Record<MonitorState, string> = {
   up: 'text-status-up',
   warning: 'text-status-warning',
+  degraded: 'text-status-warning',
   down: 'text-status-down',
   paused: 'text-status-paused',
   unknown: 'text-muted',
@@ -41,9 +43,10 @@ const STATE_TEXT: Record<MonitorState, string> = {
 const STATE_LABEL: Record<MonitorState, string> = {
   up: 'UP',
   warning: 'UP',
+  degraded: 'DEGRADED',
   down: 'DOWN',
   paused: 'PAUSED',
-  unknown: 'WAITING',
+  unknown: 'UNKNOWN',
 }
 
 const HEADINGS = [

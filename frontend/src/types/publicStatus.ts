@@ -1,6 +1,6 @@
 /** The read-only shape the public status page receives. */
 
-export type PublicState = 'up' | 'down' | 'paused' | 'unknown'
+export type PublicState = 'up' | 'degraded' | 'down' | 'paused' | 'unknown'
 
 export interface PublicHost {
   readonly id: number

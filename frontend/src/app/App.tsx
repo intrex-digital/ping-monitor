@@ -1,14 +1,16 @@
-﻿import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import type { ReactNode } from 'react'
 
 import { AppLayout } from '@/app/AppLayout'
+import { AlertsPage } from '@/features/alerts/AlertsPage'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RequireSession } from '@/features/auth/RequireSession'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { LogsPage } from '@/features/logs/LogsPage'
 import { PublicViewPage } from '@/features/public/PublicViewPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
+import { TargetsPage } from '@/features/targets/TargetsPage'
 import { ToolsPage } from '@/features/tools/ToolsPage'
 import { LiveProvider } from '@/features/live/LiveProvider'
 
@@ -50,6 +52,22 @@ export function App() {
             element={
               <Console>
                 <LogsPage />
+              </Console>
+            }
+          />
+          <Route
+            path="/targets"
+            element={
+              <Console>
+                <TargetsPage />
+              </Console>
+            }
+          />
+          <Route
+            path="/alerts"
+            element={
+              <Console>
+                <AlertsPage />
               </Console>
             }
           />

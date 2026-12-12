@@ -1,0 +1,38 @@
+/** Alert rule and incident API shapes. */
+
+export type IncidentState = 'firing' | 'resolved'
+export type Severity = 'warning' | 'critical'
+
+export interface AlertRule {
+  readonly id: number
+  readonly name: string
+  readonly metric: string
+  readonly operator: string
+  readonly threshold_value: number
+  readonly baseline_multiplier: number | null
+  readonly window_seconds: number
+  readonly min_samples: number
+  readonly clear_window_seconds: number
+  readonly severity: Severity
+  readonly enabled: boolean
+  readonly description: string | null
+}
+
+export interface Incident {
+  readonly id: number
+  readonly rule_id: number
+  readonly rule_name: string
+  readonly target_id: number
+  readonly target_name: string
+  readonly target_host: string
+  readonly worker_id: number
+  readonly severity: Severity
+  readonly state: IncidentState
+  readonly opened_at: string
+  readonly resolved_at: string | null
+  readonly peak_value: number | null
+  readonly last_value: number | null
+  readonly sample_count: number
+  readonly suppressed: boolean
+  readonly suppressed_by: number | null
+}

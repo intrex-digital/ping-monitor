@@ -120,8 +120,9 @@ tests (`tests/test_migration_0002.py`), the backfill tests (`tests/test_backfill
 scheduler/worker/lease tests (`tests/monitor/test_probe_scheduler.py`,
 `tests/monitor/test_probe_worker.py`, `tests/test_lease_repository.py`), the protocol tests
 (`tests/network/test_probes.py`, `tests/network/test_transport_probes.py`, `tests/test_target_repository.py`)
-and the ingestion/rollup tests (`tests/test_ingest.py`) and alert tests
-(`tests/test_alerts.py`, `tests/monitor/test_alert_metrics.py`) exist; the UI cases remain pending.
+and the ingestion/rollup tests (`tests/test_ingest.py`), alert tests
+(`tests/test_alerts.py`, `tests/monitor/test_alert_metrics.py`) and v2 API tests
+(`tests/test_api_targets.py`) exist; the UI cases remain pending.
 
 | Done | ID | Test | Expected result | Type |
 |---|---|---|---|---|

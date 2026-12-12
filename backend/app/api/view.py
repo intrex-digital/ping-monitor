@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.monitor.live import HostStatus
 from app.services.hosts import HostService
+from app.services.targets import TargetService
 
 router = APIRouter(prefix="/view", tags=["view"])
 
@@ -48,14 +49,41 @@ def _engine_statuses(request: Request) -> dict[int, HostStatus]:
 
 @router.get("", response_model=PublicSnapshot, summary="Public read-only host status")
 async def public_status(request: Request) -> PublicSnapshot:
-    """The status of every host, without a session and without any management surface."""
+    """The status of every target, without a session and without any management surface."""
+    at = datetime.now(UTC)
+    target_service = getattr(request.app.state, "targets", None)
+    if target_service is not None:
+        try:
+            summaries = await cast(TargetService, target_service).list_targets()
+        except Exception:
+            summaries = []
+        if summaries:
+            return PublicSnapshot(
+                at=at,
+                hosts=[
+                    PublicHost(
+                        id=row.target.id,
+                        description=row.target.name,
+                        host=row.target.host_or_ip,
+                        state="paused"
+                        if not row.target.enabled
+                        else (row.state.health_state if row.state is not None else "unknown"),
+                        rtt_ms=None
+                        if row.state is None or row.state.last_rtt_us is None
+                        else row.state.last_rtt_us / 1000.0,
+                        loss_percent=row.loss_10m or 0.0,
+                        state_since=None if row.state is None else row.state.state_since,
+                    )
+                    for row in summaries
+                ],
+            )
+
     hosts = getattr(request.app.state, "hosts", None)
     if hosts is None:
-        return PublicSnapshot(at=datetime.now(UTC), hosts=[])
+        return PublicSnapshot(at=at, hosts=[])
 
     rows = await cast(HostService, hosts).list_hosts()
     statuses = _engine_statuses(request)
-    at = datetime.now(UTC)
 
     public: list[PublicHost] = []
     for host in rows:

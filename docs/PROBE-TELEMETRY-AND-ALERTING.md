@@ -1,7 +1,8 @@
 # Probe Telemetry and Alerting — Technical Design
 
 **Status:** Partially implemented — migration `0002`/`0003`, backfill, scheduler/worker, protocol probes,
-ingestion/rollups and the durable alert evaluator are in place. API/UI and retention are not implemented.
+ingestion/rollups, the durable alert evaluator and the v2 API/UI are in place. Retention and the
+shadow-mode cutover are not implemented.
 **Date:** 12 December 2026
 **Scope:** Version 2 of PingMonitor: immutable probe samples, rollups, distributed workers and stateful
 alert evaluation.
@@ -19,7 +20,8 @@ telemetry. The existing tables remain during the migration.
 | ICMP, TCP-connect and bounded UDP probes, DNS timing | complete (TASK-066) |
 | Ingestion queue/writer and exact 1m/1h rollups, sealing | complete (TASK-067) |
 | Durable evaluator: hysteresis, maintenance/dependency suppression, incidents, flap | complete (TASK-068) |
-| API/UI and retention | not started (TASK-069…070) |
+| v2 target/incident API, targets/alerts UI, Degraded/Unknown and public states | complete (TASK-069) |
+| Retention and shadow-mode cutover | not started (TASK-070) |
 
 `PingMonitor.exe --backfill-v2` copies hosts, raw results, hourly rollups and outage events in one
 transaction. By default it holds `SHARE ROW EXCLUSIVE` locks on the legacy tables and ping partitions,
@@ -654,7 +656,11 @@ At 1-second intervals the raw volume multiplies by five (~43 M/day); 500 targets
 default capacity and must be a documented, tested configuration, not an assumption. Per-target
 `interval_ms` is the control that keeps this bounded.
 
-## 9. API and UI surface (planned)
+## 9. API and UI surface (implemented)
+
+TASK-069 implements the v2 target, state, sample, series, worker, rule and incident reads, plus the
+targets/alerts console pages and the public Degraded/Unknown states. The legacy `/api/hosts` management
+surface remains while the 1.1.x engine is still the writer.
 
 New/changed endpoints:
 

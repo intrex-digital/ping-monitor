@@ -98,6 +98,44 @@ class StubStats:
         return None
 
 
+class StubTargets:
+    """The version 2 target service without a database."""
+
+    async def list_targets(self) -> list[object]:
+        return []
+
+    async def create(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def update(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def delete(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def state(self, *_args: object, **_kwargs: object) -> None:
+        return None
+
+    async def samples(self, *_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    async def series(self, *_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    async def workers(self) -> list[object]:
+        return []
+
+
+class StubAlerts:
+    """The alert query service without a database."""
+
+    async def rules(self) -> list[object]:
+        return []
+
+    async def incidents(self, **_kwargs: object) -> list[object]:
+        return []
+
+
 def make_app() -> FastAPI:
     """An application whose routes answer without a database.
 
@@ -111,6 +149,8 @@ def make_app() -> FastAPI:
         host_service=StubHosts(),  # type: ignore[arg-type]
         import_service=StubImports(),  # type: ignore[arg-type]
         stats_service=StubStats(),  # type: ignore[arg-type]
+        target_service=StubTargets(),  # type: ignore[arg-type]
+        alert_service=StubAlerts(),  # type: ignore[arg-type]
     )
 
 

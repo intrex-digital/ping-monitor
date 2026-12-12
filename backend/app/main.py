@@ -16,6 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.api.alerts import router as alerts_router
 from app.api.auth import router as auth_router
 from app.api.deps import get_current_user
 from app.api.health import probe_router
@@ -23,6 +24,8 @@ from app.api.health import router as health_router
 from app.api.hosts import router as hosts_router
 from app.api.live import router as live_router
 from app.api.monitoring import router as monitoring_router
+from app.api.targets import router as targets_router
+from app.api.targets import workers_router
 from app.api.tools import router as tools_router
 from app.api.view import router as view_router
 from app.core.config import get_settings
@@ -32,12 +35,14 @@ from app.monitor.live import LiveHub
 from app.monitor.runner import EngineRunner
 from app.network.dns import DnsCache
 from app.network.icmp import IcmpPinger
+from app.services.alerts import AlertQueryService
 from app.services.auth import Authenticator, AuthService
 from app.services.history import HistoryService
 from app.services.hosts import HostService
 from app.services.importing import HostImportService
 from app.services.settings import SettingsService
 from app.services.stats import StatsService
+from app.services.targets import TargetService
 from app.services.throttle import LoginThrottle
 from app.services.tools import ToolService
 from app.version import APP_VERSION
@@ -99,6 +104,8 @@ def create_app(
     stats_service: StatsService | None = None,
     live_hub: LiveHub | None = None,
     tools: ToolService | None = None,
+    target_service: TargetService | None = None,
+    alert_service: AlertQueryService | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -151,6 +158,12 @@ def create_app(
         if settings_service is not None
         else SettingsService(session_factory, runner=resolved_runner)
     )
+    application.state.targets = (
+        target_service if target_service is not None else TargetService(session_factory)
+    )
+    application.state.alerts = (
+        alert_service if alert_service is not None else AlertQueryService(session_factory)
+    )
 
     application.include_router(auth_router, prefix=API_PREFIX)
     application.include_router(live_router, prefix=API_PREFIX)
@@ -163,6 +176,9 @@ def create_app(
         health_router, prefix=API_PREFIX, dependencies=[Depends(get_current_user)]
     )
     application.include_router(hosts_router, prefix=API_PREFIX)
+    application.include_router(targets_router, prefix=API_PREFIX)
+    application.include_router(workers_router, prefix=API_PREFIX)
+    application.include_router(alerts_router, prefix=API_PREFIX)
     application.include_router(monitoring_router, prefix=API_PREFIX)
     application.include_router(tools_router, prefix=API_PREFIX)
     # The read-only status page is public; it is registered here, without the session dependency.

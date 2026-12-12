@@ -1,6 +1,6 @@
 /** The shapes the live channel, statistics, logs and settings return. */
 
-export type HostLiveState = 'up' | 'down' | 'paused'
+export type HostLiveState = 'up' | 'degraded' | 'down' | 'paused'
 
 export interface HostStatus {
   readonly host_id: number
