@@ -114,8 +114,18 @@ The runtime still writes the legacy tables after TASK-064. Before enabling the v
    writes block until it commits.
 3. Require the JSON report to say `"ok": true` and every count/checksum to match. Save the report.
 4. Run `PingMonitor.exe --backfill-v2 --verify-only` while the data set is still frozen.
-5. Only then run the shadow-mode evaluator and the writer cutover in TASK-065…070. The legacy tables
-   remain readable and authoritative until that cutover.
+5. Run `PingMonitor.exe --maintenance-v2 --dry-run`, then without `--dry-run`; schedule it daily.
+   It creates future partitions and drops only data past retention. A raw partition without 1-minute
+   rollups is skipped and reported, never dropped.
+6. Run `PingMonitor.exe --shadow-compare --days 7` repeatedly and investigate every mismatch before
+   enabling incidents. Compare legacy outage counts/durations with `target_health_events`.
+7. Schedule the synthetic soak against a copy:
+   `python scripts/load_test_v2.py --targets 500 --duration-hours 24 --speed 1`.
+   Record ingest/evaluate p95 and database size; this is the capacity gate.
+8. Only after the soak and shadow review, switch the writer/worker/evaluator (TASK-065…070), then set
+   `PINGMONITOR_V2_RUNTIME=1` and run `PingMonitor.exe --retire-legacy --confirm`. The command renames
+   the old tables, so it is refused unless the explicit runtime flag is set. Keep the archive until the
+   next successful release.
 
 The backfill is idempotent, so a failed verification rolls back and can be retried. `--no-freeze` is
 for a stopped-service copy only; it voids the consistency guarantee.

@@ -53,7 +53,7 @@ This analysis was written against 1.0.2. The 1.1.0 release closed the blockers a
 | UI bundle size (757 kB) | **Open, low** — Recharts eager import; route-level imports would fix it |
 | Database step failing on real machines | **Fixed and verified in 1.1.2** — the role name, migration-stderr and ACL defects were found by installing on the device; 16/16 smoke checks pass |
 | Statistics endpoint returning 500 | **Fixed in 1.1.2** — the chart statement never compiled |
-| Version 2 probe telemetry and alerting | **Schema + backfill + scheduler + protocols + ingestion + evaluator + APIs landed (TASK-063…069); runtime not wired** — see `PROBE-TELEMETRY-AND-ALERTING.md` and TASK-070 |
+| Version 2 probe telemetry and alerting | **Schema, probes, ingestion, alerts, APIs and maintenance tooling landed (TASK-063…070); 24h soak and live cutover pending** — see `PROBE-TELEMETRY-AND-ALERTING.md` |
 
 ## Current automated state (measured at 1.1.0)
 

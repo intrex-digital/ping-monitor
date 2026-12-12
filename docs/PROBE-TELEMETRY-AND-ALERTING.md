@@ -1,8 +1,9 @@
 # Probe Telemetry and Alerting — Technical Design
 
-**Status:** Partially implemented — migration `0002`/`0003`, backfill, scheduler/worker, protocol probes,
-ingestion/rollups, the durable alert evaluator and the v2 API/UI are in place. Retention and the
-shadow-mode cutover are not implemented.
+**Status:** Implemented except the 24-hour soak. Migration `0002`/`0003`, backfill, scheduler/worker,
+protocol probes, ingestion/rollups, the durable alert evaluator, the v2 API/UI, retention/shadow tooling
+and the load harness are in place. The 24-hour 500-target soak and the live writer cutover still need a
+dedicated window.
 **Date:** 12 December 2026
 **Scope:** Version 2 of PingMonitor: immutable probe samples, rollups, distributed workers and stateful
 alert evaluation.
@@ -21,7 +22,7 @@ telemetry. The existing tables remain during the migration.
 | Ingestion queue/writer and exact 1m/1h rollups, sealing | complete (TASK-067) |
 | Durable evaluator: hysteresis, maintenance/dependency suppression, incidents, flap | complete (TASK-068) |
 | v2 target/incident API, targets/alerts UI, Degraded/Unknown and public states | complete (TASK-069) |
-| Retention and shadow-mode cutover | not started (TASK-070) |
+| Retention/partition maintenance, shadow comparison, guarded retirement, load harness | complete (TASK-070; 24h soak pending) |
 
 `PingMonitor.exe --backfill-v2` copies hosts, raw results, hourly rollups and outage events in one
 transaction. By default it holds `SHARE ROW EXCLUSIVE` locks on the legacy tables and ping partitions,

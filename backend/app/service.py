@@ -20,6 +20,9 @@ Setup modes run and exit, so the installer needs no Python on the target:
     PingMonitor.exe --store-database-url --url-file <path>
     PingMonitor.exe --migrate
     PingMonitor.exe --backfill-v2 [--batch-size N] [--verify-only] [--no-freeze]
+    PingMonitor.exe --maintenance-v2 [--dry-run]
+    PingMonitor.exe --shadow-compare [--days N]
+    PingMonitor.exe --retire-legacy [--confirm]
     PingMonitor.exe --set-admin-password --password-file <path>
     PingMonitor.exe --backup-database --pg-dump <pg_dump.exe> --output <file.dump>
 """
@@ -284,6 +287,85 @@ def backfill_v2(arguments: list[str]) -> int:
     return 0
 
 
+def maintenance_v2(arguments: list[str]) -> int:
+    """Create future partitions, drop expired partitions and clean old rows."""
+    from dataclasses import asdict
+
+    from app.core.database import get_session_factory
+    from app.services.maintenance import MaintenanceService
+
+    async def run() -> dict[str, object]:
+        report = await MaintenanceService(get_session_factory()).run(
+            dry_run="--dry-run" in arguments
+        )
+        return asdict(report)
+
+    try:
+        report = asyncio.run(run())
+    except Exception as error:
+        print(f"refused: {error}")
+        return 1
+    print(json.dumps(report, indent=2, sort_keys=True, default=str))
+    return 0
+
+
+def shadow_compare(arguments: list[str]) -> int:
+    """Compare legacy outages with v2 health history without writing anything."""
+    from dataclasses import asdict
+
+    from app.core.database import get_session_factory
+    from app.services.shadow import ShadowComparisonService
+
+    days = 7
+    if "--days" in arguments:
+        try:
+            days = int(arguments[arguments.index("--days") + 1])
+        except (ValueError, IndexError):
+            print("refused: --days needs an integer")
+            return 2
+    if days < 1:
+        print("refused: --days must be positive")
+        return 2
+
+    async def run() -> dict[str, object]:
+        report = await ShadowComparisonService(get_session_factory()).compare(days=days)
+        return asdict(report)
+
+    try:
+        report = asyncio.run(run())
+    except Exception as error:
+        print(f"refused: {error}")
+        return 1
+    print(json.dumps(report, indent=2, sort_keys=True, default=str))
+    return 0
+
+
+def retire_legacy(arguments: list[str]) -> int:
+    """Inspect readiness, or archive the 1.1.x tables after a deliberate v2 cutover."""
+    from dataclasses import asdict
+
+    from app.core.database import get_session_factory
+    from app.services.retirement import LegacyRetirementService, RetirementError
+
+    async def run() -> dict[str, object]:
+        service = LegacyRetirementService(get_session_factory())
+        if "--confirm" not in arguments:
+            return asdict(await service.readiness())
+        result = await service.archive(confirmed=True)
+        return asdict(result)
+
+    try:
+        report = asyncio.run(run())
+    except RetirementError as error:
+        print(f"refused: {error}")
+        return 1
+    except Exception as error:
+        print(f"refused: {error}")
+        return 1
+    print(json.dumps(report, indent=2, sort_keys=True, default=str))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the server, or one of the setup modes, and exit."""
     arguments = sys.argv[1:] if argv is None else argv
@@ -298,6 +380,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if "--backfill-v2" in arguments:
         return backfill_v2(arguments)
+
+    if "--maintenance-v2" in arguments:
+        return maintenance_v2(arguments)
+
+    if "--shadow-compare" in arguments:
+        return shadow_compare(arguments)
+
+    if "--retire-legacy" in arguments:
+        return retire_legacy(arguments)
 
     if "--backup-database" in arguments:
         try:

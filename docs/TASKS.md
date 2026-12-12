@@ -184,4 +184,7 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
   `/api/alerts/rules` and incidents, Targets/Alerts pages with advanced fields and detail, Degraded
   public/console states. Legacy `/api/hosts` remains the writer surface.*
 - [ ] **TASK-070** Retention/partition maintenance, shadow-mode comparison, legacy-table retirement and
-  the 24-hour 500-target load test. *Not started.*
+  the 24-hour 500-target load test. *Implementation complete: `--maintenance-v2` partition creation/drop
+  with the raw-rollup guard and row retention, `--shadow-compare`, guarded `--retire-legacy`, and a
+  synthetic 500-target load harness. The 24-hour 500-target run still needs a dedicated soak window; a
+  short smoke run passed.*

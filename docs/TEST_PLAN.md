@@ -121,8 +121,9 @@ scheduler/worker/lease tests (`tests/monitor/test_probe_scheduler.py`,
 `tests/monitor/test_probe_worker.py`, `tests/test_lease_repository.py`), the protocol tests
 (`tests/network/test_probes.py`, `tests/network/test_transport_probes.py`, `tests/test_target_repository.py`)
 and the ingestion/rollup tests (`tests/test_ingest.py`), alert tests
-(`tests/test_alerts.py`, `tests/monitor/test_alert_metrics.py`) and v2 API tests
-(`tests/test_api_targets.py`) exist; the UI cases remain pending.
+(`tests/test_alerts.py`, `tests/monitor/test_alert_metrics.py`), v2 API tests
+(`tests/test_api_targets.py`), maintenance tests (`tests/test_maintenance.py`) and shadow/retirement
+tests (`tests/test_shadow_retirement.py`) exist; the 24-hour soak and UI cases remain pending.
 
 | Done | ID | Test | Expected result | Type |
 |---|---|---|---|---|
