@@ -1,8 +1,8 @@
 # Probe Telemetry and Alerting — Technical Design
 
-**Status:** Partially implemented — migration `0002`, the legacy backfill, the local scheduler/worker
-and ICMP/TCP/UDP protocol probes are in place. Ingestion, rollups, evaluation, API and UI are not
-implemented.
+**Status:** Partially implemented — migration `0002`/`0003`, the legacy backfill, the local
+scheduler/worker, ICMP/TCP/UDP probes and ingestion with exact rollups are in place. The evaluator,
+API and UI are not implemented.
 **Date:** 12 December 2026
 **Scope:** Version 2 of PingMonitor: immutable probe samples, rollups, distributed workers and stateful
 alert evaluation.
@@ -18,7 +18,8 @@ telemetry. The existing tables remain during the migration.
 | Backfill from 1.1.x | complete (TASK-064) |
 | Scheduler, local worker and leases | complete (TASK-065) |
 | ICMP, TCP-connect and bounded UDP probes, DNS timing | complete (TASK-066) |
-| Ingestion, rollups, evaluator, API/UI, retention | not started (TASK-067…070) |
+| Ingestion queue/writer and exact 1m/1h rollups, sealing | complete (TASK-067) |
+| Evaluator, API/UI, retention | not started (TASK-068…070) |
 
 `PingMonitor.exe --backfill-v2` copies hosts, raw results, hourly rollups and outage events in one
 transaction. By default it holds `SHARE ROW EXCLUSIVE` locks on the legacy tables and ping partitions,
@@ -272,8 +273,9 @@ CREATE TABLE probe_rollups_1m (
 ) PARTITION BY RANGE (bucket_start);
 ```
 
-`probe_rollups_1h` has the same columns and is partitioned by month. Buckets are aligned to the UTC
-epoch (`floor(epoch(ts)/60)*60`). Definitions:
+`probe_rollups_1h` has the same columns plus `sealed_at TIMESTAMPTZ` (null means the hour is still open)
+and is partitioned by month. Buckets are aligned to the UTC epoch (`floor(epoch(ts)/60)*60`).
+Definitions:
 
 - `sent_count`: every sample, including timeouts/errors.
 - `ok_count`: samples with `status=0`; `loss_pct = (sent - ok) / sent * 100`, rounded to 3 decimals.
@@ -284,6 +286,7 @@ epoch (`floor(epoch(ts)/60)*60`). Definitions:
   rounded to the nearest microsecond; `NULL` with fewer than two successful samples. This is the
   metric the alert rule uses; it is not RFC 3550 interarrival jitter.
 - `consecutive_loss_max`: the longest run of non-ok samples inside the bucket.
+- `sealed_at`: only on 1-hour rows; set when the hour is final and never changed afterwards.
 
 The 1-hour rollup is **recomputed from raw samples when the hour closes**, so its p95/p99 are exact and
 not an average of 1-minute percentiles. After raw retention drops a day, the hour is already built.

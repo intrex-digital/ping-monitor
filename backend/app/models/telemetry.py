@@ -127,3 +127,4 @@ class ProbeRollup1h(Base):
     rtt_max_us: Mapped[int | None] = mapped_column(Integer)
     jitter_us: Mapped[int | None] = mapped_column(Integer)
     consecutive_loss_max: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+    sealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

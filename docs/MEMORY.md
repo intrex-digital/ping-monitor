@@ -21,7 +21,7 @@ network tools, and the 24-hour/7-day charts showed only the newest few minutes. 
 `6ecfdd59bcb929f1fb9990f829d27138c59baf69116646a2efef6c71b8387f70`) and installed on this machine.
 `v1.1.5` made the public page the landing page; earlier releases are superseded.
 
-### Version 2 design: schema, backfill, local scheduler and protocol probes (runtime not wired)
+### Version 2 design: schema, backfill, probing and ingestion (runtime not wired)
 
 `docs/PROBE-TELEMETRY-AND-ALERTING.md` defines immutable `probe_samples`, 1-minute/1-hour rollups,
 `target_states`, workers/leases, durable alert hysteresis, incidents, maintenance/dependencies and
@@ -35,8 +35,10 @@ per-target intervals and deterministic 8% jitter; `LocalProbeWorker` dispatches 
 takes per-target leases with a per-probe TTL and hands results to a callback; `LeaseManager`/
 `ProbeLeaseRepository` implement lease contention and expiry. **TASK-066 is done:** `ProbeExecutor`
 resolves names with DNS timing and dispatches ICMP, TCP-connect or bounded strict-reply UDP using the
-target's protocol-specific timeout. The worker is not started by the service and the legacy writer
-remains authoritative until TASK-067.
+target's protocol-specific timeout. **TASK-067 is done:** `IngestionWriter`/`IngestionService` insert
+idempotently, and `RollupBuilder` recomputes exact 1m/1h p95/p99, jitter and loss streaks; late samples
+update the minute and an open hour, while migration `0003`'s `sealed_at` freezes a closed hour. The
+worker is not started by the service and the legacy writer remains authoritative until the cutover.
 
 ### 1.1.6: top bar and page width
 
@@ -354,10 +356,10 @@ run, the 24-hour soak and a browser-driven end-to-end suite.
   1.1.2 fixes the three causes found in the logs; if a future failure appears, the dialog now shows the
   actual PostgreSQL or service log and the files are copied to `%ProgramData%\PingMonitor\logs`.
 - The UI has no Playwright suite. `qa_smoke.py` covers the API and WebSocket, not the rendered screens.
-- **Version 2 schema, backfill, local scheduler and protocol probes exist; the runtime is not wired.**
-  Migration `0002`, `--backfill-v2`, `ProbeScheduler`, `LocalProbeWorker`, lease management and
-  `ProbeExecutor` are tested, but the service still runs the v1 engine and no v2 probe result is
-  ingested. Next step is TASK-067.
+- **Version 2 schema, backfill, probing and ingestion exist; the runtime is not wired.** Migration
+  `0002`/`0003`, `--backfill-v2`, the scheduler/worker/leases, protocol probes and the ingestion/rollup
+  path are tested, but the service still runs the v1 engine and no v2 probe result is persisted by it.
+  Next step is TASK-068.
 - `/view` is public by design: anyone who can reach the HTTP port sees the monitored hostnames and
   their state. Do not expose the port beyond a trusted network (ADR-018).
 - The 24-hour 500-host soak has not been run.
@@ -381,5 +383,5 @@ Run the `docs/RELEASING.md` checklist on a clean Windows VM: install, sign in, a
 machine, reboot, upgrade from 1.0.2, then uninstall both ways. Then run the 24-hour soak.
 
 For version 2, run `PingMonitor.exe --migrate` then `PingMonitor.exe --backfill-v2` against a copy of a
-1.1.x database and confirm the checksum report before starting the ingestion work (TASK-067). The
-scheduler/worker/lease/protocol tests are green but the worker is not started by the service.
+1.1.x database and confirm the checksum report before the evaluator work (TASK-068). The
+scheduler/worker/lease/protocol/ingestion tests are green but the worker is not started by the service.

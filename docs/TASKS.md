@@ -170,8 +170,10 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
   protocol-specific timeouts. *Done: `TcpProbe`, `UdpProbe`, `ProbeExecutor` (DNS timing, protocol/port
   switch) and worker dispatch; loopback TCP/UDP tests, executor tests and a protocol-forwarding test.
   UDP is strict reply-expected (ADR-025).*
-- [ ] **TASK-067** Ingestion writer + 1-minute/1-hour rollup builder with idempotency, late samples and
-  exact percentiles/jitter/streaks. *Not started.*
+- [x] **TASK-067** Ingestion writer + 1-minute/1-hour rollup builder with idempotency, late samples and
+  exact percentiles/jitter/streaks. *Done: bounded `IngestionWriter`, transactional `IngestionService`,
+  exact `RollupBuilder` (p95/p99, jitter, loss streak), late 1m recompute and sealed 1h via migration
+  0003. State/evaluator work remains TASK-068.*
 - [ ] **TASK-068** Durable alert evaluator: trigger/clear hysteresis, minimum samples, maintenance,
   dependency suppression, incidents and flap counting. *Not started.*
 - [ ] **TASK-069** API/UI: targets, Degraded/Unknown, alert incidents, raw/rollup target detail,

@@ -118,9 +118,9 @@ release.
 These cases define acceptance for the design in `PROBE-TELEMETRY-AND-ALERTING.md`. The migration/schema
 tests (`tests/test_migration_0002.py`), the backfill tests (`tests/test_backfill.py`), the
 scheduler/worker/lease tests (`tests/monitor/test_probe_scheduler.py`,
-`tests/monitor/test_probe_worker.py`, `tests/test_lease_repository.py`) and the protocol tests
+`tests/monitor/test_probe_worker.py`, `tests/test_lease_repository.py`), the protocol tests
 (`tests/network/test_probes.py`, `tests/network/test_transport_probes.py`, `tests/test_target_repository.py`)
-exist; the ingestion, rollup, evaluator and UI cases remain pending.
+and the ingestion/rollup tests (`tests/test_ingest.py`) exist; the evaluator and UI cases remain pending.
 
 | Done | ID | Test | Expected result | Type |
 |---|---|---|---|---|
