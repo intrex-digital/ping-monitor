@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 12 December 2026
-**Version:** 1.1.6
+**Version:** 1.2.0
 
 ## Current Status
 
@@ -17,9 +17,10 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.1.6` is published with `PingMonitor-Setup.exe` (78,233,072 bytes, SHA-256
-`6ecfdd59bcb929f1fb9990f829d27138c59baf69116646a2efef6c71b8387f70`) and installed on this machine.
-`v1.1.5` made the public page the landing page; earlier releases are superseded.
+**Release state:** `v1.2.0` is built as `installer/output/PingMonitor-Setup.exe` (78,310,101 bytes,
+SHA-256 `63AA2B40E0A11C01E41A1F73D431580A4C854ACC53F1BAA77EDEA41951B44B96`). It is **not yet
+published or installed**: 1.1.6 remains the installed product while the 24-hour soak and v2 cutover are
+pending. Earlier releases are superseded.
 
 ### Version 2: tooling and APIs landed; 24h soak/cutover pending
 
