@@ -182,6 +182,8 @@ CREATE TABLE diagnostic_jobs (
   tool_type TEXT NOT NULL CHECK (tool_type IN ('mtr','pmtud','tcp_probe','dns_trace')),
   params_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   status TEXT NOT NULL CHECK (status IN ('queued','running','completed','failed','cancelled')),
+  triggered_by TEXT NOT NULL DEFAULT 'manual',
+  incident_id BIGINT REFERENCES alert_incidents(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   started_at TIMESTAMPTZ,
   finished_at TIMESTAMPTZ,
@@ -189,7 +191,12 @@ CREATE TABLE diagnostic_jobs (
   error_detail TEXT
 );
 CREATE INDEX ix_diagnostic_jobs_status_created ON diagnostic_jobs(status, created_at);
+CREATE INDEX ix_diagnostic_jobs_target_auto ON diagnostic_jobs(target_id, created_at)
+  WHERE triggered_by = 'auto_rule';
 ```
+
+Migration `0005` adds `triggered_by` and `incident_id`; it also indexes the auto-rule lookup used for
+the cooldown.
 
 Optional `trace_hops.asn`/`as_org` enrich; no separate ASN table in stage 1.
 
@@ -199,33 +206,80 @@ retained for 90 days; `diagnostic_jobs` for 90 days. A retention task deletes ol
 
 ## 7. Execution architecture and safety
 
-### Pools
+### Auto-trace trigger flow
+
+The evaluator owns anomaly detection; the diagnostic service owns the bounded queue.
+
+1. **Detect** when `AlertEvaluator` opens a Down or quality incident (consecutive timeouts ≥3,
+   loss above the quality threshold, or p95 RTT above the ceiling/baseline).
+2. **Cooldown/deduplicate** using `last_auto_trace_at` for `(target_id, worker_id)`:
+   default 10 minutes. Skip if a diagnostic job for the target is queued/running.
+3. **Suppress leaves** when an upstream dependency is already down/maintenance, or when the target
+   is in a maintenance window. The evaluator already computes both conditions; pass them into the
+   trigger rather than re-querying ambiguously.
+4. **Enqueue** `diagnostic_jobs(tool_type='mtr', requested_by='auto_rule',
+   triggered_by='auto_rule', incident_id=…)` with `max_hops=30`, `probes_per_hop=3`, a 10 s
+   deadline and the anomaly timestamp/kind in `params_json`.
+5. **Correlate** the resulting `trace_runs`/`trace_hops` back through
+   `trace_runs.diagnostic_job_id → diagnostic_jobs.incident_id`. The incident detail can show the
+   pre-spike previous run, the spike run, and the post-recovery run.
+
+The cooldown is persisted by querying the latest `auto_rule` job for the target, not only an
+in-process map, so a service restart cannot create a trace storm. A global cap and the interactive
+queue cap still apply.
+
+### MTU probe algorithm
+
+The probe payload is the ICMP payload; wire MTU is payload + headers. IPv4 ICMP overhead is
+**28 bytes** (20 IPv4 + 8 ICMP). IPv6 ICMPv6 overhead is **48 bytes** (40 IPv6 + 8 ICMPv6); IPv6 is
+not enabled in this stage but the API records the family/header overhead and rejects IPv6 rather than
+reporting a wrong MTU.
+
+Bounded search:
+
+1. `low = min_payload` (IPv4 default 548 → 576 wire) and `high = max_payload` (IPv4 default 1472 →
+   1500 wire), `step_tolerance = 1` (or 8–16 for fast scanning).
+2. Probe `high` with DF=1.
+   - success → path MTU = high + 28, done;
+   - failure/PTB → continue.
+3. At most 8 iterations while `high - low > step_tolerance`:
+   - `mid = low + (high-low)//2`;
+   - success → `low = mid`;
+   - fragmentation-needed/PTB → `high = mid`, using the reported `next_mtu - 28` when valid;
+   - silent timeout → `high = mid` and mark that a timeout was observed.
+4. Verify `low` with a final DF=1 probe; if it fails, report `unreachable/filtered` rather than
+   claiming an MTU.
+5. Probe budget ≤10 DF packets; hard timeout 10 s.
+6. Classification:
+   - **path-mtu-found** — `low + 28` succeeds and larger probes fail/PTB;
+   - **mtu-blackhole** — large DF probes time out without PTB, while a smaller DF/non-DF probe
+     succeeds;
+   - **unreachable/filtered** — even `min_payload` fails;
+   - **clear** — `max_payload` succeeds.
+
+The result stores every size/result and the classification; no binary-search state is persisted.
+
+### Pools and limits
 
 - **Scheduled path watchers:** low frequency (default 5 min, minimum 60 s), one MTR run per critical
   target, queued through the scheduled pool. Never starts a run if one is active for the target.
-- **Interactive specialist runs:** separate queue/worker with a 15 s deadline (MTR/PMTUD) and a 30 s
-  PMTUD hard cap. Results are returned by polling the job; progress is emitted on the live channel.
-
-### Limits
-
-- `max_active_per_target = 1` across all pools.
-- `max_active_per_worker = 4` interactive + `2` scheduled (configurable, never unbounded).
+- **Interactive specialist runs:** separate queue/worker with a 15 s MTR deadline and a 30 s PMTUD
+  hard cap. Results are returned by polling the job; progress is emitted on the live channel.
+- `max_active_per_target = 1` across both pools; `max_active_per_worker = 4` interactive + 2
+  scheduled; queue cap 50. A full queue returns 429, never silently drops.
 - Rate limit per session: 1 run per 5 s and 10 runs per 5 min; per target: 1 per 30 s.
-- Queue cap 50; when full, return 429 with a readable message rather than silently dropping.
-- Total run deadline enforced by `asyncio.wait_for`; cancellation closes sockets and marks the run
+- Each run is wrapped in `asyncio.wait_for`; cancellation closes sockets and marks the job/run
   `cancelled`.
 
-### Privilege
+### Privilege and audit
 
 The API process never opens raw sockets. The probe worker owns raw/TTL capability; a future Windows
 service split can run only that worker with the required privilege. The current local worker runs as
-`LocalService`; the API layer only enqueues and reads results.
+`LocalService`; the API only enqueues and reads results.
 
-### Audit and output
-
-Every interactive request records `requested_by` (administrator identity or `interactive`), target,
-tool, protocol/port and a sanitized parameter set. Output is bounded: no command lines, no arbitrary
-payload contents, no raw packet dumps. Live events carry the same sanitized fields as the stored rows.
+Every request records `requested_by`, target, tool, protocol/port and a sanitized parameter set.
+Auto jobs record `triggered_by='auto_rule'` and `incident_id`. Output is bounded: no command lines,
+arbitrary payload contents or raw packet dumps.
 
 ## 8. Rules and automatic capture
 

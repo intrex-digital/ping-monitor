@@ -295,3 +295,25 @@ private/loopback/link-local addresses are labelled locally. Both are cached and 
 lookup is disabled with `PINGMONITOR_ASN_LOOKUP=0` and never fails a trace.
 **Consequences:** Enrichment fields may be null. Deployments can keep all path data local; ASN data
 is informational, never an alert input.
+
+## ADR-030: Auto-trace is deduplicated and persisted through diagnostic jobs
+**Status:** Accepted (12 December 2026) - design gate
+**Context:** A core outage can make hundreds of leaves unhealthy at once. Enqueueing a trace per
+incident would turn a network failure into a probe storm.
+**Decision:** Anomaly detection enqueues at most one `auto_rule` MTR per target per 10-minute cooldown.
+The cooldown is derived from persisted `diagnostic_jobs` (not only memory), and active jobs are
+deduplicated. Upstream-down/maintenance suppression is applied before enqueueing. Jobs carry
+`incident_id` and `triggered_by='auto_rule'`; traces link back through the job.
+**Consequences:** A persistent core failure produces one path snapshot per target per cooldown, not a
+storm. Auto evidence can be missing for a suppressed leaf by design.
+
+## ADR-031: MTU search is bounded and classification is explicit
+**Status:** Accepted (12 December 2026) - design gate
+**Context:** A linear 576..1500 sweep is wasteful and slow. A binary search without endpoint checks can
+claim an MTU when the target is simply unreachable. ICMP errors and silent drops have different
+meaning.
+**Decision:** Probe max DF first, then binary/step search with at most 10 DF probes, 1-byte tolerance,
+and a final low-bound verification. Classify clear/path-mtu-found/mtu-blackhole/unreachable. IPv4
+header overhead is 28 bytes; IPv6 uses 48 and is explicitly rejected until IPv6 probes exist.
+**Consequences:** A run is bounded and explainable. Silent timeouts are labelled as a possible
+blackhole rather than proof of one.

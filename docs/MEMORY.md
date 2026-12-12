@@ -30,8 +30,13 @@ Migration `0004` adds `trace_runs`, `trace_hops` and `diagnostic_jobs`. `PathEng
 with per-hop loss/RTT/jitter, a probable-control-plane-rate-limit flag, path hashes, PMTUD DF sweeps,
 TCP SYN-to-SYN-ACK timing and best-effort reverse DNS/ASN. `PathDiagnosticsService` persists jobs,
 enforces per-target/per-worker limits and 15 s/30 s deadlines. Tools has a Path diagnostics panel.
-UDP/TCP hop discovery is an explicit capability error on the local ICMP worker. Auto-capture/route
-annotation/MTU finding remain TASK-075.
+UDP/TCP hop discovery is an explicit capability error on the local ICMP worker.
+
+TASK-075 is in progress: ADR-030 defines a persisted 10-minute auto-trace cooldown, active-job
+deduplication and upstream/maintenance suppression, with `triggered_by`/`incident_id` linkage.
+ADR-031 replaces the stepped PMTUD sweep with a ≤10-probe binary/step search, endpoint verification
+and explicit clear/path-mtu-found/blackhole/unreachable classification (IPv4 28-byte overhead;
+IPv6 explicitly rejected for now).
 
 ### Version 2: tooling and APIs landed; 24h soak/cutover pending
 

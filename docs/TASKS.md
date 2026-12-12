@@ -203,6 +203,8 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
   evidence and target trace history. *Done: MTR/PMTUD/TCP panel with hop table and summaries; PMTUD
   points are shown in the job summary.*
 - [ ] **TASK-075** Evaluator auto-capture on Down/quality incidents, route-change annotation and MTU
-  blackhole finding, plus soak/load validation.
+  blackhole finding, plus soak/load validation. *In progress: auto-trace trigger flow and the bounded
+  MTU search are documented; implementation uses a persisted 10-minute cooldown, incident linkage and
+  a ≤10-probe IPv4 DF search (ADR-030/031).*
 
 Design: `PATH-DIAGNOSTICS.md`; ADR-026…029.

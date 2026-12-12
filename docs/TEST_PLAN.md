@@ -206,3 +206,8 @@ Acceptance cases from `PATH-DIAGNOSTICS.md`:
 - `PATH-08` Per-target/per-worker limits, queue cap, deadlines and cancellation hold.
 - `PATH-09` Auto-capture creates one MTR per incident window and links it to the incident.
 - `PATH-10` Existing ping/tools behaviour is unchanged when path diagnostics are disabled.
+- `PATH-11` Auto-capture respects the 10-minute cooldown, active-job deduplication and upstream/
+  maintenance suppression.
+- `PATH-12` MTU search probes the max endpoint, converges in ≤10 probes, verifies the low bound and
+  classifies clear/path-mtu-found/blackhole/unreachable.
+- `PATH-13` IPv6 PMTUD is rejected explicitly rather than using IPv4 header overhead.
