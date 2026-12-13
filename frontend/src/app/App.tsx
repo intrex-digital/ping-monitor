@@ -7,6 +7,7 @@ import { AlertsPage } from '@/features/alerts/AlertsPage'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RequireSession } from '@/features/auth/RequireSession'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
+import { DocsPage } from '@/features/docs/DocsPage'
 import { LogsPage } from '@/features/logs/LogsPage'
 import { PublicViewPage } from '@/features/public/PublicViewPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -88,6 +89,14 @@ export function App() {
                 <AppLayout>
                   <ToolsPage />
                 </AppLayout>
+              </Console>
+            }
+          />
+          <Route
+            path="/docs"
+            element={
+              <Console>
+                <DocsPage />
               </Console>
             }
           />

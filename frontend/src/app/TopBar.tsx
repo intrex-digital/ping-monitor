@@ -1,6 +1,7 @@
 import {
   Activity,
   Bell,
+  BookOpen,
   Eye,
   LayoutDashboard,
   LogOut,
@@ -30,6 +31,7 @@ const DESTINATIONS: Destination[] = [
   { to: '/targets', label: 'Targets', icon: TargetIcon },
   { to: '/alerts', label: 'Alerts', icon: Bell },
   { to: '/logs', label: 'Logs', icon: Activity },
+  { to: '/docs', label: 'Docs', icon: BookOpen },
   { to: '/settings', label: 'Settings', icon: Settings },
   { to: '/tools', label: 'Tools', icon: Wrench },
 ]
