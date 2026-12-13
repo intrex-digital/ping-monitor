@@ -19,6 +19,8 @@ explicit capability error on this worker, and evaluator auto-capture/route annot
 | UDP/TCP hop discovery | explicit capability error on the local ICMP worker |
 | Auto-trace cooldown/dedup/suppression service and job trigger fields | complete |
 | Bounded binary/step PMTUD and IPv6 rejection | complete |
+| ICMP-filtering protocol escalation and filtered MTU comparison | in progress |
+| Profile presets and per-target alert overrides | in progress |
 | Auto-capture wired to the live evaluator, route-change annotation, MTU finding | pending (TASK-075) |
 
 ## 1. Problem
@@ -76,7 +78,87 @@ All modes share:
 - source address/interface selection recorded in the run metadata;
 - no external shell process.
 
-## 4. MTR computation
+## 4. ICMP filtering and protocol fallback
+
+ICMP echo and ICMP Time Exceeded/Fragmentation Needed messages are commonly filtered. The engine must
+never equate “ICMP silent” with “host dead”.
+
+### Automatic protocol escalation
+
+After an ICMP trace:
+
+1. If any hop or the destination answered, keep the ICMP result.
+2. If every probe timed out or returned only capability errors, check for service evidence:
+   - use the target’s configured TCP port when it has one;
+   - otherwise try TCP 443, 80 and 22 in that order, with a short per-attempt timeout;
+   - run a DNS lookup for the target name when it is a hostname.
+3. Record `reachability_fallback` in the diagnostic job summary:
+   `tcp` with the successful port and SYN-to-SYN-ACK time, `dns` with resolved addresses, or `none`.
+4. Never replace the raw ICMP result. The fallback is evidence attached to it.
+5. At most **3 TCP attempts** and one DNS lookup per job; all bounded by the 15 s job deadline.
+
+The simple Ping/Traceroute tools remain explicitly ICMP tools. The fallback is reported in the
+advanced path diagnostics/auto-trace result so a specialist sees why a target can be reachable when
+ICMP is filtered.
+
+### Silent hops and rate limiting
+
+- A TTL probe with no response is a `timeout` hop: IP `*`, sent/received counters retained; the trace
+  continues to higher TTLs. It must not abort a trace.
+- A lossy hop followed by a clean downstream hop/destination is `probable_rate_limit` (control-plane
+  policing/non-forwarding), not proof of packet loss.
+- The UI labels these separately and always shows raw counters.
+
+### Filtered PMTU evidence
+
+PMTUD compares DF and non-DF probes:
+
+- large DF timeout + small DF success + non-DF success → **mtu-blackhole** (ICMP errors stripped);
+- small DF failure but non-DF success → **icmp-filtered** (PMTUD not conclusive);
+- all DF and non-DF probes fail → **unreachable**;
+- max DF success → **clear**.
+
+The final result keeps every DF/non-DF point. Silent large-DF timeout is never classified as a dead
+host by itself.
+
+## 5. Trigger profiles and overrides
+
+Alert rules remain the source of truth, but defaults and per-target overrides can tune them without
+editing every rule.
+
+| Profile | Auto-trace/Warning | Critical |
+|---|---|---|
+| `clean` | loss >3% / 1m, ≥20 samples; 3 consecutive timeouts; p95 >2× baseline | loss >15% / 2m; 5 consecutive timeouts |
+| `noisy` | loss >10% / 2m, ≥30 samples; 5 consecutive timeouts; p95 >3× baseline **and** >100 ms | loss >25% / 3m; ≥10 consecutive timeouts |
+| `default` | existing rule thresholds | existing rule thresholds |
+
+Per-target overrides are stored in `targets.alert_overrides_json` (migration `0006`) as a map keyed by
+metric, for example:
+
+```json
+{
+  "loss_pct": {"threshold": 8, "window_seconds": 120, "min_samples": 30},
+  "rtt_p95_us": {"threshold": 120000, "baseline_multiplier": 3.2},
+  "auto_trace_cooldown_s": 900
+}
+```
+
+The evaluator applies valid overrides after loading a target; invalid/unknown values are ignored. The
+profile only supplies defaults when a field is absent; an explicit override wins. Specialists can set
+these through the target API/UI. A noisy cellular link can raise loss tolerance; a mission-critical
+circuit can lower it.
+
+### Noise guardrails
+
+- Minimum sample floor is enforced before loss/percentile evaluation (default 15; profile values
+  above).
+- Auto-trace cooldown is 10 minutes by default, configurable per target from 300–900 s.
+- One active diagnostic per target; global queue cap 50.
+- Upstream-down/maintenance suppression is applied before enqueueing.
+- Trigger evaluation uses rolling windows, not single packets; a 2–5% random-loss simulation must not
+  open repeated incidents or auto-traces.
+
+### MTR computation
 
 For each hop, send `probes_per_hop` (default 3, maximum 10) attempts spaced by `probe_interval_ms`.
 Aggregate from the *received* responses:
@@ -205,6 +287,19 @@ Optional `trace_hops.asn`/`as_org` enrich; no separate ASN table in stage 1.
 `trace_runs`/`trace_hops` are diagnostic history, not a replacement for `probe_samples`. They are
 retained for 90 days; `diagnostic_jobs` for 90 days. A retention task deletes older rows by
 `started_at`/`created_at`.
+
+Migration `0006` adds per-target tuning:
+
+```sql
+ALTER TABLE targets
+  ADD COLUMN auto_trace_profile TEXT NOT NULL DEFAULT 'default'
+    CHECK (auto_trace_profile IN ('default','clean','noisy')),
+  ADD COLUMN alert_overrides_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+```
+
+`alert_overrides_json` is keyed by rule metric (`loss_pct`, `consecutive_timeouts`, `rtt_p95_us`,
+`jitter_us`) and may contain `threshold`, `window_seconds`, `min_samples`, `baseline_multiplier` and
+`auto_trace_cooldown_s`. Unknown keys are ignored.
 
 ## 7. Execution architecture and safety
 
@@ -347,3 +442,9 @@ Each stage is additive; the existing ping engine and `/api/tools/*` stay working
 - Killing a run marks it cancelled and closes its sockets.
 - Auto-capture creates exactly one MTR per target/incident window and links it to the incident.
 - Existing ping/Tools behaviour is unchanged when path diagnostics are disabled.
+- ICMP 100% loss falls back to TCP/DNS within the 15 s budget and records the fallback.
+- A silent TTL hop is retained as `*` and the trace continues to the destination.
+- Filtered PMTU (large DF timeout, small DF and non-DF success) is classified blackhole; small DF
+  failure with non-DF success is `icmp-filtered`, not unreachable.
+- Clean/noisy profile defaults and per-target overrides are applied; 2–5% random loss does not produce
+  repeated auto-traces inside the cooldown.

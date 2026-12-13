@@ -39,6 +39,10 @@ and explicit clear/path-mtu-found/blackhole/unreachable classification (IPv4 28-
 IPv6 explicitly rejected for now). The cooldown service and MTU search are implemented; wiring the
 callback into the live v2 evaluator and route-change annotations remain.
 
+TASK-076 covers the next correction: ICMP-filtering fallback to bounded TCP/DNS evidence, silent-hop
+preservation, filtered-MTU comparison (DF vs non-DF), clean/noisy trigger profiles and per-target
+`alert_overrides_json` via migration 0006.
+
 ### Version 2: tooling and APIs landed; 24h soak/cutover pending
 
 `docs/PROBE-TELEMETRY-AND-ALERTING.md` defines immutable `probe_samples`, 1-minute/1-hour rollups,

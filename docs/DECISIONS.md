@@ -317,3 +317,34 @@ and a final low-bound verification. Classify clear/path-mtu-found/mtu-blackhole/
 header overhead is 28 bytes; IPv6 uses 48 and is explicitly rejected until IPv6 probes exist.
 **Consequences:** A run is bounded and explainable. Silent timeouts are labelled as a possible
 blackhole rather than proof of one.
+
+## ADR-032: ICMP filtering falls back to TCP/DNS evidence, not a false Down
+**Status:** Accepted (12 December 2026) - design gate
+**Context:** Firewalls often drop ICMP echo and Time Exceeded while the service is healthy. Reporting
+the host as dead is wrong; silently substituting TCP would hide the ICMP filtering.
+**Decision:** Keep the ICMP MTR result, then on 100% silent ICMP attempt at most three TCP handshakes
+(target port first, then 443/80/22) and one DNS lookup. Record the fallback evidence alongside, never
+in place of, the ICMP counters. The simple Ping/Traceroute tools stay explicitly ICMP.
+**Consequences:** A filtered target can be shown as ICMP-filtered but service-reachable. The extra
+work is bounded and only runs on total ICMP silence.
+
+## ADR-033: Trigger profiles are defaults; per-target overrides win
+**Status:** Accepted (12 December 2026) - design gate
+**Context:** A 3% loss threshold is correct for a LAN but noisy for cellular. Global rule edits for
+one link are error-prone and make audits hard.
+**Decision:** Store `targets.auto_trace_profile` (`default|clean|noisy`) and
+`targets.alert_overrides_json` keyed by metric. Profiles supply defaults only where an override is
+absent; the evaluator applies valid overrides and ignores unknown keys. Minimum sample floors and
+cooldowns still apply.
+**Consequences:** A specialist can tune one target without editing global rules. Overrides are
+auditable in the target row; invalid JSON never disables alerting.
+
+## ADR-034: Silent hops are data, not trace terminators
+**Status:** Accepted (12 December 2026) - design gate
+**Context:** A firewall may drop Time Exceeded for one hop while later hops answer. Aborting there
+loses the destination evidence; treating the hop as a packet-loss event creates false alerts.
+**Decision:** Persist a silent TTL as a timeout hop (`*`, sent/received counters) and continue to the
+next TTL. Only an unrecoverable local capability error aborts. PMTU silent timeouts are compared with
+non-DF/small DF probes and classified blackhole/filtered rather than unreachable.
+**Consequences:** Path tables can contain `*` hops. The destination is still probed; classification
+requires the comparison probes.

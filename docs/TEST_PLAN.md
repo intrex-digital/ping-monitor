@@ -211,3 +211,8 @@ Acceptance cases from `PATH-DIAGNOSTICS.md`:
 - `PATH-12` MTU search probes the max endpoint, converges in ≤10 probes, verifies the low bound and
   classifies clear/path-mtu-found/blackhole/unreachable.
 - `PATH-13` IPv6 PMTUD is rejected explicitly rather than using IPv4 header overhead.
+- `PATH-14` ICMP 100% loss falls back to TCP/DNS within the 15 s budget and records the fallback.
+- `PATH-15` A silent TTL hop is retained as `*` and the trace continues to the destination.
+- `PATH-16` Filtered PMTU is classified blackhole/icmp-filtered, not unreachable.
+- `PATH-17` Clean/noisy profile defaults and per-target overrides apply; 2–5% random loss does not
+  produce repeated auto-traces inside the cooldown.
