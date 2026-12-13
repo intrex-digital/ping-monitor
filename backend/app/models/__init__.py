@@ -4,7 +4,7 @@ Every model is imported here so that `Base.metadata` is complete for Alembic and
 schema in tests.
 """
 
-from app.models.alerting import AlertIncident, AlertRule, AlertRuleState
+from app.models.alerting import AlertIncident, AlertRule, AlertRuleState, NotificationOutbox
 from app.models.base import Base
 from app.models.diagnostics import DiagnosticJob, TraceHop, TraceRun
 from app.models.event import StatusEvent
@@ -33,6 +33,7 @@ __all__ = [
     "DiagnosticJob",
     "Host",
     "MaintenanceWindow",
+    "NotificationOutbox",
     "PingHourly",
     "PingRecord",
     "ProbeLease",

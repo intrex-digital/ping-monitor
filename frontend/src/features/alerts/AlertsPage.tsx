@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { AppLayout } from '@/app/AppLayout'
 import { Badge, Button, Card } from '@/components'
 import { useIncidents } from '@/features/alerts/useAlerts'
+import { acknowledgeIncident } from '@/services/alerts'
 import type { IncidentState, Severity } from '@/types/alert'
 import { formatShortTime, formatStopwatch } from '@/utils/format'
 
@@ -15,6 +17,11 @@ export function AlertsPage() {
     state: state === 'all' ? undefined : state,
     severity: severity === 'all' ? undefined : severity,
     limit: 300,
+  })
+  const queryClient = useQueryClient()
+  const acknowledge = useMutation({
+    mutationFn: acknowledgeIncident,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['incidents'] }),
   })
 
   const firing = incidents.data?.filter((incident) => incident.state === 'firing').length ?? 0
@@ -91,6 +98,7 @@ export function AlertsPage() {
                     'Peak',
                     'Samples',
                     'Suppression',
+                    'Action',
                   ].map((heading) => (
                     <th
                       key={heading}
@@ -149,6 +157,23 @@ export function AlertsPage() {
                         </Badge>
                       ) : (
                         'â€”'
+                      )}
+                    </td>
+                    <td className="px-2.5">
+                      {incident.state === 'firing' && incident.acknowledged_at === null ? (
+                        <Button
+                          variant="secondary"
+                          disabled={acknowledge.isPending}
+                          onClick={() => acknowledge.mutate(incident.id)}
+                        >
+                          Acknowledge
+                        </Button>
+                      ) : incident.acknowledged_at !== null ? (
+                        <span className="text-label text-muted">
+                          {incident.acknowledged_by ?? 'acknowledged'}
+                        </span>
+                      ) : (
+                        '—'
                       )}
                     </td>
                   </tr>

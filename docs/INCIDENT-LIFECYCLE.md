@@ -1,7 +1,8 @@
 # Incident Lifecycle, Deduplication, Escalation and Notifications
 
-**Status:** Proposed — documentation gate. No schema/runtime changes until this and ADR-035…038 are
-reviewed.
+**Status:** Partially implemented — dedup keys, upstream/group links, acknowledgement, escalation
+timers, recovery summaries, notification outbox, API and UI acknowledge are in place. Delivery
+adapters and on-call rotations remain later stages.
 **Date:** 13 December 2026
 **Related:** `PROBE-TELEMETRY-AND-ALERTING.md`, `PATH-DIAGNOSTICS.md`, ADR-019…038, TASK-077…080.
 

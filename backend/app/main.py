@@ -43,6 +43,7 @@ from app.services.diagnostics import PathDiagnosticsService
 from app.services.history import HistoryService
 from app.services.hosts import HostService
 from app.services.importing import HostImportService
+from app.services.incidents import IncidentService
 from app.services.settings import SettingsService
 from app.services.stats import StatsService
 from app.services.targets import TargetService
@@ -113,6 +114,7 @@ def create_app(
     target_service: TargetService | None = None,
     alert_service: AlertQueryService | None = None,
     diagnostics_service: PathDiagnosticsService | None = None,
+    incident_service: IncidentService | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -170,6 +172,9 @@ def create_app(
     )
     application.state.alerts = (
         alert_service if alert_service is not None else AlertQueryService(session_factory)
+    )
+    application.state.incidents = (
+        incident_service if incident_service is not None else IncidentService(session_factory)
     )
     application.state.diagnostics = (
         diagnostics_service

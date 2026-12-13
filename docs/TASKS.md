@@ -216,11 +216,15 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
 
 ## Phase 14 — Incident lifecycle (documentation gate complete)
 
-- [ ] **TASK-077** Migration `0007`: incident dedup/group/ack/escalation/recovery fields, unique open
-  key, parent links and `notification_outbox`.
-- [ ] **TASK-078** Evaluator dedup/update, group keys and upstream incident linking.
-- [ ] **TASK-079** Escalation service with durable timers, acknowledgement API and maintenance pause.
+- [x] **TASK-077** Migration `0007`: incident dedup/group/ack/escalation/recovery fields, unique open
+  key, parent links and `notification_outbox`. *Done; `alembic check` clean.*
+- [x] **TASK-078** Evaluator dedup/update, group keys and upstream incident linking. *Done: one open
+  incident per dedup key, group key, parent link and recovery summary.*
+- [x] **TASK-079** Escalation service with durable timers, acknowledgement API and maintenance pause.
+  *Done: tier 0→1→2 timers, acknowledgement pauses, `POST /api/alerts/incidents/{id}/ack`. Maintenance
+  pause is inherited from evaluator suppression, not independently queried by the escalation loop.*
 - [ ] **TASK-080** Notification payload builder/outbox, UI acknowledge/group view, tests and release.
+  *Outbox/payload/UI acknowledge done; group parent view and delivery adapters remain.*
 
 Design: `INCIDENT-LIFECYCLE.md`; ADR-035…038.
 

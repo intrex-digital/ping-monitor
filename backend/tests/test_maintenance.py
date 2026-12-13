@@ -98,6 +98,8 @@ async def test_maintenance_deletes_old_health_incidents_and_leases(factory) -> N
                 opened_at=datetime(2020, 1, 1, tzinfo=UTC),
                 resolved_at=datetime(2020, 1, 1, 1, tzinfo=UTC),
                 last_value=Decimal("1"),
+                dedup_key=f"1:{target_id}:1",
+                last_seen_at=datetime(2020, 1, 1, tzinfo=UTC),
             )
         )
         session.add(

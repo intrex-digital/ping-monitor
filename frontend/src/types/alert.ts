@@ -35,4 +35,14 @@ export interface Incident {
   readonly sample_count: number
   readonly suppressed: boolean
   readonly suppressed_by: number | null
+  readonly dedup_key: string
+  readonly group_key: string | null
+  readonly parent_incident_id: number | null
+  readonly acknowledged_at: string | null
+  readonly acknowledged_by: string | null
+  readonly last_seen_at: string | null
+  readonly escalation_tier: number
+  readonly next_escalation_at: string | null
+  readonly notification_state: string
+  readonly recovery_summary: Record<string, unknown> | null
 }

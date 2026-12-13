@@ -6,11 +6,13 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal, cast
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
 from app.api.deps import get_current_user
+from app.models import User
 from app.services.alerts import AlertQueryService
+from app.services.incidents import IncidentClosedError, IncidentNotFoundError, IncidentService
 
 router = APIRouter(prefix="/alerts", tags=["alerts"], dependencies=[Depends(get_current_user)])
 
@@ -20,6 +22,13 @@ def get_alert_service(request: Request) -> AlertQueryService:
     if service is None:
         raise RuntimeError("the application was built without an alert service")
     return cast(AlertQueryService, service)
+
+
+def get_incident_service(request: Request) -> IncidentService:
+    service = getattr(request.app.state, "incidents", None)
+    if service is None:
+        raise RuntimeError("the application was built without an incident service")
+    return cast(IncidentService, service)
 
 
 class RuleRead(BaseModel):
@@ -54,6 +63,16 @@ class IncidentRead(BaseModel):
     sample_count: int
     suppressed: bool
     suppressed_by: int | None = None
+    dedup_key: str
+    group_key: str | None = None
+    parent_incident_id: int | None = None
+    acknowledged_at: datetime | None = None
+    acknowledged_by: str | None = None
+    last_seen_at: datetime | None = None
+    escalation_tier: int
+    next_escalation_at: datetime | None = None
+    notification_state: str
+    recovery_summary: dict[str, object] | None = None
 
 
 @router.get("/rules", response_model=list[RuleRead])
@@ -116,6 +135,16 @@ async def list_incidents(
             sample_count=row.incident.sample_count,
             suppressed=row.incident.suppressed,
             suppressed_by=row.incident.suppressed_by,
+            dedup_key=row.incident.dedup_key,
+            group_key=row.incident.group_key,
+            parent_incident_id=row.incident.parent_incident_id,
+            acknowledged_at=row.incident.acknowledged_at,
+            acknowledged_by=row.incident.acknowledged_by,
+            last_seen_at=row.incident.last_seen_at,
+            escalation_tier=row.incident.escalation_tier,
+            next_escalation_at=row.incident.next_escalation_at,
+            notification_state=row.incident.notification_state,
+            recovery_summary=row.incident.recovery_summary,
         )
         for row in rows
     ]
@@ -123,6 +152,69 @@ async def list_incidents(
 
 def _optional_float(value: Decimal | None) -> float | None:
     return None if value is None else float(value)
+
+
+class AckRead(BaseModel):
+    id: int
+    acknowledged_at: datetime
+    acknowledged_by: str
+
+
+class NotificationRead(BaseModel):
+    id: int
+    channel: str
+    urgency: str
+    status: str
+    dedup_key: str
+    payload_json: dict[str, object]
+    created_at: datetime
+    sent_at: datetime | None = None
+    error_detail: str | None = None
+
+
+@router.post("/incidents/{incident_id}/ack", response_model=AckRead)
+async def acknowledge_incident(
+    incident_id: int,
+    user: User = Depends(get_current_user),
+    service: IncidentService = Depends(get_incident_service),
+) -> AckRead:
+    try:
+        incident = await service.acknowledge(incident_id, user.username)
+    except IncidentNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except IncidentClosedError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    assert incident.acknowledged_at is not None
+    return AckRead(
+        id=incident.id,
+        acknowledged_at=incident.acknowledged_at,
+        acknowledged_by=incident.acknowledged_by or user.username,
+    )
+
+
+@router.get(
+    "/incidents/{incident_id}/notifications",
+    response_model=list[NotificationRead],
+)
+async def list_incident_notifications(
+    incident_id: int,
+    service: IncidentService = Depends(get_incident_service),
+) -> list[NotificationRead]:
+    rows = await service.outbox(incident_id)
+    return [
+        NotificationRead(
+            id=row.id,
+            channel=row.channel,
+            urgency=row.urgency,
+            status=row.status,
+            dedup_key=row.dedup_key,
+            payload_json=row.payload_json,
+            created_at=row.created_at,
+            sent_at=row.sent_at,
+            error_detail=row.error_detail,
+        )
+        for row in rows
+    ]
 
 
 __all__ = ["get_alert_service", "router"]

@@ -16,11 +16,13 @@ from sqlalchemy import (
     Integer,
     Numeric,
     PrimaryKeyConstraint,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -83,13 +85,12 @@ class AlertIncident(Base):
         CheckConstraint("sample_count >= 0", name="sample_count"),
         Index(
             "uq_alert_incidents_open",
-            "rule_id",
-            "target_id",
-            "worker_id",
+            "dedup_key",
             unique=True,
-            postgresql_where=text("state = 'firing'"),
+            postgresql_where=text("resolved_at IS NULL"),
         ),
         Index("ix_alert_incidents_target_opened", "target_id", "opened_at"),
+        Index("ix_alert_incidents_group", "group_key", "opened_at"),
         PrimaryKeyConstraint("id"),
     )
 
@@ -107,6 +108,20 @@ class AlertIncident(Base):
     sample_count: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
     suppressed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
     suppressed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("targets.id"))
+    dedup_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    group_key: Mapped[str | None] = mapped_column(String(200))
+    parent_incident_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("alert_incidents.id", ondelete="SET NULL")
+    )
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acknowledged_by: Mapped[str | None] = mapped_column(String(100))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    escalation_tier: Mapped[int] = mapped_column(SmallInteger, server_default="0", nullable=False)
+    next_escalation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notification_state: Mapped[str] = mapped_column(
+        String(16), server_default="pending", nullable=False
+    )
+    recovery_summary: Mapped[dict[str, object] | None] = mapped_column(JSONB)
 
 
 class AlertRuleState(Base):
@@ -129,3 +144,29 @@ class AlertRuleState(Base):
     condition_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     clear_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NotificationOutbox(Base):
+    __tablename__ = "notification_outbox"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','sent','failed','suppressed')", name="status"),
+        CheckConstraint("urgency IN ('critical','warning','info','recovery')", name="urgency"),
+        UniqueConstraint("dedup_key", name="uq_notification_outbox_dedup"),
+        Index("ix_notification_outbox_status_created", "status", "created_at"),
+        PrimaryKeyConstraint("id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    incident_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("alert_incidents.id", ondelete="CASCADE"), nullable=False
+    )
+    channel: Mapped[str] = mapped_column(String(24), nullable=False)
+    urgency: Mapped[str] = mapped_column(String(12), nullable=False)
+    status: Mapped[str] = mapped_column(String(12), server_default="pending", nullable=False)
+    dedup_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    payload_json: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default="now()", nullable=False
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_detail: Mapped[str | None] = mapped_column(Text)

@@ -155,6 +155,8 @@ async def test_a_firing_incident_is_listed_and_target_delete_cleans_it(api) -> N
                 peak_value=Decimal("100"),
                 last_value=Decimal("80"),
                 sample_count=5,
+                dedup_key=f"1:{target['id']}:1",
+                last_seen_at=now,
             )
         )
 

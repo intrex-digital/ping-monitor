@@ -20,3 +20,15 @@ export function fetchIncidents(options?: {
 export function fetchRules(): Promise<AlertRule[]> {
   return request<AlertRule[]>('/api/alerts/rules')
 }
+
+export interface Acknowledgement {
+  readonly id: number
+  readonly acknowledged_at: string
+  readonly acknowledged_by: string
+}
+
+export function acknowledgeIncident(id: number): Promise<Acknowledgement> {
+  return request<Acknowledgement>(`/api/alerts/incidents/${String(id)}/ack`, {
+    method: 'POST',
+  })
+}

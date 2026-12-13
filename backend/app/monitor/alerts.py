@@ -34,6 +34,10 @@ from app.models import (
     TargetState,
 )
 from app.monitor.tuning import effective_trigger
+from app.services.notifications import (
+    enqueue_initial_notifications,
+    enqueue_recovery_notification,
+)
 
 FLAP_WINDOW = timedelta(hours=1)
 DOWN_RULE_METRIC = "consecutive_timeouts"
@@ -186,7 +190,9 @@ class AlertEvaluator:
 
         state.last_value = _decimal(metric.value)
         state.last_evaluated_at = now
-        incident = await self._open_incident(session, rule.id, target.id, worker_id)
+        dedup_key = _dedup_key(rule.id, target.id, worker_id)
+        group_key = _group_key(target.id, now)
+        incident = await self._open_incident(session, dedup_key)
 
         opened = updated = resolved = suppressed = 0
         if triggered:
@@ -199,6 +205,8 @@ class AlertEvaluator:
             )
             if incident is not None:
                 self._update_incident(incident, metric, rule)
+                incident.last_seen_at = now
+                incident.group_key = incident.group_key or group_key
                 updated += 1
                 if maintenance:
                     incident.suppressed = True
@@ -214,19 +222,36 @@ class AlertEvaluator:
                 suppressed_by = await self._dependency_suppressor(
                     session, target_id=target.id, worker_id=worker_id
                 )
-                session.add(
-                    AlertIncident(
-                        rule_id=rule.id,
-                        target_id=target.id,
-                        worker_id=worker_id,
-                        state="firing",
-                        opened_at=now,
-                        peak_value=_decimal(metric.value),
-                        last_value=_decimal(metric.value),
-                        sample_count=metric.sample_count,
-                        suppressed=suppressed_by is not None,
-                        suppressed_by=suppressed_by,
-                    )
+                parent_id = await self._parent_incident_id(
+                    session, target_id=suppressed_by, worker_id=worker_id
+                )
+                incident = AlertIncident(
+                    rule_id=rule.id,
+                    target_id=target.id,
+                    worker_id=worker_id,
+                    state="firing",
+                    opened_at=now,
+                    last_seen_at=now,
+                    dedup_key=dedup_key,
+                    group_key=group_key,
+                    parent_incident_id=parent_id,
+                    peak_value=_decimal(metric.value),
+                    last_value=_decimal(metric.value),
+                    sample_count=metric.sample_count,
+                    suppressed=suppressed_by is not None,
+                    suppressed_by=suppressed_by,
+                    escalation_tier=1 if rule.metric == "flap_count_1h" else 0,
+                    next_escalation_at=_next_escalation(now, rule.severity),
+                )
+                session.add(incident)
+                await session.flush()
+                enqueue_initial_notifications(
+                    session,
+                    incident,
+                    rule,
+                    target,
+                    value=metric.value,
+                    threshold=threshold,
                 )
                 opened += 1
                 if suppressed_by is not None:
@@ -250,6 +275,15 @@ class AlertEvaluator:
                     if (now - state.clear_since).total_seconds() >= rule.clear_window_seconds:
                         incident.state = "resolved"
                         incident.resolved_at = now
+                        incident.next_escalation_at = None
+                        incident.last_seen_at = now
+                        incident.recovery_summary = {
+                            "last_value": _optional_float(incident.last_value),
+                            "peak_value": _optional_float(incident.peak_value),
+                            "sample_count": incident.sample_count,
+                            "resolved_at": now.isoformat(),
+                        }
+                        enqueue_recovery_notification(session, incident, rule, target)
                         state.clear_since = None
                         resolved += 1
             else:
@@ -262,15 +296,11 @@ class AlertEvaluator:
 
         return opened, updated, resolved, suppressed
 
-    async def _open_incident(
-        self, session: AsyncSession, rule_id: int, target_id: int, worker_id: int
-    ) -> AlertIncident | None:
+    async def _open_incident(self, session: AsyncSession, dedup_key: str) -> AlertIncident | None:
         return await session.scalar(
             select(AlertIncident).where(
-                AlertIncident.rule_id == rule_id,
-                AlertIncident.target_id == target_id,
-                AlertIncident.worker_id == worker_id,
-                AlertIncident.state == "firing",
+                AlertIncident.dedup_key == dedup_key,
+                AlertIncident.resolved_at.is_(None),
             )
         )
 
@@ -302,6 +332,26 @@ class AlertEvaluator:
         )
         incident.suppressed = suppressed_by is not None
         incident.suppressed_by = suppressed_by
+        incident.parent_incident_id = await self._parent_incident_id(
+            session, target_id=suppressed_by, worker_id=worker_id
+        )
+
+    async def _parent_incident_id(
+        self, session: AsyncSession, *, target_id: int | None, worker_id: int
+    ) -> int | None:
+        if target_id is None:
+            return None
+        return await session.scalar(
+            select(AlertIncident.id)
+            .where(
+                AlertIncident.target_id == target_id,
+                AlertIncident.worker_id == worker_id,
+                AlertIncident.resolved_at.is_(None),
+                AlertIncident.suppressed.is_(False),
+            )
+            .order_by(AlertIncident.opened_at.desc())
+            .limit(1)
+        )
 
     async def _dependency_suppressor(
         self, session: AsyncSession, *, target_id: int, worker_id: int
@@ -582,6 +632,24 @@ def _decimal(value: float | None) -> Decimal | None:
     if value is None:
         return None
     return Decimal(str(round(value, 3)))
+
+
+def _dedup_key(rule_id: int, target_id: int, worker_id: int) -> str:
+    return f"{rule_id}:{target_id}:{worker_id}"
+
+
+def _group_key(target_id: int, now: datetime) -> str:
+    bucket = int(now.timestamp()) // 120
+    return f"target:{target_id}:{bucket}"
+
+
+def _next_escalation(now: datetime, severity: str) -> datetime:
+    delay = 10 if severity == "critical" else 15
+    return now + timedelta(minutes=delay)
+
+
+def _optional_float(value: Decimal | None) -> float | None:
+    return float(value) if value is not None else None
 
 
 __all__ = ["AlertEvaluator", "EvaluationReport"]

@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 13 December 2026
-**Version:** 1.4.0
+**Version:** 1.5.0
 
 ## Current Status
 
@@ -17,12 +17,12 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.4.0` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.4.0` with `PingMonitor-Setup.exe`
-(78,359,751 bytes, SHA-256
-`C260EE9DA7D4AB7D2376243645B35E3163C8E7BE2200581A99FFAC6E42FAD510`). It adds ICMP-filtering
-TCP/DNS fallback, filtered-MTU comparison and per-target profiles/overrides. The installed product may
-still be older until upgraded. The 24-hour soak/v2 cutover remain pending. Earlier releases are
+**Release state:** `v1.5.0` is published at
+`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.5.0` with `PingMonitor-Setup.exe`
+(78,377,471 bytes, SHA-256
+`9942F59ED4E34243BFA6D31979CC0EA0DA1DBFC5C50E1A21AB557FA27392A5F4`). It adds incident
+deduplication, acknowledgement, escalation timers and the notification outbox. The installed product
+may still be older until upgraded. The 24-hour soak/v2 cutover remain pending. Earlier releases are
 superseded.
 
 ### Path diagnostics: ICMP MTR, PMTUD and TCP timing implemented
@@ -45,12 +45,13 @@ DF with non-DF and classifies `icmp-filtered`; profile/overrides live in
 `targets.auto_trace_profile`/`alert_overrides_json` (migration 0006), are applied by the evaluator,
 and are editable in the target form. Manual noisy-link/upstream-outage field simulation remains.
 
-### Incident lifecycle: documentation gate complete
+### Incident lifecycle: implemented core
 
-`INCIDENT-LIFECYCLE.md` and ADR-035…038 define canonical dedup keys, group/upstream links,
-acknowledge-paused escalation (0/10/25 critical, 0/15/30 warning) and a notification outbox with
-high-signal payloads. No incident-lifecycle schema/API code is present yet; implementation starts with
-TASK-077.
+Migration `0007` adds dedup/group/parent, acknowledgement, escalation timers, recovery summary and the
+`notification_outbox`. The evaluator now updates one open incident per dedup key, links suppressed
+children to the upstream incident and enqueues channel/urgency payloads. Acknowledgement pauses
+escalation; the service advances tiers and writes outbox rows. Notification transport adapters,
+on-call rotations and the group parent view remain later stages.
 
 ### Version 2: tooling and APIs landed; 24h soak/cutover pending
 
