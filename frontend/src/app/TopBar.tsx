@@ -15,6 +15,7 @@ import type { ReactNode } from 'react'
 
 import { useSession } from '@/features/auth/useSession'
 import { useLiveConnected } from '@/features/live/useLiveStatus'
+import { ThemeToggle } from '@/features/theme/ThemeToggle'
 import { logout } from '@/services/auth'
 
 interface Destination {
@@ -78,7 +79,10 @@ function TopBarFrame({ home, right, sections = false }: FrameProps) {
           </nav>
         ) : null}
 
-        <div className="ml-auto flex items-center gap-2">{right}</div>
+        <div className="ml-auto flex items-center gap-2">
+          <ThemeToggle />
+          {right}
+        </div>
       </div>
     </header>
   )

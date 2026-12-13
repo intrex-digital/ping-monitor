@@ -12,6 +12,7 @@ import { LogsPage } from '@/features/logs/LogsPage'
 import { PublicViewPage } from '@/features/public/PublicViewPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { TargetsPage } from '@/features/targets/TargetsPage'
+import { ThemeProvider } from '@/features/theme/ThemeProvider'
 import { ToolsPage } from '@/features/tools/ToolsPage'
 import { LiveProvider } from '@/features/live/LiveProvider'
 
@@ -33,79 +34,81 @@ function Console({ children }: { children: ReactNode }) {
  */
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <SessionExpiryGuard />
-        <Routes>
-          <Route path="/" element={<PublicViewPage />} />
-          <Route path="/view" element={<Navigate to="/" replace />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route
-            path="/console"
-            element={
-              <Console>
-                <DashboardPage />
-              </Console>
-            }
-          />
-          <Route
-            path="/logs"
-            element={
-              <Console>
-                <LogsPage />
-              </Console>
-            }
-          />
-          <Route
-            path="/targets"
-            element={
-              <Console>
-                <TargetsPage />
-              </Console>
-            }
-          />
-          <Route
-            path="/alerts"
-            element={
-              <Console>
-                <AlertsPage />
-              </Console>
-            }
-          />
-          <Route
-            path="/settings"
-            element={
-              <Console>
-                <AppLayout>
-                  <SettingsPage />
-                </AppLayout>
-              </Console>
-            }
-          />
-          <Route
-            path="/tools"
-            element={
-              <Console>
-                <AppLayout>
-                  <ToolsPage />
-                </AppLayout>
-              </Console>
-            }
-          />
-          <Route
-            path="/docs"
-            element={
-              <Console>
-                <DocsPage />
-              </Console>
-            }
-          />
-          <Route path="/hosts" element={<Navigate to="/console" replace />} />
-          <Route path="/hosts/*" element={<Navigate to="/console" replace />} />
-          <Route path="/dashboard" element={<Navigate to="/console" replace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <SessionExpiryGuard />
+          <Routes>
+            <Route path="/" element={<PublicViewPage />} />
+            <Route path="/view" element={<Navigate to="/" replace />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route
+              path="/console"
+              element={
+                <Console>
+                  <DashboardPage />
+                </Console>
+              }
+            />
+            <Route
+              path="/logs"
+              element={
+                <Console>
+                  <LogsPage />
+                </Console>
+              }
+            />
+            <Route
+              path="/targets"
+              element={
+                <Console>
+                  <TargetsPage />
+                </Console>
+              }
+            />
+            <Route
+              path="/alerts"
+              element={
+                <Console>
+                  <AlertsPage />
+                </Console>
+              }
+            />
+            <Route
+              path="/settings"
+              element={
+                <Console>
+                  <AppLayout>
+                    <SettingsPage />
+                  </AppLayout>
+                </Console>
+              }
+            />
+            <Route
+              path="/tools"
+              element={
+                <Console>
+                  <AppLayout>
+                    <ToolsPage />
+                  </AppLayout>
+                </Console>
+              }
+            />
+            <Route
+              path="/docs"
+              element={
+                <Console>
+                  <DocsPage />
+                </Console>
+              }
+            />
+            <Route path="/hosts" element={<Navigate to="/console" replace />} />
+            <Route path="/hosts/*" element={<Navigate to="/console" replace />} />
+            <Route path="/dashboard" element={<Navigate to="/console" replace />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </QueryClientProvider>
+    </ThemeProvider>
   )
 }

@@ -9,7 +9,8 @@ Modern, minimal and professional. This is a monitoring tool, so a problem must b
 - Status comes first. Colour is used mainly to show state.
 - Data is dense but readable.
 - No decorative gradients, glass effects or heavy shadows.
-- Light and dark themes follow the operating system preference. Both use the same semantic tokens.
+- Light and dark themes are selectable from the top bar: **Light**, **Dark** or **System**. System
+  follows the operating-system preference; the choice is stored locally per browser.
 
 ## Typography
 
@@ -130,9 +131,8 @@ All buttons have hover, focus, disabled and loading states.
 ## Layout
 
 - One full-width top bar on every page: the **PingMonitor** brand, then either the section links
-  (Public, Console, Targets, Alerts, Logs, Docs, Settings, Tools) plus the Live indicator/account/Sign
-  out, or - on the public page - only **Go to Console**. The brand is the page identity; there is no
-  second page name.
+  (Public, Console, Targets, Alerts, Logs, Docs, Settings, Tools) plus the theme control, Live
+  indicator/account/Sign out, or - on the public page - the theme control and **Go to Console**.
 - The console is a single page: Add/Edit host, Import, host detail and the confirmations are dialogs;
   Settings and Tools are pages; Export downloads a file. Only Logs, Settings and Tools are separate
   routes.
