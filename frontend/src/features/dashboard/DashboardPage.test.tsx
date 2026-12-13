@@ -32,7 +32,6 @@ vi.mock('@/features/live/useLiveStatus', () => ({
   useLiveStatus: useLiveStatusMock,
   // The layout shows the connection indicator; the dashboard test is not about it.
   useLiveConnected: () => true,
-  useLiveControl: () => ({ live: true, setLive: () => undefined }),
 }))
 vi.mock('@/services/auth', () => ({ fetchSession: vi.fn(), login: vi.fn(), logout: vi.fn() }))
 

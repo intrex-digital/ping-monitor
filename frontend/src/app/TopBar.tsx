@@ -13,7 +13,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
-import { useLiveConnected, useLiveControl } from '@/features/live/useLiveStatus'
+import { useLiveConnected } from '@/features/live/useLiveStatus'
 import { ThemeToggle } from '@/features/theme/ThemeToggle'
 import { logout } from '@/services/auth'
 
@@ -90,7 +90,6 @@ function TopBarFrame({ home, right, sections = false }: FrameProps) {
 /** The signed-in header: section links, connection state, account and sign out. */
 export function AdminTopBar() {
   const isConnected = useLiveConnected()
-  const { live, setLive } = useLiveControl()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
 
@@ -106,22 +105,22 @@ export function AdminTopBar() {
       sections
       right={
         <>
-          <button
-            type="button"
-            className="inline-flex h-9 items-center gap-1.5 rounded-control px-2 text-label text-muted hover:bg-background"
-            onClick={() => setLive(!live)}
-            aria-pressed={live}
-            aria-label={live ? 'Pause live updates' : 'Resume live updates'}
-            title={live ? 'Pause live updates' : 'Resume live updates'}
+          <span
+            className="flex items-center gap-1.5 text-label text-muted"
+            title={
+              isConnected
+                ? 'The live channel is connected'
+                : 'The live channel is reconnecting; values on the page are old'
+            }
           >
             <span
               aria-hidden="true"
               className={`size-2 shrink-0 rounded-full ${
-                !live ? 'bg-status-paused' : isConnected ? 'bg-status-up' : 'bg-status-down'
+                isConnected ? 'bg-status-up' : 'bg-status-down'
               }`}
             />
-            {!live ? 'Paused' : isConnected ? 'Live' : 'Offline'}
-          </button>
+            {isConnected ? 'Live' : 'Offline'}
+          </span>
           <button
             type="button"
             className="inline-flex size-9 items-center justify-center rounded-control text-ink hover:bg-background"
