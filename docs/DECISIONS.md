@@ -348,3 +348,41 @@ next TTL. Only an unrecoverable local capability error aborts. PMTU silent timeo
 non-DF/small DF probes and classified blackhole/filtered rather than unreachable.
 **Consequences:** Path tables can contain `*` hops. The destination is still probed; classification
 requires the comparison probes.
+
+## ADR-035: One canonical incident per deterministic dedup key
+**Status:** Accepted (13 December 2026) - design gate
+**Context:** Multiple rules/workers/downstreams can describe one fault. Opening a row per evaluation
+creates duplicate pages and scattered evidence.
+**Decision:** `alert_incidents.dedup_key` is `{rule}:{target}:{worker}` for worker-specific faults or
+`{rule}:{target}:all` for consensus. A partial unique index permits one open incident per key.
+Matching evaluations update `last_seen_at`, `last_value`, `peak_value` and `sample_count`.
+**Consequences:** Groups of related incidents remain distinct rule evidence but share a group view;
+a resolved key can be reused by a new occurrence.
+
+## ADR-036: Suppression is an attribute, not a deletion
+**Status:** Accepted (13 December 2026) - design gate
+**Context:** Suppressing a downstream incident by not opening it loses its history and makes recovery
+ambiguous.
+**Decision:** Open the child but set `suppressed`, `suppressed_by` and `parent_incident_id`; emit only
+info-level notifications. Re-evaluate suppression each cycle.
+**Consequences:** Post-mortems retain every affected target, while a core incident does not page for
+dozens of leaves.
+
+## ADR-037: Escalation pauses on acknowledgement and is driven by durable timers
+**Status:** Accepted (13 December 2026) - design gate
+**Context:** Escalation in memory or on every evaluation can page repeatedly or reset on restart.
+**Decision:** Persist `escalation_tier`/`next_escalation_at`; a scheduled service advances tiers only
+for firing, unacknowledged incidents. Acknowledgement clears the timer. Default tiers are 0/10/25 min
+critical and 0/15/30 warning; maintenance suppresses.
+**Consequences:** Restart-safe escalation. On-call rotation and re-escalation SLA are later policy
+extensions, not lifecycle changes.
+
+## ADR-038: Notifications are an outbox, separate from incident truth
+**Status:** Accepted (13 December 2026) - design gate
+**Context:** SMTP/chat/SMS failures must not roll back alert evaluation, and notification payloads
+must be inspectable for audit.
+**Decision:** Persist `notification_outbox` rows with channel, urgency, dedup key and the high-signal
+payload. Incident state changes never depend on transport success. Stage 1 exposes read/ack APIs;
+delivery adapters are added later.
+**Consequences:** No page can be silently lost without an outbox row. Until adapters exist, operators
+can inspect the outbox but external delivery is not automatic.

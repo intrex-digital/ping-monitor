@@ -176,6 +176,18 @@ Goals:
 Non-goals: packet capture, BGP looking-glass integration, IPv6, and running the web/API process with
 raw-socket privileges.
 
+## Incident Lifecycle Direction (Proposed)
+
+The canonical lifecycle is in `INCIDENT-LIFECYCLE.md` and ADR-035…038.
+
+- One open incident per deterministic dedup key; matching evaluations update evidence, not duplicates.
+- Suppressed downstream incidents retain history and link to the upstream parent.
+- Multi-rule incidents share a 120-second group view while keeping rule-specific evidence.
+- Clear hysteresis and flap counters resolve/escalate without incident churn.
+- Acknowledge pauses durable tier escalation (0/10/25 min critical, 0/15/30 warning).
+- Notifications are written to an auditable outbox with target, vantage, trigger values, links and
+  quick actions; transport adapters are staged separately.
+
 ## Success Criteria
 
 A user should be able to:

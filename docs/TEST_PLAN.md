@@ -216,3 +216,14 @@ Acceptance cases from `PATH-DIAGNOSTICS.md`:
 - `PATH-16` Filtered PMTU is classified blackhole/icmp-filtered, not unreachable.
 - `PATH-17` Clean/noisy profile defaults and per-target overrides apply; 2–5% random loss does not
   produce repeated auto-traces inside the cooldown.
+
+## 10. Incident Lifecycle (planned)
+
+- `INC-01` Repeated evaluations for one dedup key update one incident, not duplicates.
+- `INC-02` Resolved key can be reused by a new occurrence.
+- `INC-03` Two rules on one target share a group view while retaining separate evidence.
+- `INC-04` Upstream firing suppresses child notifications and links the parent.
+- `INC-05` Acknowledge pauses escalation; critical unacknowledged advances 0→1→2 at 10/25 min.
+- `INC-06` Clear criteria resolve with recovery metrics; flapping escalates without churn.
+- `INC-07` Critical payload contains target, vantage, trigger values, links and actions.
+- `INC-08` Outbox rows are deduplicated and transport failure cannot change incident state.

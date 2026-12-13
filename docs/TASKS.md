@@ -214,4 +214,14 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
   evaluator effective thresholds, target form controls. Noisy-link/upstream-outage field simulation
   remains a manual check.*
 
+## Phase 14 — Incident lifecycle (documentation gate complete)
+
+- [ ] **TASK-077** Migration `0007`: incident dedup/group/ack/escalation/recovery fields, unique open
+  key, parent links and `notification_outbox`.
+- [ ] **TASK-078** Evaluator dedup/update, group keys and upstream incident linking.
+- [ ] **TASK-079** Escalation service with durable timers, acknowledgement API and maintenance pause.
+- [ ] **TASK-080** Notification payload builder/outbox, UI acknowledge/group view, tests and release.
+
+Design: `INCIDENT-LIFECYCLE.md`; ADR-035…038.
+
 Design: `PATH-DIAGNOSTICS.md`; ADR-026…029.

@@ -45,6 +45,13 @@ DF with non-DF and classifies `icmp-filtered`; profile/overrides live in
 `targets.auto_trace_profile`/`alert_overrides_json` (migration 0006), are applied by the evaluator,
 and are editable in the target form. Manual noisy-link/upstream-outage field simulation remains.
 
+### Incident lifecycle: documentation gate complete
+
+`INCIDENT-LIFECYCLE.md` and ADR-035…038 define canonical dedup keys, group/upstream links,
+acknowledge-paused escalation (0/10/25 critical, 0/15/30 warning) and a notification outbox with
+high-signal payloads. No incident-lifecycle schema/API code is present yet; implementation starts with
+TASK-077.
+
 ### Version 2: tooling and APIs landed; 24h soak/cutover pending
 
 `docs/PROBE-TELEMETRY-AND-ALERTING.md` defines immutable `probe_samples`, 1-minute/1-hour rollups,

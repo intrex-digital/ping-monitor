@@ -164,7 +164,8 @@ not part of 1.1.x.
 | `target_health_events` | State transitions for flapping and history | 1 year |
 | `alert_rules`, `alert_rule_states` | Rule definitions and trigger/clear timers | Until removed / current |
 | `alert_incidents` | Firing and resolved incidents | 2 years |
-| `maintenance_windows`, `target_dependencies` | Noise control | Until removed |
+| `notification_outbox` (0007) | Auditable notification payloads, channels and status | 90 days |
+| `alert_incidents` lifecycle fields (0007) | Dedup/group/ack/escalation/recovery state | 2 years || `maintenance_windows`, `target_dependencies` | Noise control | Until removed |
 | `target_baselines` | 7-day median used by latency rules | Current |
 | `probe_leases` | Duplicate-probe prevention | Expired rows pruned |
 
