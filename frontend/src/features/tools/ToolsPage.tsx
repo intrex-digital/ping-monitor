@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
@@ -14,8 +14,27 @@ import {
   startTcpTiming,
 } from '@/services/diagnostics'
 import { startNslookup, startPathping, startPing, startTraceroute } from '@/services/tools'
+import { PathJobSummary, ToolResults } from '@/features/tools/ToolResults'
+import { hopStatusLabel } from '@/features/tools/toolStatus'
 import type { ToolEvent } from '@/types/tools'
-import { formatLatency, formatTime } from '@/utils/format'
+import { formatLatency } from '@/utils/format'
+
+function eventSearchText(event: ToolEvent): string {
+  return [
+    event.tool,
+    event.event,
+    event.address,
+    event.query,
+    event.addresses?.join(' '),
+    event.status_text,
+    event.error,
+    event.detail,
+    event.outcome,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+}
 
 type Filter = 'all' | 'replies' | 'failures'
 
@@ -28,73 +47,6 @@ const FILTERS: { value: Filter; label: string }[] = [
 function isReply(event: ToolEvent): boolean {
   if (event.event === 'result') return !event.error
   return event.outcome === 'reply' || event.outcome === 'hop'
-}
-
-/** One line of output, in words a person reads rather than a raw event. */
-function describe(event: ToolEvent): string {
-  if (event.event === 'started') {
-    const details = [
-      event.timeout_ms === undefined ? null : `timeout ${String(event.timeout_ms)} ms`,
-      event.count === undefined ? null : `${String(event.count)} packets`,
-      event.probes === undefined ? null : `${String(event.probes)} probes per hop`,
-      event.resolver === undefined ? null : `via ${event.resolver}`,
-    ].filter(Boolean)
-    return `Starting ${event.tool} to ${event.address ?? ''}${details.length ? ` (${details.join(', ')})` : ''}`
-  }
-  if (event.event === 'failed') {
-    return `Stopped: ${event.error ?? 'the tool failed'}`
-  }
-  if (event.event === 'finished') {
-    const summary = [
-      event.sent === undefined ? null : `sent ${String(event.sent)}`,
-      event.received === undefined ? null : `received ${String(event.received)}`,
-      event.loss_pct === undefined ? null : `loss ${event.loss_pct.toFixed(1)}%`,
-      event.min_rtt_ms === null || event.min_rtt_ms === undefined
-        ? null
-        : `min/avg/max ${formatLatency(event.min_rtt_ms)} / ${formatLatency(event.avg_rtt_ms ?? null)} / ${formatLatency(event.max_rtt_ms ?? null)}`,
-      event.jitter_ms === null || event.jitter_ms === undefined
-        ? null
-        : `jitter ${formatLatency(event.jitter_ms)}`,
-      event.duration_ms === undefined ? null : `${event.duration_ms.toFixed(0)} ms`,
-    ].filter(Boolean)
-    if (event.tool === 'traceroute' || event.tool === 'pathping') {
-      return `Finished: ${event.reached === true ? 'the destination answered' : 'the destination did not answer'}${summary.length ? ` (${summary.join(', ')})` : ''}`
-    }
-    if (event.tool === 'nslookup') {
-      return `Finished: ${event.ok === true ? `${String(event.found ?? 0)} address(es) found` : 'lookup failed'}${event.duration_ms === undefined ? '' : ` in ${event.duration_ms.toFixed(0)} ms`}`
-    }
-    return `Finished${summary.length ? ` (${summary.join(', ')})` : ''}`
-  }
-
-  if (event.tool === 'nslookup' && event.event === 'result') {
-    return `${event.query ?? event.address ?? ''} -> ${event.addresses?.length ? event.addresses.join(', ') : 'no address'} | ${event.lookup_ms === undefined ? 'lookup time unknown' : `${event.lookup_ms.toFixed(2)} ms`}${event.error ? ` | ${event.error}` : ''}`
-  }
-
-  if (event.tool === 'pathping') {
-    const latency =
-      event.avg_rtt_ms === null || event.avg_rtt_ms === undefined
-        ? 'no RTT'
-        : `min/avg/max ${formatLatency(event.min_rtt_ms ?? null)} / ${formatLatency(event.avg_rtt_ms)} / ${formatLatency(event.max_rtt_ms ?? null)}`
-    return `${String(event.hop).padStart(2, ' ')}  ${(event.address ?? '*').padEnd(16, ' ')}  ${String(event.received ?? 0)}/${String(event.sent ?? 0)}  loss ${(event.loss_pct ?? 0).toFixed(1)}%  ${latency}  ${event.detail ?? ''}`
-  }
-
-  if (event.tool === 'traceroute') {
-    const address = event.address ?? '*'
-    const latency = event.outcome === 'timeout' ? 'timed out' : formatLatency(event.rtt_ms ?? null)
-    const status = event.status_text ? ` [${event.status_text}]` : ''
-    return `${String(event.hop).padStart(2, ' ')}  ${address.padEnd(16, ' ')}  ${latency}${status}${event.error ? `  ${event.error}` : ''}`
-  }
-
-  const sequence = String(event.sequence ?? '?').padStart(2, ' ')
-  const status = event.status_text ? ` [${event.status_text}]` : ''
-  const at = event.at === undefined ? '' : `  ${formatTime(event.at)}`
-  if (event.outcome === 'reply') {
-    return `${sequence}  reply  ${formatLatency(event.rtt_ms ?? null)}  from ${event.address ?? '?'}${status}${at}`
-  }
-  if (event.outcome === 'timeout') {
-    return `${sequence}  timeout  after ${String(event.timeout_ms ?? '')} ms${at}`
-  }
-  return `${sequence}  error  ${event.error ?? ''}${status}${at}`
 }
 
 export function ToolsPage() {
@@ -149,14 +101,14 @@ export function ToolsPage() {
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase()
 
-    return runEvents
-      .map((event) => ({ event, text: describe(event) }))
-      .filter(({ event, text }) => {
-        if (filter === 'replies' && event.event !== 'finished' && !isReply(event)) return false
-        if (filter === 'failures' && event.event !== 'finished' && isReply(event)) return false
-        return term === '' || text.toLowerCase().includes(term)
-      })
+    return runEvents.filter((event) => {
+      if (filter === 'replies' && event.event !== 'finished' && !isReply(event)) return false
+      if (filter === 'failures' && event.event !== 'finished' && isReply(event)) return false
+      return term === '' || eventSearchText(event).includes(term)
+    })
   }, [runEvents, search, filter])
+
+  const activeTool = finished?.tool ?? runEvents[0]?.tool ?? null
 
   async function run(kind: 'ping' | 'traceroute' | 'pathping' | 'nslookup') {
     setError(null)
@@ -341,10 +293,8 @@ export function ToolsPage() {
             ) : null}
           </div>
         ) : null}
-        {pathJob.data?.output_summary && pathJob.data.tool_type !== 'mtr' ? (
-          <pre className="mt-3 max-h-64 overflow-auto rounded-control bg-background p-3 font-mono text-code">
-            {JSON.stringify(pathJob.data.output_summary, null, 2)}
-          </pre>
+        {pathJob.data && pathJob.data.tool_type !== 'mtr' ? (
+          <PathJobSummary job={pathJob.data} />
         ) : null}
         {pathTrace.data ? (
           <div className="mt-3 overflow-x-auto">
@@ -364,6 +314,7 @@ export function ToolsPage() {
                     'Loss',
                     'Min/Avg/Max/Last',
                     'Jitter',
+                    'Status',
                     'Note',
                   ].map((heading) => (
                     <th key={heading} className="px-2 py-1 text-left">
@@ -391,6 +342,11 @@ export function ToolsPage() {
                     </td>
                     <td className="px-2 py-1 tabular-nums">
                       {formatLatency(hop.jitter_us === null ? null : hop.jitter_us / 1000)}
+                    </td>
+                    <td className="px-2 py-1">
+                      <Badge tone={hopStatusLabel(hop.statuses).tone}>
+                        {hopStatusLabel(hop.statuses).label}
+                      </Badge>
                     </td>
                     <td className="px-2 py-1">
                       {hop.probable_rate_limit ? (
@@ -433,93 +389,68 @@ export function ToolsPage() {
             </div>
           </div>
 
-          {visible.length === 0 ? (
-            <p className="text-body text-muted">
-              {runEvents.length === 0 ? 'Waiting for output...' : 'Nothing matches.'}
-            </p>
+          {runEvents.length === 0 ? (
+            <p className="text-body text-muted">Waiting for output...</p>
+          ) : visible.length === 0 ? (
+            <p className="text-body text-muted">Nothing matches.</p>
           ) : (
-            <>
-              {lookupResult ? (
-                <div className="mb-3 rounded-control border border-border bg-background p-3 text-body">
-                  <p>
-                    <span className="text-muted">Query:</span> {lookupResult.query ?? '-'}
-                  </p>
-                  <p>
-                    <span className="text-muted">Addresses:</span>{' '}
-                    {lookupResult.addresses?.length ? lookupResult.addresses.join(', ') : 'none'}
-                  </p>
-                  <p className="text-label text-muted">
-                    {lookupResult.resolver ?? 'system DNS'} -{' '}
-                    {lookupResult.lookup_ms === undefined
-                      ? 'lookup time unknown'
-                      : `${lookupResult.lookup_ms.toFixed(2)} ms`}
-                    {lookupResult.error ? ` - ${lookupResult.error}` : ''}
-                  </p>
-                </div>
-              ) : null}
-
-              {finished ? (
-                <div className="mb-3 flex flex-wrap gap-2 text-label">
-                  <Badge tone={finished.ok === false || finished.reached === false ? 'down' : 'up'}>
-                    {finished.tool === 'nslookup'
-                      ? finished.ok
-                        ? 'Resolved'
-                        : 'Lookup failed'
-                      : finished.reached
-                        ? 'Destination reached'
-                        : 'Finished'}
-                  </Badge>
-                  {finished.sent !== undefined ? (
-                    <span className="rounded-full bg-background px-2 py-0.5">
-                      sent {finished.sent}
-                    </span>
-                  ) : null}
-                  {finished.received !== undefined ? (
-                    <span className="rounded-full bg-background px-2 py-0.5">
-                      received {finished.received}
-                    </span>
-                  ) : null}
-                  {finished.loss_pct !== undefined ? (
-                    <span className="rounded-full bg-background px-2 py-0.5">
-                      loss {finished.loss_pct.toFixed(1)}%
-                    </span>
-                  ) : null}
-                  {finished.min_rtt_ms !== null && finished.min_rtt_ms !== undefined ? (
-                    <span className="rounded-full bg-background px-2 py-0.5">
-                      min/avg/max {formatLatency(finished.min_rtt_ms)} /{' '}
-                      {formatLatency(finished.avg_rtt_ms ?? null)} /{' '}
-                      {formatLatency(finished.max_rtt_ms ?? null)}
-                    </span>
-                  ) : null}
-                  {finished.jitter_ms !== null && finished.jitter_ms !== undefined ? (
-                    <span className="rounded-full bg-background px-2 py-0.5">
-                      jitter {formatLatency(finished.jitter_ms)}
-                    </span>
-                  ) : null}
-                  {finished.duration_ms !== undefined ? (
-                    <span className="rounded-full bg-background px-2 py-0.5">
-                      {finished.duration_ms.toFixed(0)} ms total
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
-
-              <pre className="max-h-96 overflow-auto rounded-control bg-background p-3 font-mono text-code">
-                {visible.map(({ event, text }) => (
-                  <div
-                    key={`${event.run_id}-${String(event.event)}-${String(event.sequence ?? event.hop ?? '')}-${event.at ?? ''}`}
-                  >
-                    {text}
-                  </div>
-                ))}
-              </pre>
-            </>
+            <ToolResults tool={activeTool} events={visible} lookupResult={lookupResult} />
           )}
 
-          {runEvents.some((event) => event.event === 'finished') ? (
-            <p className="mt-2">
-              <Badge tone="up">Finished</Badge>
-            </p>
+          {runEvents
+            .filter((event) => event.event === 'failed')
+            .map((event) => (
+              <p
+                key={`${event.run_id}-failed`}
+                role="alert"
+                className="mt-3 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-body text-danger"
+              >
+                {event.error ?? 'The tool stopped unexpectedly.'}
+              </p>
+            ))}
+
+          {finished ? (
+            <div className="mt-3 flex flex-wrap gap-2 text-label">
+              <Badge tone={finished.ok === false || finished.reached === false ? 'down' : 'up'}>
+                {finished.tool === 'nslookup'
+                  ? finished.ok
+                    ? 'Resolved'
+                    : 'Lookup failed'
+                  : finished.reached
+                    ? 'Destination reached'
+                    : 'Finished - destination did not answer'}
+              </Badge>
+              {finished.sent !== undefined ? (
+                <span className="rounded-full bg-background px-2 py-0.5">sent {finished.sent}</span>
+              ) : null}
+              {finished.received !== undefined ? (
+                <span className="rounded-full bg-background px-2 py-0.5">
+                  received {finished.received}
+                </span>
+              ) : null}
+              {finished.loss_pct !== undefined ? (
+                <span className="rounded-full bg-background px-2 py-0.5">
+                  loss {finished.loss_pct.toFixed(1)}%
+                </span>
+              ) : null}
+              {finished.min_rtt_ms !== null && finished.min_rtt_ms !== undefined ? (
+                <span className="rounded-full bg-background px-2 py-0.5">
+                  min/avg/max {formatLatency(finished.min_rtt_ms)} /{' '}
+                  {formatLatency(finished.avg_rtt_ms ?? null)} /{' '}
+                  {formatLatency(finished.max_rtt_ms ?? null)}
+                </span>
+              ) : null}
+              {finished.jitter_ms !== null && finished.jitter_ms !== undefined ? (
+                <span className="rounded-full bg-background px-2 py-0.5">
+                  jitter {formatLatency(finished.jitter_ms)}
+                </span>
+              ) : null}
+              {finished.duration_ms !== undefined ? (
+                <span className="rounded-full bg-background px-2 py-0.5">
+                  {finished.duration_ms.toFixed(0)} ms total
+                </span>
+              ) : null}
+            </div>
           ) : null}
         </Card>
       ) : null}
