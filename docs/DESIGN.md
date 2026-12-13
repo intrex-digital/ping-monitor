@@ -84,9 +84,12 @@ None of these v2 controls is implemented in 1.1.x.
 ## Spacing and Shape
 
 - Spacing scale: 4, 8, 12, 16, 24, 32 px.
-- Card radius: **12px**, 1px border, 16px padding, no heavy shadow.
+- Cards and popups: **12px** radius, 1px border, 16px padding, no heavy shadow. Dialogs keep rounded
+  outer corners while their content scrolls inside.
 - Buttons and inputs: **8px** radius, **36px** high (44px on touch screens).
 - Icons: Lucide, **18px**.
+- Scrollbars are thin and theme-aware: a rounded muted thumb with a transparent track; hovering uses
+  the primary colour.
 
 ## Components
 
