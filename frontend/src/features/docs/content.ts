@@ -21,7 +21,7 @@ export interface DocSection {
   readonly blocks: readonly DocBlock[]
 }
 
-export const DOC_VERSION = '1.6.2'
+export const DOC_VERSION = '1.6.3'
 
 export const EN_SECTIONS: readonly DocSection[] = [
   {
@@ -271,6 +271,88 @@ export const EN_SECTIONS: readonly DocSection[] = [
           'For advanced evidence choose a target in Path diagnostics and run MTR, PMTUD or TCP timing.',
           'Read the summary and packet/hop table, not only the final word Finished. A 100% loss result with stars means no TTL-expired replies reached the worker.',
           'If ICMP is silent, use Path diagnostics fallback evidence (TCP/DNS) before declaring the host dead.',
+        ],
+      },
+      { kind: 'heading', text: 'Tool reference: what each tool answers' },
+      {
+        kind: 'table',
+        table: {
+          headers: ['Tool', 'Why you use it', 'What you provide', 'What to read'],
+          rows: [
+            ['Ping', 'Quick reachability and latency check for one address.', 'Address or hostname; packet count.', 'Reply/timeout per packet, RTT, loss, min/avg/max, jitter, ICMP status and timestamp.'],
+            ['Traceroute', 'Find the path and the first hop that stops forwarding.', 'Address or hostname.', 'Hop number, responder, RTT, ICMP status and timestamp. A star (*) means no Time Exceeded reply, not necessarily a dead router.'],
+            ['Pathping', 'Measure repeated loss and latency at every hop.', 'Address or hostname.', 'Sent/received, loss %, min/avg/max/last RTT, jitter and status names.'],
+            ['NSLookup', 'Check whether the name resolves, and to which IPv4 addresses.', 'Hostname or IP.', 'Every returned address, lookup time and resolver error.'],
+            ['MTR (Path diagnostics)', 'Capture a short path snapshot with path hash and optional ASN.', 'Target, probes per hop and maximum hops.', 'Per-hop table, probable rate-limit flag, path hash and fallback evidence when ICMP is silent.'],
+            ['PMTUD (Path diagnostics)', 'Find the largest packet that passes with DF set.', 'Target.', 'Probe size, result, path MTU and clear/path-mtu-found/mtu-blackhole/icmp-filtered/unreachable class.'],
+            ['TCP timing (Path diagnostics)', 'Check a service port when ICMP is filtered.', 'Target and TCP port (for example 443 or 22).', 'SYN-to-SYN-ACK latency, refused, timeout or unreachable; DNS fallback if needed.'],
+          ],
+        },
+      },
+      { kind: 'heading', text: 'Why the tools are needed' },
+      {
+        kind: 'bullets',
+        items: [
+          'A ping tells you whether the address answers; it does not tell you which hop or service is failing.',
+          'A traceroute separates the local network, ISP, transit and destination. A single failing hop can be a control-plane filter rather than a forwarding outage.',
+          'Pathping and MTR repeat probes, so one lost packet does not become a false conclusion. The rate-limit flag separates a router that deprioritises its own replies from a link that is really dropping traffic.',
+          'NSLookup proves whether a name failure is DNS or reachability. TCP timing proves whether a service port works when ICMP is blocked.',
+          'PMTUD finds the packet-size ceiling that explains "small pings work, large transfers fail" without guessing.',
+          'The tools give the incident record concrete evidence: target, worker, timestamp, status, path hash and result summary.',
+        ],
+      },
+      { kind: 'heading', text: 'How to read the results' },
+      {
+        kind: 'bullets',
+        items: [
+          'Start with the summary, then inspect individual rows. "Finished" only means the run ended; it is not a success verdict.',
+          'Reply = the address answered. Timeout = nothing arrived before the deadline. Error = a local or ICMP error; read the status text and error field.',
+          'In Traceroute/Pathping, a star at one hop followed by a responding destination is usually ICMP filtering or rate limiting at that hop, not proof that the hop dropped user traffic.',
+          'Loss at hop k with zero loss at hop k+1 is flagged as a probable rate limit. Loss that continues to the destination is more likely real path loss.',
+          'Jitter is the average difference between consecutive RTTs. It matters for voice/video even when average latency looks acceptable.',
+          'A path hash is a fingerprint of the responder sequence. Compare it across runs to see a route change; a single different hop can explain a latency shift.',
+          'PMTUD: "fragmentation-needed" is a definite size ceiling; "timeout" above a size that works is a possible blackhole; small DF failure with non-DF success is "icmp-filtered".',
+          'TCP timing: "refused" means the host answered but no service accepted the port; "timeout" is a filter/no reply; success gives SYN-to-SYN-ACK time, not ICMP RTT.',
+        ],
+      },
+      { kind: 'heading', text: 'Choosing the right tool' },
+      {
+        kind: 'table',
+        table: {
+          headers: ['Symptom or question', 'First tool', 'Next step'],
+          rows: [
+            ['Is it up right now?', 'Ping', 'If 100% loss, run Path diagnostics MTR or TCP timing before declaring it down.'],
+            ['Where does the path stop?', 'Traceroute or MTR', 'If the destination answers but a middle hop is starred, treat the middle hop as filtered.'],
+            ['Is loss real or rate limiting?', 'Pathping or MTR', 'Compare the lossy hop with the next responding hop and the destination.'],
+            ['Ping fails but the web service works?', 'TCP timing on 443/80/22', 'Report ICMP filtering and attach the TCP result.'],
+            ['Small pings pass, large transfers fail?', 'PMTUD', 'If 1472 DF fails and 1200 DF passes, inspect VPN/MTU or the path blackhole.'],
+            ['Name fails but the IP answers?', 'NSLookup', 'Check DNS, search suffix and resolver; then test the IP directly.'],
+            ['Did the route change?', 'MTR twice', 'Compare path hashes, first differing hop and RTT change.'],
+          ],
+        },
+      },
+      { kind: 'heading', text: 'Worked tool scenarios' },
+      {
+        kind: 'bullets',
+        items: [
+          'Intermittent loss: run Ping with 20 packets. If loss is 2-5%, run Pathping or MTR. If one middle hop shows loss and later hops are clean, record "apparent control-plane rate limit" rather than escalating a false outage.',
+          'ICMP blocked: Ping times out, but TCP timing to 443 succeeds. The target is service-reachable; the evidence is an ICMP policy, not a dead host.',
+          'MTU blackhole: PMTUD shows 1472 DF timeout, 1200 DF success, and non-DF success. Large packets are being dropped and ICMP errors are stripped; reduce the tunnel MTU or fix PMTUD.',
+          'DNS vs network: NSLookup returns no address while the IP pings. The fault is name resolution, not routing.',
+          'Web service down: TCP timing returns refused while ping succeeds. The host and path are up; the listener or firewall policy on that port is the problem.',
+          'Route change: MTR path hashes differ and the first changed hop is upstream of the target. Attach both runs and their timestamps to the incident.',
+        ],
+      },
+      { kind: 'heading', text: 'Tool limits and safe use' },
+      {
+        kind: 'bullets',
+        items: [
+          'Ping is capped at 20 requests. Traceroute/Pathping are capped at 30 hops; Pathping sends 4 probes per hop.',
+          'The tool service permits 4 concurrent runs. Interactive path diagnostics have their own queue and deadline; a busy queue returns a readable 429 instead of hanging.',
+          'ICMP tools need the worker to be allowed to send/receive ICMP. If the worker lacks that capability, the UI shows the error; do not treat it as a target failure.',
+          'PMTUD is bounded to a small DF probe budget; IPv6 PMTUD is not enabled in this version.',
+          'Do not use the tools as a port scanner. TCP timing is for a known service port on a monitored target; use the lowest probe count that answers the question.',
+          'Record the target, time, result summary and any path hash in the ticket. Screenshots alone lose the exact status and timestamp.',
         ],
       },
       { kind: 'heading', text: 'Workflow 5: acknowledge an incident' },
@@ -753,6 +835,106 @@ export const BN_SECTIONS: readonly DocSection[] = [
           'বিস্তারিত প্রমাণের জন্য Path diagnostics-এ টার্গেট নির্বাচন করে MTR, PMTUD বা TCP timing চালান।',
           'শুধু Finished নয়, সারসংক্ষেপ ও হপ টেবিল পড়ুন। তারকা চিহ্নসহ ১০০% loss মানে TTL-expired রিপ্লাই পৌঁছায়নি।',
           'ICMP নীরব হলে হোস্ট মৃত ঘোষণার আগে Path diagnostics-এর TCP/DNS ফল ব্যবহার করুন।',
+        ],
+      },
+      {
+        kind: 'heading',
+        text: 'টুল রেফারেন্স: কোন টুল কী উত্তর দেয়',
+      },
+      {
+        kind: 'table',
+        table: {
+          headers: ['টুল', 'কেন দরকার', 'কী দিতে হবে', 'ফলাফলে কী দেখবেন'],
+          rows: [
+            ['Ping', 'একটি ঠিকানা এখন পাওয়া যাচ্ছে কি না এবং লেটেন্সি কত।', 'ঠিকানা বা হোস্টনেম; প্যাকেট সংখ্যা।', 'প্রতি প্যাকেটের reply/timeout, RTT, loss, min/avg/max, jitter, ICMP status ও সময়।'],
+            ['Traceroute', 'পথ এবং কোন হপে ফরওয়ার্ডিং থেমেছে তা দেখা।', 'ঠিকানা বা হোস্টনেম।', 'হপ, responder, RTT, ICMP status ও সময়। তারা (*) মানে Time Exceeded রিপ্লাই আসেনি; রাউটার মৃত এমন নয়।'],
+            ['Pathping', 'প্রতিটি হপে বারবার প্রোব দিয়ে লস ও লেটেন্সি মাপা।', 'ঠিকানা বা হোস্টনেম।', 'Sent/received, loss %, min/avg/max/last RTT, jitter ও status।'],
+            ['NSLookup', 'নামটি রিজলভ হচ্ছে কি না এবং কোন IPv4 ঠিকানায় যাচ্ছে তা দেখা।', 'হোস্টনেম বা IP।', 'সব ঠিকানা, lookup সময় এবং resolver error।'],
+            ['MTR (Path diagnostics)', 'সংক্ষিপ্ত পাথ স্ন্যাপশট, path hash ও ঐচ্ছিক ASN।', 'টার্গেট, প্রতি হপে প্রোব ও সর্বোচ্চ হপ।', 'হপ টেবিল, probable rate-limit flag, path hash এবং ICMP নীরব হলে fallback ফল।'],
+            ['PMTUD (Path diagnostics)', 'DF সহ সবচেয়ে বড় প্যাকেট কতটা যেতে পারে তা খোঁজা।', 'টার্গেট।', 'প্রোব সাইজ, ফল, path MTU এবং clear/path-mtu-found/mtu-blackhole/icmp-filtered/unreachable শ্রেণি।'],
+            ['TCP timing (Path diagnostics)', 'ICMP ফিল্টার হলে সার্ভিস পোর্ট কাজ করছে কি না দেখা।', 'টার্গেট ও TCP পোর্ট (যেমন 443 বা 22)।', 'SYN-to-SYN-ACK সময়, refused, timeout বা unreachable; প্রয়োজনে DNS fallback।'],
+          ],
+        },
+      },
+      {
+        kind: 'heading',
+        text: 'এই টুলগুলো কেন দরকার',
+      },
+      {
+        kind: 'bullets',
+        items: [
+          'Ping শুধু বলে ঠিকানাটি উত্তর দিচ্ছে কি না; কোন হপ বা সার্ভিস ব্যর্থ তা বলে না।',
+          'Traceroute লোকাল নেটওয়ার্ক, ISP, ট্রানজিট ও গন্তব্য আলাদা করে। একটি হপ ব্যর্থ দেখালেও সেটি control-plane ফিল্টার হতে পারে, পুরো লিংক ডাউন নয়।',
+          'Pathping ও MTR বারবার প্রোব পাঠায়, তাই একটি প্যাকেট হারালেই ভুল সিদ্ধান্ত হয় না। probable rate-limit flag রাউটারের নিজের রিপ্লাই কম দেখানো এবং সত্যিকারের লস আলাদা করতে সাহায্য করে।',
+          'NSLookup নাম ব্যর্থতা DNS না রিচেবিলিটি তা প্রমাণ করে। TCP timing ICMP ব্লক থাকলেও সার্ভিস পোর্ট কাজ করছে কি না দেখায়।',
+          'PMTUD "ছোট ping কাজ করে, বড় ফাইল ব্যর্থ" সমস্যার প্যাকেট-সাইজ সীমা খুঁজে দেয়।',
+          'এই টুলগুলোর ফল ইনসিডেন্টে প্রমাণ হিসেবে থাকে: টার্গেট, worker, সময়, status, path hash ও সারসংক্ষেপ।',
+        ],
+      },
+      {
+        kind: 'heading',
+        text: 'ফলাফল কীভাবে পড়বেন',
+      },
+      {
+        kind: 'bullets',
+        items: [
+          'আগে সারসংক্ষেপ, তারপর আলাদা row দেখুন। "Finished" শুধু রান শেষ হয়েছে বোঝায়; সফলতা নয়।',
+          'Reply = উত্তর এসেছে। Timeout = নির্ধারিত সময়ে কিছু আসেনি। Error = স্থানীয় বা ICMP error; status ও error লেখাটি পড়ুন।',
+          'Traceroute/Pathping-এ একটি হপে তারা কিন্তু গন্তব্য উত্তর দিচ্ছে - এটি সাধারণত ওই হপের ICMP ফিল্টার/rate limit, প্রমাণ নয় যে হপটি ইউজার ট্রাফিক ফেল করছে।',
+          'হপ k-তে লস কিন্তু হপ k+1-এ শূন্য লস হলে probable rate limit ধরা হয়। লস গন্তব্য পর্যন্ত চললে সেটি সত্যিকারের path loss হওয়ার সম্ভাবনা বেশি।',
+          'Jitter হলো পরপর RTT-এর গড় পার্থক্য। অডিও/ভিডিওর জন্য গড় লেটেন্সি ঠিক থাকলেও jitter গুরুত্বপূর্ণ।',
+          'Path hash হলো responder ক্রমের fingerprint। দুই রানের hash তুলনা করলে route change বোঝা যায়; একটি হপ বদলালেই লেটেন্সি বদলাতে পারে।',
+          'PMTUD: "fragmentation-needed" নিশ্চিত সাইজ সীমা; যে সাইজ কাজ করে তার উপরে "timeout" সম্ভাব্য blackhole; ছোট DF ব্যর্থ কিন্তু non-DF সফল হলে "icmp-filtered"।',
+          'TCP timing: "refused" মানে হোস্ট উত্তর দিয়েছে কিন্তু ওই পোর্টে সার্ভিস নেই; "timeout" মানে ফিল্টার/নো রিপ্লাই; সফল হলে SYN-to-SYN-ACK সময় পাওয়া যায়, ICMP RTT নয়।',
+        ],
+      },
+      {
+        kind: 'heading',
+        text: 'সঠিক টুল বেছে নেওয়া',
+      },
+      {
+        kind: 'table',
+        table: {
+          headers: ['সমস্যা বা প্রশ্ন', 'প্রথম টুল', 'পরের ধাপ'],
+          rows: [
+            ['এখন আপ আছে কি?', 'Ping', '১০০% loss হলে মৃত ঘোষণার আগে Path diagnostics MTR বা TCP timing চালান।'],
+            ['পথ কোথায় থেমেছে?', 'Traceroute বা MTR', 'গন্তব্য উত্তর দিলে মাঝের তারা হপকে filtered ধরুন।'],
+            ['লস সত্যি না rate limit?', 'Pathping বা MTR', 'লসযুক্ত হপ, পরের উত্তরদাতা হপ ও গন্তব্য তুলনা করুন।'],
+            ['Ping ব্যর্থ কিন্তু ওয়েব সার্ভিস চলে?', 'TCP timing 443/80/22', 'ICMP filtering রিপোর্ট করুন এবং TCP ফল সংযুক্ত করুন।'],
+            ['ছোট ping চলে, বড় ট্রান্সফার ব্যর্থ?', 'PMTUD', '1472 DF ব্যর্থ ও 1200 DF সফল হলে VPN/MTU বা path blackhole দেখুন।'],
+            ['নাম ব্যর্থ কিন্তু IP উত্তর দেয়?', 'NSLookup', 'DNS, search suffix ও resolver দেখুন; তারপর IP দিয়ে টেস্ট করুন।'],
+            ['রুট বদলেছে কি?', 'MTR দুবার', 'path hash, প্রথম ভিন্ন হপ ও RTT পরিবর্তন তুলনা করুন।'],
+          ],
+        },
+      },
+      {
+        kind: 'heading',
+        text: 'টুল ব্যবহারের উদাহরণ',
+      },
+      {
+        kind: 'bullets',
+        items: [
+          'মাঝে মাঝে লস: Ping-এ ২০ প্যাকেট দিন। ২-৫% লস থাকলে Pathping/MTR চালান। মাঝের একটি হপে লস কিন্তু পরের হপ পরিষ্কার হলে "apparent control-plane rate limit" লিখুন, ভুয়া আউটেজ escalate করবেন না।',
+          'ICMP ব্লক: Ping timeout কিন্তু TCP timing 443 সফল। টার্গেট সার্ভিস-রিচেবল; প্রমাণ হলো ICMP policy, হোস্ট মৃত নয়।',
+          'MTU blackhole: PMTUD-এ 1472 DF timeout, 1200 DF সফল এবং non-DF সফল। বড় প্যাকেট ড্রপ হচ্ছে ও ICMP error চাপা পড়ছে; tunnel MTU কমান বা PMTUD ঠিক করুন।',
+          'DNS না নেটওয়ার্ক: NSLookup কোনো ঠিকানা দেয় না কিন্তু IP ping হয়। সমস্যা name resolution, routing নয়।',
+          'ওয়েব সার্ভিস ডাউন: Ping সফল কিন্তু TCP timing refused। হোস্ট ও পথ ঠিক, ওই পোর্টের listener বা firewall policy সমস্যা।',
+          'রুট পরিবর্তন: MTR path hash আলাদা এবং প্রথম পরিবর্তিত হপটি টার্গেটের upstream। দুই রান ও সময় ইনসিডেন্টে সংযুক্ত করুন।',
+        ],
+      },
+      {
+        kind: 'heading',
+        text: 'টুলের সীমা ও নিরাপদ ব্যবহার',
+      },
+      {
+        kind: 'bullets',
+        items: [
+          'Ping সর্বোচ্চ ২০টি request। Traceroute/Pathping সর্বোচ্চ ৩০ হপ; Pathping প্রতি হপে ৪টি প্রোব।',
+          'টুল সার্ভিসে একসাথে ৪টি রান চলে। ইন্টারঅ্যাকটিভ path diagnostics-এর আলাদা queue ও deadline আছে; ব্যস্ত queue-readable 429 দেয়, hang করে না।',
+          'ICMP টুলের জন্য worker-কে ICMP পাঠানো/গ্রহণ করার অনুমতি দিতে হবে। অনুমতি না থাকলে UI error দেখায়; এটি টার্গেট ব্যর্থতা নয়।',
+          'PMTUD সীমিত DF প্রোব বাজেটে চলে; এই ভার্সনে IPv6 PMTUD চালু নেই।',
+          'টুলকে port scanner হিসেবে ব্যবহার করবেন না। TCP timing শুধু মনিটর করা টার্গেটের জানা সার্ভিস পোর্টের জন্য; যত কম প্রোবেই উত্তর মেলে ততটুকুই ব্যবহার করুন।',
+          'টিকেটে টার্গেট, সময়, result summary ও path hash লিখুন। শুধু স্ক্রিনশটে সঠিক status ও timestamp হারিয়ে যায়।',
         ],
       },
       {
