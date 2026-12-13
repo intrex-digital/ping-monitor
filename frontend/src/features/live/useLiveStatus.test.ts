@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useLiveStatus } from './useLiveStatus'
+import { useLiveConnection, useLiveStatus } from './useLiveStatus'
 
 class FakeSocket {
   static instances: FakeSocket[] = []
@@ -64,6 +64,20 @@ describe('useLiveStatus', () => {
     })
 
     expect(result.current.isConnected).toBe(true)
+  })
+
+  it('closes the socket while live is paused and reconnects on resume', () => {
+    const { rerender } = renderHook(({ live }) => useLiveConnection(true, live), {
+      initialProps: { live: true },
+    })
+    const paused = latest()
+
+    rerender({ live: false })
+    expect(paused.closed).toBe(true)
+    expect(latest()).toBe(paused)
+
+    rerender({ live: true })
+    expect(latest()).not.toBe(paused)
   })
 
   it('keeps the newest snapshot', () => {

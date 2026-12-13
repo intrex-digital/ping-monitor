@@ -17,6 +17,12 @@ export interface LiveStatus {
   readonly isConnected: boolean
 }
 
+export interface LiveControl {
+  /** False pauses the socket without signing out or losing the current page. */
+  readonly live: boolean
+  readonly setLive: (live: boolean) => void
+}
+
 export interface LiveData {
   readonly snapshot: Snapshot | null
   readonly toolEvents: readonly ToolEvent[]
@@ -32,13 +38,13 @@ function isToolEvent(message: Record<string, unknown>): boolean {
  * `enabled` is false for a component that is already inside a provider: the provider owns the
  * socket and the context hands it the same data, so a screen never opens a second connection.
  */
-function useLiveConnection(enabled: boolean): LiveStatus {
+export function useLiveConnection(enabled: boolean, liveEnabled = true): LiveStatus {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [toolEvents, setToolEvents] = useState<readonly ToolEvent[]>([])
   const [isConnected, setIsConnected] = useState(false)
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || !liveEnabled) {
       return
     }
 
@@ -79,24 +85,34 @@ function useLiveConnection(enabled: boolean): LiveStatus {
 
     return () => {
       isClosed = true
+      setIsConnected(false)
       if (timer !== undefined) {
         clearTimeout(timer)
       }
       connection?.close()
     }
-  }, [enabled])
+  }, [enabled, liveEnabled])
 
   return { snapshot, toolEvents, isConnected }
 }
 
 export const LiveDataContext = createContext<LiveData | null>(null)
 export const LiveConnectionContext = createContext<boolean | null>(null)
+export const LiveControlContext = createContext<LiveControl>({
+  live: true,
+  setLive: () => undefined,
+})
 
 /** True while the live channel is open, from the shared provider. */
 export function useLiveConnected(): boolean {
   const shared = useContext(LiveConnectionContext)
   const local = useLiveConnection(shared === null)
   return shared ?? local.isConnected
+}
+
+/** Pause or resume live updates from the shared provider. */
+export function useLiveControl(): LiveControl {
+  return useContext(LiveControlContext)
 }
 
 /**

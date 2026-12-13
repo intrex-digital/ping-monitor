@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 13 December 2026
-**Version:** 1.7.1
+**Version:** 1.7.2
 
 ## Current Status
 
@@ -17,12 +17,12 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.7.1` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.7.1` with `PingMonitor-Setup.exe`
-(78,680,034 bytes, SHA-256
-`9D87977689BBE5BBA516CCCD5CAE03AEAC846C290591C568441AE58A91D13E1D`). It adds the persistent
-Light/Dark/System top-bar theme control. The installed product may still be older until upgraded. The
-24-hour soak/v2 cutover remain pending. Earlier releases are superseded.
+**Release state:** `v1.7.2` is published at
+`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.7.2` with `PingMonitor-Setup.exe`
+(78,685,598 bytes, SHA-256
+`87504447265A60D0AE738E7598FB0529A3F908A9A48EEF981A1527CCA9596522`). It removes the top-bar
+username and adds the live pause/resume button. The installed product may still be older until
+upgraded. The 24-hour soak/v2 cutover remain pending. Earlier releases are superseded.
 
 ### Path diagnostics: ICMP MTR, PMTUD and TCP timing implemented
 
