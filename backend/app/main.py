@@ -220,16 +220,22 @@ def _mount_web_ui(application: FastAPI, static_dir: Path | None) -> None:
         application.mount("/assets", StaticFiles(directory=assets), name="assets")
 
     index = static_dir / "index.html"
+    static_root = static_dir.resolve()
 
     @application.get("/{path:path}", include_in_schema=False)
     async def serve_ui(path: str) -> FileResponse:
-        """Any other path is a screen, so the single page application answers it.
+        """Serve a real static file, or let the single-page app answer the route.
 
-        A path under `/api` is not a screen: an unknown API path must answer with JSON, not with the
-        dashboard's HTML, or a typo in a client looks like a working request.
+        The built UI has more than `assets/`: documentation screenshots live under `/docs/` and
+        other small files may sit at the root. Returning `index.html` for those paths made the
+        browser show broken images. A path under `/api` is never a screen.
         """
         if path == API_PREFIX.strip("/") or path.startswith(f"{API_PREFIX.strip('/')}/"):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not found")
+
+        candidate = (static_dir / path).resolve()
+        if candidate.is_file() and candidate.is_relative_to(static_root):
+            return FileResponse(candidate)
         return FileResponse(index)
 
 
