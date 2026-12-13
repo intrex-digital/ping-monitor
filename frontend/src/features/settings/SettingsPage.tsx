@@ -114,7 +114,7 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="flex w-full flex-col gap-4">
+    <div className="grid w-full gap-4 lg:grid-cols-2 lg:items-start">
       <Card>
         <form className="flex flex-col gap-3" onSubmit={handleSave}>
           <p className="text-section-title">Monitoring</p>

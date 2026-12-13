@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 13 December 2026
-**Version:** 1.6.1
+**Version:** 1.6.2
 
 ## Current Status
 
@@ -17,12 +17,12 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.6.1` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.6.1` with `PingMonitor-Setup.exe`
-(78,625,123 bytes, SHA-256
-`AF1DC42B432C1912195D79FDBFEA1559273BCED265A76953D6A9E1D742E519E5`). It fixes serving bundled Docs
-screenshots. The installed product may still be older until upgraded. The 24-hour soak/v2 cutover
-remain pending. Earlier releases are superseded.
+**Release state:** `v1.6.2` is published at
+`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.6.2` with `PingMonitor-Setup.exe`
+(78,620,045 bytes, SHA-256
+`49F863C3FDC45E321E1C5E9BAE0AB974EACF5F1923A7438D9EBE145B0C8D95AA`). It places Settings
+Monitoring and Password side by side. The installed product may still be older until upgraded. The
+24-hour soak/v2 cutover remain pending. Earlier releases are superseded.
 
 ### Path diagnostics: ICMP MTR, PMTUD and TCP timing implemented
 
