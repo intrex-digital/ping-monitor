@@ -67,7 +67,7 @@ export function ImportPage() {
         </a>
       </div>
 
-      {preview.isPending ? <p className="text-body text-muted">Reading the file…</p> : null}
+      {preview.isPending ? <p className="text-body text-muted">Reading the file...</p> : null}
 
       {preview.isError ? (
         <p className="text-body text-status-down">
@@ -106,8 +106,8 @@ export function ImportPage() {
                 {rows.map((row) => (
                   <tr key={row.line} className="h-11 border-b border-border last:border-0">
                     <td className="px-3 tabular-nums text-muted">{row.line}</td>
-                    <td className="px-3">{row.name || '—'}</td>
-                    <td className="px-3 font-mono">{row.address || '—'}</td>
+                    <td className="px-3">{row.name || '-'}</td>
+                    <td className="px-3 font-mono">{row.address || '-'}</td>
                     <td className="px-3">
                       <div className="flex items-center gap-2">
                         <Badge tone={TONE[row.status]}>{LABEL[row.status]}</Badge>

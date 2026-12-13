@@ -21,7 +21,7 @@ export function RequireSession({ children }: RequireSessionProps) {
   const location = useLocation()
 
   if (session.isPending) {
-    return <p className="p-8 text-body text-muted">Checking your session…</p>
+    return <p className="p-8 text-body text-muted">Checking your session...</p>
   }
 
   if (session.isError) {

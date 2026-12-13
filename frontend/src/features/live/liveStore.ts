@@ -102,8 +102,8 @@ export function useLiveConnected(): boolean {
 /**
  * The live status and tool output.
  *
- * Inside `LiveProvider` this is the shared connection. Outside it — a component rendered on its own
- * in a test — it falls back to a connection of its own, which keeps a single component testable
+ * Inside `LiveProvider` this is the shared connection. Outside it - a component rendered on its own
+ * in a test - it falls back to a connection of its own, which keeps a single component testable
  * without wrapping it in the whole application shell.
  */
 export function useLiveStatus(): LiveStatus {

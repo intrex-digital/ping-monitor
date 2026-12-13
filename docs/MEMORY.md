@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 13 December 2026
-**Version:** 1.5.0
+**Version:** 1.5.1
 
 ## Current Status
 
@@ -17,13 +17,12 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.5.0` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.5.0` with `PingMonitor-Setup.exe`
-(78,377,471 bytes, SHA-256
-`9942F59ED4E34243BFA6D31979CC0EA0DA1DBFC5C50E1A21AB557FA27392A5F4`). It adds incident
-deduplication, acknowledgement, escalation timers and the notification outbox. The installed product
-may still be older until upgraded. The 24-hour soak/v2 cutover remain pending. Earlier releases are
-superseded.
+**Release state:** `v1.5.1` is published at
+`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.5.1` with `PingMonitor-Setup.exe`
+(78,374,918 bytes, SHA-256
+`2BD74FE9D4EB12D3469356E3D0478415955EC233A97FEECE981580FD2F16CEC8`). It removes mojibake/BOM from the
+SPA source. The installed product may still be older until upgraded. The 24-hour soak/v2 cutover remain
+pending. Earlier releases are superseded.
 
 ### Path diagnostics: ICMP MTR, PMTUD and TCP timing implemented
 

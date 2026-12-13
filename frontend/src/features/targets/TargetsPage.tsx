@@ -72,7 +72,7 @@ export function TargetsPage() {
           className="h-9 w-full max-w-sm rounded-control border border-control-border bg-surface px-3 text-body"
         />
 
-        {targets.isPending ? <p className="text-body text-muted">Loading targets…</p> : null}
+        {targets.isPending ? <p className="text-body text-muted">Loading targets...</p> : null}
         {targets.isError ? (
           <Card>
             <p className="text-body text-status-down">Could not load targets.</p>
@@ -141,11 +141,11 @@ export function TargetsPage() {
                       <Badge tone={stateTone(target)}>{stateWord(target)}</Badge>
                     </td>
                     <td className="px-2.5 tabular-nums">
-                      {target.loss_10m === null ? '—' : `${target.loss_10m.toFixed(1)} %`}
+                      {target.loss_10m === null ? '-' : `${target.loss_10m.toFixed(1)} %`}
                     </td>
                     <td className="px-2.5">
                       {target.firing_incidents === 0 ? (
-                        '—'
+                        '-'
                       ) : (
                         <Badge tone={target.highest_severity === 'critical' ? 'down' : 'warning'}>
                           {target.firing_incidents} firing

@@ -67,7 +67,7 @@ export function AlertsPage() {
           </div>
         </div>
 
-        {incidents.isPending ? <p className="text-body text-muted">Loading incidentsâ€¦</p> : null}
+        {incidents.isPending ? <p className="text-body text-muted">Loading incidents...</p> : null}
         {incidents.isError ? (
           <Card>
             <p className="text-body text-status-down">Could not load incidents.</p>
@@ -132,9 +132,7 @@ export function AlertsPage() {
                     </td>
                     <td className="px-2.5 tabular-nums">{formatShortTime(incident.opened_at)}</td>
                     <td className="px-2.5 tabular-nums">
-                      {incident.resolved_at === null
-                        ? 'â€”'
-                        : formatShortTime(incident.resolved_at)}
+                      {incident.resolved_at === null ? '-' : formatShortTime(incident.resolved_at)}
                     </td>
                     <td className="px-2.5 tabular-nums">
                       {incident.resolved_at === null
@@ -145,7 +143,7 @@ export function AlertsPage() {
                           )}
                     </td>
                     <td className="px-2.5 tabular-nums">
-                      {incident.peak_value === null ? 'â€”' : incident.peak_value.toFixed(1)}
+                      {incident.peak_value === null ? '-' : incident.peak_value.toFixed(1)}
                     </td>
                     <td className="px-2.5 tabular-nums">{incident.sample_count}</td>
                     <td className="px-2.5">
@@ -156,7 +154,7 @@ export function AlertsPage() {
                             : `by #${String(incident.suppressed_by)}`}
                         </Badge>
                       ) : (
-                        'â€”'
+                        '-'
                       )}
                     </td>
                     <td className="px-2.5">
@@ -173,7 +171,7 @@ export function AlertsPage() {
                           {incident.acknowledged_by ?? 'acknowledged'}
                         </span>
                       ) : (
-                        '—'
+                        '-'
                       )}
                     </td>
                   </tr>

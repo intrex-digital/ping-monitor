@@ -282,7 +282,7 @@ export function ToolsPage() {
                 setPathTargetId(event.target.value === '' ? '' : Number(event.target.value))
               }
             >
-              <option value="">Choose a targetÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦</option>
+              <option value="">Choose a target...</option>
               {(targets.data ?? []).map((target) => (
                 <option key={target.id} value={target.id}>
                   {target.name} ({target.host_or_ip})
@@ -349,8 +349,8 @@ export function ToolsPage() {
         {pathTrace.data ? (
           <div className="mt-3 overflow-x-auto">
             <p className="mb-2 text-label text-muted">
-              path {pathTrace.data.path_hash?.slice(0, 12) ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'} Ãƒâ€šÃ‚Â·{' '}
-              {pathTrace.data.hops.length} hops Ãƒâ€šÃ‚Â· {pathTrace.data.probes_per_hop} probes/hop
+              path {pathTrace.data.path_hash?.slice(0, 12) ?? '-'} | {pathTrace.data.hops.length}{' '}
+              hops | {pathTrace.data.probes_per_hop} probes/hop
             </p>
             <table className="w-full min-w-[760px] border-collapse text-label">
               <thead className="bg-grid-header text-grid-header-text">
@@ -377,10 +377,8 @@ export function ToolsPage() {
                   <tr key={hop.hop_num} className="border-t border-border">
                     <td className="px-2 py-1">{hop.hop_num}</td>
                     <td className="px-2 py-1 font-mono">{hop.hop_ip ?? '*'}</td>
-                    <td className="px-2 py-1">{hop.hop_hostname ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'}</td>
-                    <td className="px-2 py-1">
-                      {hop.asn === null ? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â' : `AS${hop.asn}`}
-                    </td>
+                    <td className="px-2 py-1">{hop.hop_hostname ?? '-'}</td>
+                    <td className="px-2 py-1">{hop.asn === null ? '-' : `AS${hop.asn}`}</td>
                     <td className="px-2 py-1 tabular-nums">
                       {hop.recv_count}/{hop.sent_count}
                     </td>
@@ -398,7 +396,7 @@ export function ToolsPage() {
                       {hop.probable_rate_limit ? (
                         <Badge tone="warning">possible rate limit</Badge>
                       ) : (
-                        'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'
+                        '-'
                       )}
                     </td>
                   </tr>
@@ -437,26 +435,25 @@ export function ToolsPage() {
 
           {visible.length === 0 ? (
             <p className="text-body text-muted">
-              {runEvents.length === 0 ? 'Waiting for outputÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦' : 'Nothing matches.'}
+              {runEvents.length === 0 ? 'Waiting for output...' : 'Nothing matches.'}
             </p>
           ) : (
             <>
               {lookupResult ? (
                 <div className="mb-3 rounded-control border border-border bg-background p-3 text-body">
                   <p>
-                    <span className="text-muted">Query:</span>{' '}
-                    {lookupResult.query ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'}
+                    <span className="text-muted">Query:</span> {lookupResult.query ?? '-'}
                   </p>
                   <p>
                     <span className="text-muted">Addresses:</span>{' '}
                     {lookupResult.addresses?.length ? lookupResult.addresses.join(', ') : 'none'}
                   </p>
                   <p className="text-label text-muted">
-                    {lookupResult.resolver ?? 'system DNS'} Ãƒâ€šÃ‚Â·{' '}
+                    {lookupResult.resolver ?? 'system DNS'} -{' '}
                     {lookupResult.lookup_ms === undefined
                       ? 'lookup time unknown'
                       : `${lookupResult.lookup_ms.toFixed(2)} ms`}
-                    {lookupResult.error ? ` Ãƒâ€šÃ‚Â· ${lookupResult.error}` : ''}
+                    {lookupResult.error ? ` - ${lookupResult.error}` : ''}
                   </p>
                 </div>
               ) : null}

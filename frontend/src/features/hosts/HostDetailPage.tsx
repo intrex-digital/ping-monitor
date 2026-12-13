@@ -60,7 +60,7 @@ export function HostDetailPage({ hostId }: { hostId: number }) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="font-mono text-body text-muted">{host?.address ?? '—'}</span>
+          <span className="font-mono text-body text-muted">{host?.address ?? '-'}</span>
           {state !== null ? <Badge tone={tone}>{word}</Badge> : null}
           {live?.rtt_ms !== null && live?.rtt_ms !== undefined ? (
             <span className="text-label tabular-nums text-muted">{formatLatency(live.rtt_ms)}</span>
@@ -81,7 +81,7 @@ export function HostDetailPage({ hostId }: { hostId: number }) {
         </div>
       </div>
 
-      {statistics.isPending ? <p className="text-body text-muted">Loading statistics…</p> : null}
+      {statistics.isPending ? <p className="text-body text-muted">Loading statistics...</p> : null}
 
       {statistics.isError ? (
         <div className="flex flex-col items-start gap-3">
@@ -151,7 +151,7 @@ export function HostDetailPage({ hostId }: { hostId: number }) {
 
       <Card>
         <p className="mb-2 text-section-title">Outage history</p>
-        {events.isPending ? <p className="text-body text-muted">Loading…</p> : null}
+        {events.isPending ? <p className="text-body text-muted">Loading...</p> : null}
         {events.isSuccess && events.data.length === 0 ? (
           <p className="text-body text-muted">This host has not gone down.</p>
         ) : null}

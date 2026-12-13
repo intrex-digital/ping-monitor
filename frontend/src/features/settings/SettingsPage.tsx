@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
@@ -102,7 +102,7 @@ export function SettingsPage() {
     try {
       await changePassword.mutateAsync({ currentPassword, newPassword })
       // Changing the password signs every session out, including this one.
-      setPasswordMessage('Password changed. Signing outâ€¦')
+      setPasswordMessage('Password changed. Signing out...')
       await logout()
       queryClient.clear()
       navigate('/login', { replace: true })
@@ -120,7 +120,7 @@ export function SettingsPage() {
           <p className="text-section-title">Monitoring</p>
 
           {effective === null ? (
-            <p className="text-body text-muted">Loadingâ€¦</p>
+            <p className="text-body text-muted">Loading...</p>
           ) : (
             FIELDS.map((field) => (
               <Input

@@ -195,7 +195,7 @@ export function HostGrid({
               <div className="flex justify-between gap-2">
                 <dt className="text-muted">Loss</dt>
                 <dd className="tabular-nums">
-                  {row.loss === null ? '—' : formatPercent(row.loss)}
+                  {row.loss === null ? '-' : formatPercent(row.loss)}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
@@ -211,7 +211,7 @@ export function HostGrid({
               <div className="flex justify-between gap-2">
                 <dt className="text-muted">Time</dt>
                 <dd className="tabular-nums">
-                  {snapshotAt === null ? '—' : formatClock(snapshotAt)}
+                  {snapshotAt === null ? '-' : formatClock(snapshotAt)}
                 </dd>
               </div>
             </dl>
@@ -287,18 +287,18 @@ export function HostGrid({
               <td className={`${CELL} ${NUMBER}`}>{row.sent}</td>
               <td className={`${CELL} ${NUMBER}`}>{row.received}</td>
               <td className={`${CELL} ${NUMBER}`}>
-                {row.loss === null ? '—' : formatPercent(row.loss)}
+                {row.loss === null ? '-' : formatPercent(row.loss)}
               </td>
               <td className={`${CELL} ${NUMBER}`}>{row.sent10m}</td>
               <td className={`${CELL} ${NUMBER}`}>{row.received10m}</td>
               <td className={`${CELL} ${NUMBER}`}>
                 {row.sent10m === 0
-                  ? '—'
+                  ? '-'
                   : formatPercent(lossPercent(row.sent10m, row.received10m) ?? 0)}
               </td>
               <td className={`${CELL} ${NUMBER}`}>{formatStopwatch(row.durationSeconds)}</td>
               <td className={`${CELL} ${NUMBER}`}>
-                {snapshotAt === null ? '—' : formatClock(snapshotAt)}
+                {snapshotAt === null ? '-' : formatClock(snapshotAt)}
               </td>
               {hasActions ? (
                 <td className={`${CELL} w-px`}>

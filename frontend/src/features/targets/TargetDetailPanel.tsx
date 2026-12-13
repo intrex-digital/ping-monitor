@@ -1,4 +1,4 @@
-﻿import {
+import {
   CartesianGrid,
   Line,
   LineChart,
@@ -91,14 +91,14 @@ export function TargetDetailPanel({
           <p className="text-label text-muted">Last RTT</p>
           <p className="text-section-title tabular-nums">
             {state?.last_rtt_us === null || state?.last_rtt_us === undefined
-              ? 'Ã¢â‚¬â€'
+              ? '-'
               : `${(state.last_rtt_us / 1000).toFixed(0)} ms`}
           </p>
         </Card>
         <Card>
           <p className="text-label text-muted">Loss (10m)</p>
           <p className="text-section-title tabular-nums">
-            {target.loss_10m === null ? 'Ã¢â‚¬â€' : `${target.loss_10m.toFixed(1)} %`}
+            {target.loss_10m === null ? '-' : `${target.loss_10m.toFixed(1)} %`}
           </p>
         </Card>
         <Card>
@@ -113,7 +113,7 @@ export function TargetDetailPanel({
 
       <Card>
         <p className="mb-2 text-section-title">Latency</p>
-        {series.isPending ? <p className="text-body text-muted">Loading seriesÃ¢â‚¬Â¦</p> : null}
+        {series.isPending ? <p className="text-body text-muted">Loading series...</p> : null}
         {series.isError ? (
           <p className="text-body text-status-down">Could not load the series.</p>
         ) : null}
@@ -194,17 +194,15 @@ export function TargetDetailPanel({
                     <td className="px-2 py-1 tabular-nums">{formatShortTime(sample.ts)}</td>
                     <td className="px-2 py-1">{sample.status === 0 ? 'OK' : 'FAIL'}</td>
                     <td className="px-2 py-1 tabular-nums">
-                      {sample.rtt_us === null
-                        ? 'Ã¢â‚¬â€'
-                        : `${(sample.rtt_us / 1000).toFixed(1)} ms`}
+                      {sample.rtt_us === null ? '-' : `${(sample.rtt_us / 1000).toFixed(1)} ms`}
                     </td>
                     <td className="px-2 py-1 tabular-nums">
                       {sample.dns_lookup_us === null
-                        ? 'Ã¢â‚¬â€'
+                        ? '-'
                         : `${(sample.dns_lookup_us / 1000).toFixed(1)} ms`}
                     </td>
                     <td className="max-w-48 truncate px-2 py-1 text-muted">
-                      {sample.error_detail ?? 'Ã¢â‚¬â€'}
+                      {sample.error_detail ?? '-'}
                     </td>
                   </tr>
                 ))}

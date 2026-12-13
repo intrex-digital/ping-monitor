@@ -31,7 +31,7 @@ export function formatShortTime(iso: string): string {
  */
 export function formatDuration(seconds: number | null): string {
   if (seconds === null || Number.isNaN(seconds)) {
-    return '—'
+    return '-'
   }
 
   const total = Math.max(0, Math.round(seconds))
@@ -53,9 +53,9 @@ export function formatDuration(seconds: number | null): string {
   return minutes === 0 ? `${String(hours)} h` : `${String(hours)} h ${String(minutes)} min`
 }
 
-/** `24 ms`, or `—` when there is no reply. Never `0 ms` for "no answer" (DESIGN.md). */
+/** `24 ms`, or `-` when there is no reply. Never `0 ms` for "no answer" (DESIGN.md). */
 export function formatLatency(rttMs: number | null): string {
-  return rttMs === null ? '—' : `${Math.round(rttMs).toString()} ms`
+  return rttMs === null ? '-' : `${Math.round(rttMs).toString()} ms`
 }
 
 export function formatPercent(value: number): string {
@@ -75,7 +75,7 @@ export function formatClock(iso: string): string {
 /** The stopwatch the status-duration column shows: `00:00:36`, `01:02:03`. */
 export function formatStopwatch(seconds: number | null): string {
   if (seconds === null || Number.isNaN(seconds)) {
-    return '—'
+    return '-'
   }
 
   const total = Math.max(0, Math.floor(seconds))

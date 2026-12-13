@@ -68,7 +68,7 @@ export function MonitorToolbar({
           className={`${secondary} w-full`}
         >
           <RotateCcw aria-hidden="true" className="size-4" />
-          {resettingAll ? 'Resetting…' : 'Reset All Ping Stats'}
+          {resettingAll ? 'Resetting...' : 'Reset All Ping Stats'}
         </button>
       </div>
     </div>

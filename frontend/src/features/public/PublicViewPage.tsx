@@ -75,7 +75,7 @@ export function PublicViewPage() {
         </p>
 
         {status.isPending ? (
-          <p className="text-body text-muted">Loading the host statusâ€¦</p>
+          <p className="text-body text-muted">Loading the host status...</p>
         ) : null}
 
         {status.isError ? (
@@ -141,9 +141,9 @@ export function PublicViewPage() {
                         {formatPercent(host.loss_percent)}
                       </td>
                       <td className="border-r border-grid-border px-3 tabular-nums">
-                        {at === null ? 'â€”' : formatStopwatch(duration(host, at))}
+                        {at === null ? '-' : formatStopwatch(duration(host, at))}
                       </td>
-                      <td className="px-3 tabular-nums">{at === null ? 'â€”' : formatClock(at)}</td>
+                      <td className="px-3 tabular-nums">{at === null ? '-' : formatClock(at)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -174,7 +174,7 @@ export function PublicViewPage() {
                   <div className="flex justify-between gap-3 text-label">
                     <span className="text-muted">Status duration</span>
                     <span className="tabular-nums">
-                      {at === null ? 'â€”' : formatStopwatch(duration(host, at))}
+                      {at === null ? '-' : formatStopwatch(duration(host, at))}
                     </span>
                   </div>
                 </li>
