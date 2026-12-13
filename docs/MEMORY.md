@@ -2,8 +2,8 @@
 
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
-**Last updated:** 12 December 2026
-**Version:** 1.3.1
+**Last updated:** 13 December 2026
+**Version:** 1.4.0
 
 ## Current Status
 
@@ -17,12 +17,13 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.3.1` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.3.1` with `PingMonitor-Setup.exe`
-(78,358,296 bytes, SHA-256
-`27939B95A7E29E58D9CD8897980537CF4801C76D9572E22588D791BE0B2369FE`). It adds auto-trace
-cooldown/suppression fields and the bounded MTU search. The installed product may still be older until
-the upgrade is run. The 24-hour soak/v2 cutover remain pending. Earlier releases are superseded.
+**Release state:** `v1.4.0` is published at
+`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.4.0` with `PingMonitor-Setup.exe`
+(78,359,751 bytes, SHA-256
+`C260EE9DA7D4AB7D2376243645B35E3163C8E7BE2200581A99FFAC6E42FAD510`). It adds ICMP-filtering
+TCP/DNS fallback, filtered-MTU comparison and per-target profiles/overrides. The installed product may
+still be older until upgraded. The 24-hour soak/v2 cutover remain pending. Earlier releases are
+superseded.
 
 ### Path diagnostics: ICMP MTR, PMTUD and TCP timing implemented
 
@@ -39,9 +40,10 @@ and explicit clear/path-mtu-found/blackhole/unreachable classification (IPv4 28-
 IPv6 explicitly rejected for now). The cooldown service and MTU search are implemented; wiring the
 callback into the live v2 evaluator and route-change annotations remain.
 
-TASK-076 covers the next correction: ICMP-filtering fallback to bounded TCP/DNS evidence, silent-hop
-preservation, filtered-MTU comparison (DF vs non-DF), clean/noisy trigger profiles and per-target
-`alert_overrides_json` via migration 0006.
+TASK-076 is implemented: silent ICMP traces attach bounded TCP/DNS fallback evidence; PMTUD compares
+DF with non-DF and classifies `icmp-filtered`; profile/overrides live in
+`targets.auto_trace_profile`/`alert_overrides_json` (migration 0006), are applied by the evaluator,
+and are editable in the target form. Manual noisy-link/upstream-outage field simulation remains.
 
 ### Version 2: tooling and APIs landed; 24h soak/cutover pending
 

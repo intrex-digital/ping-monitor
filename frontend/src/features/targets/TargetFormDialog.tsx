@@ -31,6 +31,10 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
   const [dfFlag, setDfFlag] = useState(target?.df_flag ?? false)
   const [dscp, setDscp] = useState(String(target?.dscp ?? 0))
   const [dnsCheck, setDnsCheck] = useState(target?.dns_check_enabled ?? false)
+  const [profile, setProfile] = useState(target?.auto_trace_profile ?? 'default')
+  const [overrides, setOverrides] = useState(
+    JSON.stringify(target?.alert_overrides_json ?? {}, null, 2),
+  )
   const [enabled, setEnabled] = useState(target?.enabled ?? true)
   const [error, setError] = useState<string | null>(null)
 
@@ -43,10 +47,12 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
     setError(null)
 
     let parsedTags: Record<string, unknown>
+    let parsedOverrides: Record<string, unknown>
     try {
       parsedTags = JSON.parse(tags || '{}') as Record<string, unknown>
+      parsedOverrides = JSON.parse(overrides || '{}') as Record<string, unknown>
     } catch {
-      setError('Tags must be valid JSON.')
+      setError('Tags and alert overrides must be valid JSON.')
       return
     }
 
@@ -64,6 +70,8 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
       df_flag: dfFlag,
       dscp: Number(dscp),
       dns_check_enabled: dnsCheck,
+      auto_trace_profile: profile,
+      alert_overrides_json: parsedOverrides,
       enabled,
     }
 
@@ -170,21 +178,44 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
         />
 
         <div className="grid grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1 text-label font-medium text-ink">
+            Alert profile
+            <select
+              className={SELECT}
+              value={profile}
+              onChange={(event) => setProfile(event.target.value as 'default' | 'clean' | 'noisy')}
+            >
+              <option value="default">Default</option>
+              <option value="clean">Clean / low jitter</option>
+              <option value="noisy">Noisy WAN / wireless</option>
+            </select>
+          </label>
           <Input
             label="DSCP (0-63)"
             inputMode="numeric"
             value={dscp}
             onChange={(event) => setDscp(event.target.value)}
           />
-          <label className="flex items-center gap-2 self-end pb-2 text-body">
-            <input
-              type="checkbox"
-              checked={dnsCheck}
-              onChange={(event) => setDnsCheck(event.target.checked)}
-            />
-            DNS timing
-          </label>
         </div>
+
+        <label className="flex flex-col gap-1 text-label font-medium text-ink">
+          Alert overrides (JSON, optional)
+          <textarea
+            className={`${SELECT} min-h-24 py-2 font-mono`}
+            value={overrides}
+            onChange={(event) => setOverrides(event.target.value)}
+            spellCheck={false}
+          />
+        </label>
+
+        <label className="flex items-center gap-2 text-body">
+          <input
+            type="checkbox"
+            checked={dnsCheck}
+            onChange={(event) => setDnsCheck(event.target.checked)}
+          />
+          DNS timing
+        </label>
 
         <label className="flex items-center gap-2 text-body">
           <input

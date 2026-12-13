@@ -28,6 +28,8 @@ class TargetRead(BaseModel):
     df_flag: bool
     dscp: int
     dns_check_enabled: bool
+    auto_trace_profile: Literal["default", "clean", "noisy"] = "default"
+    alert_overrides_json: dict[str, object] = Field(default_factory=dict)
     enabled: bool
     created_at: datetime
     updated_at: datetime
@@ -47,6 +49,8 @@ class TargetWrite(BaseModel):
     df_flag: bool = False
     dscp: int = Field(default=0, ge=0, le=63)
     dns_check_enabled: bool = False
+    auto_trace_profile: Literal["default", "clean", "noisy"] = "default"
+    alert_overrides_json: dict[str, object] = Field(default_factory=dict)
     enabled: bool = True
 
     @model_validator(mode="after")
@@ -72,6 +76,8 @@ class TargetUpdate(BaseModel):
     df_flag: bool | None = None
     dscp: int | None = Field(default=None, ge=0, le=63)
     dns_check_enabled: bool | None = None
+    auto_trace_profile: Literal["default", "clean", "noisy"] | None = None
+    alert_overrides_json: dict[str, object] | None = None
     enabled: bool | None = None
 
 

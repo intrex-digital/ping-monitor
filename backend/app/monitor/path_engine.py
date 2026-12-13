@@ -107,6 +107,7 @@ class PmtudPoint:
     error: str | None = None
     rtt_ms: float | None = None
     wire_mtu: int | None = None
+    df: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,7 +249,7 @@ class PathEngine:
         points: list[PmtudPoint] = []
         timeout_seen = False
 
-        async def probe(payload: int) -> PmtudPoint | None:
+        async def probe(payload: int, *, df: bool = True) -> PmtudPoint | None:
             nonlocal timeout_seen
             if len(points) >= budget:
                 return None
@@ -258,7 +259,7 @@ class PathEngine:
                 timeout_ms=self._timeout_ms,
                 ttl=128,
                 payload_bytes=payload,
-                df=True,
+                df=df,
             )
             if result.outcome is PingOutcome.REPLY:
                 outcome = "ok"
@@ -276,6 +277,7 @@ class PathEngine:
                 error=result.error,
                 rtt_ms=result.rtt_ms,
                 wire_mtu=payload + header_bytes,
+                df=df,
             )
             points.append(point)
             return point
@@ -294,6 +296,17 @@ class PathEngine:
 
         min_point = await probe(low_payload)
         if min_point is None or min_point.result != "ok":
+            non_df = await probe(low_payload, df=False)
+            if non_df is not None and non_df.result == "ok":
+                return PmtudResult(
+                    address=address,
+                    points=tuple(points),
+                    path_mtu=None,
+                    blackhole=False,
+                    classification="icmp-filtered",
+                    header_bytes=header_bytes,
+                    probes=len(points),
+                )
             return PmtudResult(
                 address=address,
                 points=tuple(points),

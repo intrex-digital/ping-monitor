@@ -41,6 +41,10 @@ class Target(Base):
         CheckConstraint("timeout_ms BETWEEN 50 AND 60000", name="timeout"),
         CheckConstraint("payload_bytes BETWEEN 0 AND 65507", name="payload"),
         CheckConstraint("dscp BETWEEN 0 AND 63", name="dscp"),
+        CheckConstraint(
+            "auto_trace_profile IN ('default','clean','noisy')",
+            name="auto_trace_profile",
+        ),
         PrimaryKeyConstraint("id"),
         Index("ix_targets_enabled_name", "enabled", "name"),
         Index(
@@ -82,6 +86,12 @@ class Target(Base):
     dscp: Mapped[int] = mapped_column(SmallInteger, server_default="0", nullable=False)
     dns_check_enabled: Mapped[bool] = mapped_column(
         Boolean, server_default=text("false"), nullable=False
+    )
+    auto_trace_profile: Mapped[str] = mapped_column(
+        String(8), server_default="default", nullable=False
+    )
+    alert_overrides_json: Mapped[dict[str, object]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb"), nullable=False
     )
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(

@@ -1,4 +1,4 @@
-﻿"""Tests for ICMP MTR and PMTUD path diagnostics."""
+"""Tests for ICMP MTR and PMTUD path diagnostics."""
 
 import asyncio
 
@@ -69,6 +69,23 @@ def test_mtr_builds_hops_and_flags_probable_rate_limit() -> None:
     assert len(result.path_hash) == 64
 
 
+def test_a_silent_hop_is_retained_and_the_trace_continues() -> None:
+    probe = ScriptedPathProbe(
+        {
+            1: [PingResult.timeout()],
+            2: [PingResult.reply(8.0, address="10.0.0.2", status=IP_SUCCESS)],
+        }
+    )
+    result = run(
+        PathEngine(probe, probes_per_hop=1, interval_seconds=0, enrich=False).trace("10.0.0.2")
+    )
+
+    assert [hop.hop_num for hop in result.hops] == [1, 2]
+    assert result.hops[0].recv_count == 0
+    assert result.hops[0].hop_ips == ()
+    assert result.reached is True
+
+
 def test_udp_path_mode_reports_capability_instead_of_hanging() -> None:
     engine = PathEngine(ScriptedPathProbe({}), enrich=False)
     with pytest.raises(PathCapabilityError, match="raw-socket"):
@@ -134,6 +151,27 @@ def test_pmtud_reports_unreachable_when_minimum_fails() -> None:
 
     assert result.classification == "unreachable"
     assert result.path_mtu is None
+
+
+class FilteredMtuProbe:
+    def ping(
+        self,
+        address: str,
+        *,
+        timeout_ms: int,
+        ttl: int | None,
+        payload_bytes: int,
+        df: bool,
+    ) -> PingResult:
+        return PingResult.timeout() if df else PingResult.reply(1.0, address=address)
+
+
+def test_pmtud_marks_icmp_filtered_when_df_fails_but_non_df_passes() -> None:
+    result = run(PathEngine(FilteredMtuProbe(), enrich=False).pmtud("10.0.0.1"))
+
+    assert result.classification == "icmp-filtered"
+    assert result.path_mtu is None
+    assert any(point.df is False and point.result == "ok" for point in result.points)
 
 
 def test_pmtud_rejects_ipv6_instead_of_using_ipv4_overhead() -> None:

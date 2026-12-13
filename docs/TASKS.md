@@ -207,8 +207,11 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
   MTU search are documented; implementation uses a persisted 10-minute cooldown, incident linkage and
   a ≤10-probe IPv4 DF search (ADR-030/031). Auto-trace service/cooldown/MTU search are implemented;
   wiring the callback into the live v2 evaluator and route-change annotations remain.*
-- [ ] **TASK-076** ICMP-filtering fallback and tuning controls: TCP/DNS escalation on 100% ICMP
+- [x] **TASK-076** ICMP-filtering fallback and tuning controls: TCP/DNS escalation on 100% ICMP
   silence, silent-hop preservation, filtered-MTU comparison, clean/noisy profiles and per-target
-  `alert_overrides_json`, plus noisy-link/upstream-outage verification.
+  `alert_overrides_json`, plus noisy-link/upstream-outage verification. *Done: fallback evidence in
+  diagnostic job summaries, `icmp-filtered` MTU class, target profile/override fields migration 0006,
+  evaluator effective thresholds, target form controls. Noisy-link/upstream-outage field simulation
+  remains a manual check.*
 
 Design: `PATH-DIAGNOSTICS.md`; ADR-026…029.

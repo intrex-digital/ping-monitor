@@ -33,6 +33,7 @@ from app.models import (
     TargetHealthEvent,
     TargetState,
 )
+from app.monitor.tuning import effective_trigger
 
 FLAP_WINDOW = timedelta(hours=1)
 DOWN_RULE_METRIC = "consecutive_timeouts"
@@ -97,7 +98,7 @@ class AlertEvaluator:
             return EvaluationReport(0, len(rules), 0, 0, 0, 0)
 
         opened = updated = resolved = suppressed = 0
-        max_window = max(rule.window_seconds for rule in rules)
+        max_window = max(max(rule.window_seconds for rule in rules), 300)
         for target in targets:
             maintenance = await self._maintenance_active(session, target, moment)
             baseline = None
@@ -152,7 +153,15 @@ class AlertEvaluator:
         maintenance: bool,
         now: datetime,
     ) -> tuple[int, int, int, int]:
-        metric = _metric(rule, samples, flap_count=flap_count, now=now)
+        effective = effective_trigger(target, rule)
+        metric = _metric(
+            rule,
+            samples,
+            flap_count=flap_count,
+            now=now,
+            window_seconds=effective.window_seconds,
+            min_samples=effective.min_samples,
+        )
         if not metric.eligible or metric.value is None:
             return 0, 0, 0, 0
 
@@ -165,14 +174,14 @@ class AlertEvaluator:
             )
             session.add(state)
 
-        threshold = float(rule.threshold_value)
-        if rule.baseline_multiplier is not None and baseline is not None:
-            threshold = max(threshold, float(rule.baseline_multiplier) * baseline.p50_us)
+        threshold = effective.threshold
+        if effective.baseline_multiplier is not None and baseline is not None:
+            threshold = max(threshold, effective.baseline_multiplier * baseline.p50_us)
         triggered = _compare(metric.value, rule.operator, threshold)
         if rule.metric == DOWN_RULE_METRIC:
             triggered = metric.value >= threshold or (
-                _window_loss(samples, rule.window_seconds, now) >= 95
-                and _window_count(samples, rule.window_seconds, now) >= 10
+                _window_loss(samples, effective.window_seconds, now) >= 95
+                and _window_count(samples, effective.window_seconds, now) >= 10
             )
 
         state.last_value = _decimal(metric.value)
@@ -186,7 +195,7 @@ class AlertEvaluator:
             state.clear_since = None
             due = (
                 rule.metric in {DOWN_RULE_METRIC, "flap_count_1h"}
-                or (now - state.condition_since).total_seconds() >= rule.window_seconds
+                or (now - state.condition_since).total_seconds() >= effective.window_seconds
             )
             if incident is not None:
                 self._update_incident(incident, metric, rule)
@@ -231,7 +240,7 @@ class AlertEvaluator:
             state.condition_since = None
             clear_ok = True
             if rule.metric == DOWN_RULE_METRIC:
-                clear_ok = metric.trailing_oks >= int(rule.threshold_value)
+                clear_ok = metric.trailing_oks >= int(effective.threshold)
             if incident is not None:
                 if not clear_ok:
                     state.clear_since = None
@@ -457,15 +466,23 @@ class AlertEvaluator:
 
 
 def _metric(
-    rule: AlertRule, samples: list[ProbeSample], *, flap_count: int, now: datetime
+    rule: AlertRule,
+    samples: list[ProbeSample],
+    *,
+    flap_count: int,
+    now: datetime,
+    window_seconds: int | None = None,
+    min_samples: int | None = None,
 ) -> Metric:
-    window = _window(samples, rule.window_seconds, now)
+    seconds = window_seconds if window_seconds is not None else rule.window_seconds
+    minimum = min_samples if min_samples is not None else rule.min_samples
+    window = _window(samples, seconds, now)
     if rule.metric == DOWN_RULE_METRIC:
         trailing = _trailing_losses(samples)
         return Metric(
             value=float(trailing),
             sample_count=len(window),
-            eligible=len(window) >= rule.min_samples,
+            eligible=len(window) >= minimum,
             trailing_oks=_trailing_oks(samples),
         )
 
@@ -481,18 +498,18 @@ def _metric(
         sample.rtt_us for sample in window if sample.status == 0 and sample.rtt_us is not None
     ]
     if rule.metric == "loss_pct":
-        if sent < rule.min_samples:
+        if sent < minimum:
             return Metric(None, sent, False)
         loss = (sent - len(successes)) / sent * 100.0
         return Metric(loss, sent, True)
 
     if rule.metric == "rtt_p95_us":
-        if len(successes) < rule.min_samples:
+        if len(successes) < minimum:
             return Metric(None, len(successes), False)
         return Metric(_percentile(successes, 0.95), len(successes), True)
 
     if rule.metric == "jitter_us":
-        if len(successes) < max(2, rule.min_samples):
+        if len(successes) < max(2, minimum):
             return Metric(None, len(successes), False)
         value = _jitter(successes)
         return Metric(value, len(successes), True)

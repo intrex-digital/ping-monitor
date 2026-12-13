@@ -28,6 +28,8 @@ export interface Target {
   readonly df_flag: boolean
   readonly dscp: number
   readonly dns_check_enabled: boolean
+  readonly auto_trace_profile: 'default' | 'clean' | 'noisy'
+  readonly alert_overrides_json: Record<string, unknown>
   readonly enabled: boolean
   readonly created_at: string
   readonly updated_at: string
@@ -54,6 +56,8 @@ export interface TargetInput {
   df_flag?: boolean
   dscp?: number
   dns_check_enabled?: boolean
+  auto_trace_profile?: 'default' | 'clean' | 'noisy'
+  alert_overrides_json?: Record<string, unknown>
   enabled?: boolean
 }
 

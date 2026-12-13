@@ -19,8 +19,8 @@ explicit capability error on this worker, and evaluator auto-capture/route annot
 | UDP/TCP hop discovery | explicit capability error on the local ICMP worker |
 | Auto-trace cooldown/dedup/suppression service and job trigger fields | complete |
 | Bounded binary/step PMTUD and IPv6 rejection | complete |
-| ICMP-filtering protocol escalation and filtered MTU comparison | in progress |
-| Profile presets and per-target alert overrides | in progress |
+| ICMP-filtering protocol escalation and filtered MTU comparison | complete |
+| Profile presets and per-target alert overrides | complete |
 | Auto-capture wired to the live evaluator, route-change annotation, MTU finding | pending (TASK-075) |
 
 ## 1. Problem

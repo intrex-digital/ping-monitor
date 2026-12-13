@@ -16,6 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.database import session_scope
 from app.models import DiagnosticJob, Target, TraceHop, TraceRun
 from app.monitor.path_engine import PathEngine, PathRun
+from app.monitor.tuning import auto_trace_cooldown
+from app.network.dns_lookup import lookup_name
+from app.network.results import PingOutcome
 
 logger = logging.getLogger(__name__)
 
@@ -89,20 +92,25 @@ class PathDiagnosticsService:
         reason: str,
         maintenance: bool = False,
         upstream_down: bool = False,
-        cooldown_seconds: int = 600,
+        cooldown_seconds: int | None = None,
     ) -> StartedDiagnostic | None:
         """Capture one MTR for an anomaly if cooldown/dedup/suppression allow it."""
         if maintenance or upstream_down or target_id in self._active_targets:
             return None
         async with session_scope(self._session_factory) as session:
+            target = await session.get(Target, target_id)
+            if target is None:
+                raise DiagnosticError(f"target {target_id} does not exist")
+            cooldown = (
+                cooldown_seconds if cooldown_seconds is not None else auto_trace_cooldown(target)
+            )
             recent = await session.scalar(
                 select(DiagnosticJob)
                 .where(
                     DiagnosticJob.target_id == target_id,
                     DiagnosticJob.worker_id == worker_id,
                     DiagnosticJob.triggered_by == "auto_rule",
-                    DiagnosticJob.created_at
-                    >= datetime.now(UTC) - timedelta(seconds=cooldown_seconds),
+                    DiagnosticJob.created_at >= datetime.now(UTC) - timedelta(seconds=cooldown),
                 )
                 .order_by(DiagnosticJob.created_at.desc())
                 .limit(1)
@@ -254,6 +262,9 @@ class PathDiagnosticsService:
 
         await self._save_hops(run_id, result)
         await self._finish_run(run_id, status="completed", path_hash=result.path_hash)
+        fallback: dict[str, object] | None = None
+        if not result.reached:
+            fallback = await self._fallback_evidence(target_id, address)
         await self._set_job(
             job_id,
             status="completed",
@@ -263,8 +274,44 @@ class PathDiagnosticsService:
                 "reached": result.reached,
                 "hops": len(result.hops),
                 "path_hash": result.path_hash,
+                "fallback": fallback,
             },
         )
+
+    async def _fallback_evidence(self, target_id: int, address: str) -> dict[str, object]:
+        """When ICMP is silent, attach bounded TCP/DNS reachability evidence."""
+        async with session_scope(self._session_factory) as session:
+            target = await session.get(Target, target_id)
+            host = target.host_or_ip if target is not None else address
+            configured = target.port if target is not None else None
+
+        lookup = await asyncio.to_thread(lookup_name, host)
+        ports = [configured] if configured is not None else [443, 80, 22]
+        attempts: list[dict[str, object]] = []
+        for port in [port for port in ports if port is not None][:3]:
+            timing = await self._engine.tcp_timing(address, port=port, timeout_ms=1500)
+            attempts.append(
+                {
+                    "port": port,
+                    "outcome": timing.result.outcome.value,
+                    "rtt_ms": timing.result.rtt_ms,
+                    "error": timing.result.error,
+                }
+            )
+            if timing.result.outcome is PingOutcome.REPLY:
+                return {
+                    "kind": "tcp",
+                    "port": port,
+                    "syn_to_syn_ack_ms": timing.result.rtt_ms,
+                    "dns": lookup.addresses,
+                    "attempts": attempts,
+                }
+        return {
+            "kind": "dns" if lookup.addresses else "none",
+            "dns": lookup.addresses,
+            "dns_error": lookup.error,
+            "attempts": attempts,
+        }
 
     async def _run_pmtud(self, job_id: int, target_id: int, address: str) -> None:
         try:
@@ -290,6 +337,7 @@ class PathDiagnosticsService:
                         "error": point.error,
                         "rtt_ms": point.rtt_ms,
                         "wire_mtu": point.wire_mtu,
+                        "df": point.df,
                     }
                     for point in result.points
                 ],
