@@ -1,8 +1,9 @@
 """The public, read-only status view.
 
-Anyone who can reach the machine's HTTP port can open `/view` and see whether the monitored hosts
-are up. The endpoint returns only the description, address, state and latency — never notes, groups,
-credentials or settings, and it cannot change anything. Host management stays behind the session.
+Anyone who can reach the machine's HTTP port can open `/` and see whether the hosts added on the
+Console are up. Targets created in the advanced Targets section stay private until an explicit
+cutover. The endpoint returns only the description, address, state and latency - never notes,
+groups, credentials or settings, and it cannot change anything.
 """
 
 from datetime import UTC, datetime
@@ -13,7 +14,6 @@ from pydantic import BaseModel, ConfigDict
 
 from app.monitor.live import HostStatus
 from app.services.hosts import HostService
-from app.services.targets import TargetService
 
 router = APIRouter(prefix="/view", tags=["view"])
 
@@ -49,35 +49,8 @@ def _engine_statuses(request: Request) -> dict[int, HostStatus]:
 
 @router.get("", response_model=PublicSnapshot, summary="Public read-only host status")
 async def public_status(request: Request) -> PublicSnapshot:
-    """The status of every target, without a session and without any management surface."""
+    """The status of hosts added on the Console, without a session or management surface."""
     at = datetime.now(UTC)
-    target_service = getattr(request.app.state, "targets", None)
-    if target_service is not None:
-        try:
-            summaries = await cast(TargetService, target_service).list_targets()
-        except Exception:
-            summaries = []
-        if summaries:
-            return PublicSnapshot(
-                at=at,
-                hosts=[
-                    PublicHost(
-                        id=row.target.id,
-                        description=row.target.name,
-                        host=row.target.host_or_ip,
-                        state="paused"
-                        if not row.target.enabled
-                        else (row.state.health_state if row.state is not None else "unknown"),
-                        rtt_ms=None
-                        if row.state is None or row.state.last_rtt_us is None
-                        else row.state.last_rtt_us / 1000.0,
-                        loss_percent=row.loss_10m or 0.0,
-                        state_since=None if row.state is None else row.state.state_since,
-                    )
-                    for row in summaries
-                ],
-            )
-
     hosts = getattr(request.app.state, "hosts", None)
     if hosts is None:
         return PublicSnapshot(at=at, hosts=[])

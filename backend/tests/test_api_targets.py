@@ -126,9 +126,7 @@ async def test_target_crud_state_series_samples_and_public_view(api) -> None:
 
     public = client.get("/api/view")
     assert public.status_code == 200
-    public_row = next(item for item in public.json()["hosts"] if item["id"] == target_id)
-    assert public_row["state"] == "degraded"
-    assert public_row["rtt_ms"] == 42.0
+    assert all(item["description"] != "api-target" for item in public.json()["hosts"])
 
     updated = client.patch(
         f"/api/targets/{target_id}",
