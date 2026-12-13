@@ -57,6 +57,22 @@ def test_an_expired_ttl_reply_names_the_router_for_traceroute() -> None:
     assert "IP_TTL_EXPIRED_TRANSIT" in (result.error or "")
 
 
+def test_an_expired_ttl_reply_keeps_its_round_trip_time() -> None:
+    router = ipaddress.IPv4Address("10.0.0.254")
+    result = icmp.result_from_reply(LOOPBACK, make_reply(11013, round_trip_time=7, address=router))
+
+    assert result.outcome is PingOutcome.ERROR
+    assert result.rtt_ms == 7
+
+
+def test_a_zero_rtt_error_uses_the_measured_round_trip() -> None:
+    router = ipaddress.IPv4Address("10.0.0.254")
+    result = icmp.result_from_reply(LOOPBACK, make_reply(11013, address=router), measured_ms=4.25)
+
+    assert result.outcome is PingOutcome.ERROR
+    assert result.rtt_ms == 4.25
+
+
 @pytest.mark.parametrize("status", [11002, 11003, 11050])
 def test_an_error_status_becomes_an_error_naming_the_status(status: int) -> None:
     result = icmp.result_from_reply(LOOPBACK, make_reply(status))

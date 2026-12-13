@@ -11,6 +11,7 @@ keep hundreds of echoes in flight.
 
 import ctypes
 import ipaddress
+import time
 from ctypes import wintypes
 from typing import Final
 
@@ -111,20 +112,28 @@ def _reply_address(value: int) -> str | None:
     return str(ipaddress.IPv4Address(int(value).to_bytes(4, "little")))
 
 
-def result_from_reply(destination: ipaddress.IPv4Address, reply: _IcmpEchoReply) -> PingResult:
+def result_from_reply(
+    destination: ipaddress.IPv4Address,
+    reply: _IcmpEchoReply,
+    *,
+    measured_ms: float | None = None,
+) -> PingResult:
     """Turn the echo reply structure into the result the rest of the application understands.
 
     `reply.address` is the responder, which for a hop-limited probe is the router rather than the
     destination. Traceroute needs that address, otherwise an expired-TTL response has no hop to
-    show.
+    show. Windows may report zero for the API round-trip field on an error reply; in that case the
+    wall-clock measurement supplied by the caller is used.
     """
     status = reply.status
     outcome = outcome_for_status(status)
     responder = _reply_address(reply.address)
+    reported_ms = float(reply.round_trip_time)
+    rtt_ms = reported_ms if reported_ms > 0 else measured_ms
 
     if outcome is PingOutcome.REPLY:
         return PingResult.reply(
-            float(reply.round_trip_time),
+            rtt_ms if rtt_ms is not None else 0.0,
             address=responder or str(destination),
             status=status,
         )
@@ -134,6 +143,7 @@ def result_from_reply(destination: ipaddress.IPv4Address, reply: _IcmpEchoReply)
         f"{describe_status(status)} from {responder or destination}",
         address=responder,
         status=status,
+        rtt_ms=rtt_ms if responder is not None else None,
     )
 
 
@@ -141,6 +151,8 @@ def result_after_failed_send(
     destination: ipaddress.IPv4Address,
     reply: _IcmpEchoReply,
     error: int,
+    *,
+    measured_ms: float | None = None,
 ) -> PingResult:
     """Interpret a send that returned no replies.
 
@@ -149,7 +161,7 @@ def result_after_failed_send(
     left untouched is the error the reason the request never went out.
     """
     if reply.status:
-        return result_from_reply(destination, reply)
+        return result_from_reply(destination, reply, measured_ms=measured_ms)
 
     if error == _ERROR_TIMEOUT:
         return PingResult.timeout()
@@ -192,6 +204,7 @@ def send_echo(
             options_data=None,
         )
 
+    started = time.perf_counter()
     replies = library.IcmpSendEcho(
         handle,
         to_ipaddr(destination),
@@ -202,13 +215,17 @@ def send_echo(
         len(reply_buffer),
         timeout_ms,
     )
+    measured_ms = round((time.perf_counter() - started) * 1000, 2)
 
     if replies == 0:
         return result_after_failed_send(
-            destination, _reply_from_buffer(reply_buffer), ctypes.get_last_error()
+            destination,
+            _reply_from_buffer(reply_buffer),
+            ctypes.get_last_error(),
+            measured_ms=measured_ms,
         )
 
-    return result_from_reply(destination, _reply_from_buffer(reply_buffer))
+    return result_from_reply(destination, _reply_from_buffer(reply_buffer), measured_ms=measured_ms)
 
 
 class IcmpPinger:

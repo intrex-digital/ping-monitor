@@ -48,10 +48,25 @@ class PingResult:
 
     @classmethod
     def failed(
-        cls, error: str, *, address: str | None = None, status: int | None = None
+        cls,
+        error: str,
+        *,
+        address: str | None = None,
+        status: int | None = None,
+        rtt_ms: float | None = None,
     ) -> "PingResult":
-        """The request could not be completed; `error` says why."""
-        return cls(outcome=PingOutcome.ERROR, error=error, address=address, status=status)
+        """The request could not be completed; `error` says why.
+
+        A TTL-expired reply is an ERROR for outcome purposes but still has a useful round-trip
+        time, so an error may carry `rtt_ms` for traceroute/pathping.
+        """
+        return cls(
+            outcome=PingOutcome.ERROR,
+            error=error,
+            address=address,
+            status=status,
+            rtt_ms=rtt_ms,
+        )
 
     @property
     def is_reply(self) -> bool:

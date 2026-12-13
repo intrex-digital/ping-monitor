@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 13 December 2026
-**Version:** 1.7.4
+**Version:** 1.7.5
 
 ## Current Status
 
@@ -17,12 +17,12 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.7.4` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.7.4` with `PingMonitor-Setup.exe`
-(78,673,360 bytes, SHA-256
-`09735CF448E25FEEAE72229FE18F22BC3057457F143BA45278FA6B1439B5F8BD`). It adds theme-aware
-scrollbars and rounded, scroll-contained dialogs. The installed product may still be older until
-upgraded. The 24-hour soak/v2 cutover remain pending. Earlier releases are superseded.
+**Release state:** `v1.7.5` is published at
+`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.7.5` with `PingMonitor-Setup.exe`
+(78,683,429 bytes, SHA-256
+`8286DE470BC97D8BC9A746F5D275D4C3AA1243CD052304F57EE43D7653C10B10`). It keeps RTT on TTL-expired
+traceroute/pathping hops. The installed product may still be older until upgraded. The 24-hour
+soak/v2 cutover remain pending. Earlier releases are superseded.
 
 ### Path diagnostics: ICMP MTR, PMTUD and TCP timing implemented
 
