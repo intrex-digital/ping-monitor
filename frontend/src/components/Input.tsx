@@ -40,12 +40,12 @@ export function Input({ label, error, hint, id, className, ...rest }: InputProps
         {...rest}
       />
       {hint && !error ? (
-        <p id={hintId} className="text-label text-muted">
+        <p id={hintId} className="text-table text-muted">
           {hint}
         </p>
       ) : null}
       {error ? (
-        <p id={errorId} className="text-label text-danger">
+        <p id={errorId} className="text-table text-danger">
           {error}
         </p>
       ) : null}

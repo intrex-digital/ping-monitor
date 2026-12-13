@@ -71,7 +71,7 @@ function TopBarFrame({ home, right, sections = false }: FrameProps) {
                   `${LINK} ${isActive ? 'bg-background font-medium text-primary' : 'text-ink'}`
                 }
               >
-                <destination.icon aria-hidden="true" className="size-4" />
+                <destination.icon aria-hidden="true" className="size-[18px] text-accent" />
                 {destination.label}
               </NavLink>
             ))}
@@ -126,7 +126,7 @@ export function AdminTopBar() {
             onClick={handleSignOut}
             title="Sign out"
           >
-            <LogOut aria-hidden="true" className="size-4" />
+            <LogOut aria-hidden="true" className="size-[18px]" />
             <span className="sr-only">Sign out</span>
           </button>
         </>
@@ -143,7 +143,7 @@ export function PublicTopBar() {
       right={
         <Link
           to="/console"
-          className="inline-flex h-9 items-center rounded-control bg-primary px-3 text-body font-medium text-white hover:bg-primary-hover"
+          className="inline-flex h-9 items-center rounded-control bg-primary px-3 text-body font-medium text-on-primary hover:bg-primary-hover"
         >
           Go to Console
         </Link>

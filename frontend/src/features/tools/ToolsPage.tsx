@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+﻿import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
@@ -276,7 +276,7 @@ export function ToolsPage() {
           <label className="flex min-w-56 flex-col gap-1 text-label font-medium text-ink">
             Target
             <select
-              className="h-10 rounded-control border border-control-border bg-surface px-3 text-body"
+              className="h-9 rounded-control border border-control-border bg-surface px-3 text-body"
               value={pathTargetId}
               onChange={(event) =>
                 setPathTargetId(event.target.value === '' ? '' : Number(event.target.value))
@@ -342,7 +342,7 @@ export function ToolsPage() {
           </div>
         ) : null}
         {pathJob.data?.output_summary && pathJob.data.tool_type !== 'mtr' ? (
-          <pre className="mt-3 max-h-64 overflow-auto rounded-control bg-background p-3 font-mono text-label">
+          <pre className="mt-3 max-h-64 overflow-auto rounded-control bg-background p-3 font-mono text-code">
             {JSON.stringify(pathJob.data.output_summary, null, 2)}
           </pre>
         ) : null}
@@ -504,7 +504,7 @@ export function ToolsPage() {
                 </div>
               ) : null}
 
-              <pre className="max-h-96 overflow-auto rounded-control bg-background p-3 font-mono text-body">
+              <pre className="max-h-96 overflow-auto rounded-control bg-background p-3 font-mono text-code">
                 {visible.map(({ event, text }) => (
                   <div
                     key={`${event.run_id}-${String(event.event)}-${String(event.sequence ?? event.hop ?? '')}-${event.at ?? ''}`}

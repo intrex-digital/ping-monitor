@@ -58,7 +58,7 @@ export function TargetsPage() {
               setFormOpen(true)
             }}
           >
-            <Plus aria-hidden="true" className="size-4" />
+            <Plus aria-hidden="true" className="size-[18px]" />
             Add target
           </Button>
         </div>

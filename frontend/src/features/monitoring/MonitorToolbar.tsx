@@ -1,4 +1,4 @@
-import { Download, FolderOpen, Plus, RotateCcw, Search } from 'lucide-react'
+﻿import { Download, FolderOpen, Plus, RotateCcw, Search } from 'lucide-react'
 
 import { EXPORT_FILE_URL } from '@/services/hosts'
 
@@ -33,14 +33,14 @@ export function MonitorToolbar({
         <span className="sr-only">Search by host or description</span>
         <Search
           aria-hidden="true"
-          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+          className="pointer-events-none absolute left-3 top-1/2 size-[18px] -translate-y-1/2 text-muted"
         />
         <input
           type="search"
           value={search}
           onChange={(event) => onSearch(event.target.value)}
           placeholder="Search by host or description..."
-          className="h-10 w-full rounded-control border border-control-border bg-surface pl-9 pr-3 text-body text-ink placeholder:text-muted"
+          className="h-9 w-full rounded-control border border-control-border bg-surface pl-9 pr-3 text-body text-ink placeholder:text-muted"
         />
       </label>
 
@@ -48,17 +48,17 @@ export function MonitorToolbar({
         <button
           type="button"
           onClick={onAdd}
-          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-control bg-primary px-4 text-body font-medium text-white hover:bg-primary-hover"
+          className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-control bg-primary px-4 text-body font-medium text-on-primary hover:bg-primary-hover"
         >
-          <Plus aria-hidden="true" className="size-4" />
+          <Plus aria-hidden="true" className="size-[18px]" />
           {addLabel}
         </button>
         <button type="button" onClick={onImport} className={`${secondary} w-full`}>
-          <FolderOpen aria-hidden="true" className="size-4" />
+          <FolderOpen aria-hidden="true" className="size-[18px]" />
           Import
         </button>
         <a href={EXPORT_FILE_URL} download className={`${secondary} w-full`}>
-          <Download aria-hidden="true" className="size-4" />
+          <Download aria-hidden="true" className="size-[18px]" />
           Export
         </a>
         <button
@@ -67,7 +67,7 @@ export function MonitorToolbar({
           disabled={resettingAll}
           className={`${secondary} w-full`}
         >
-          <RotateCcw aria-hidden="true" className="size-4" />
+          <RotateCcw aria-hidden="true" className="size-[18px]" />
           {resettingAll ? 'Resetting...' : 'Reset All Ping Stats'}
         </button>
       </div>

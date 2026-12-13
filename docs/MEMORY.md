@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 13 December 2026
-**Version:** 1.6.4
+**Version:** 1.7.0
 
 ## Current Status
 
@@ -17,12 +17,13 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.6.4` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.6.4` with `PingMonitor-Setup.exe`
-(78,632,876 bytes, SHA-256
-`C773C17AA55C670D8AE2761275896F34DF72CD51FD63C36C204244AFBAAF0F93`). It restricts the public
-status page to Console hosts, not advanced Targets. The installed product may still be older until
-upgraded. The 24-hour soak/v2 cutover remain pending. Earlier releases are superseded.
+**Release state:** `v1.7.0` is published at
+`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.7.0` with `PingMonitor-Setup.exe`
+(78,679,520 bytes, SHA-256
+`BD90535D01D362802D9576BBD896F60AA16496EC279578D64407C8A09220DADC`). It applies the indigo design
+tokens, bundled JetBrains Mono, light/dark themes and typography update. The installed product may
+still be older until upgraded. The 24-hour soak/v2 cutover remain pending. Earlier releases are
+superseded.
 
 ### Path diagnostics: ICMP MTR, PMTUD and TCP timing implemented
 

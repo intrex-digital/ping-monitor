@@ -90,7 +90,7 @@ export function Dialog({ open, title, onClose, children, footer, size = 'md' }: 
           onClick={onClose}
           aria-label="Close"
         >
-          <X aria-hidden="true" className="size-4" />
+          <X aria-hidden="true" className="size-[18px]" />
         </button>
       </div>
       <div className="px-4 py-3">{children}</div>

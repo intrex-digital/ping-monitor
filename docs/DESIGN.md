@@ -9,12 +9,13 @@ Modern, minimal and professional. This is a monitoring tool, so a problem must b
 - Status comes first. Colour is used mainly to show state.
 - Data is dense but readable.
 - No decorative gradients, glass effects or heavy shadows.
-- One light theme in version 1.
+- Light and dark themes follow the operating system preference. Both use the same semantic tokens.
 
 ## Typography
 
 - **Interface:** Inter, bundled with the application so it works offline. Fallback: `Segoe UI, sans-serif`.
-- **IP addresses and tool output:** `Cascadia Mono, Consolas, monospace`.
+- **Logs, console output, IPs and paths:** JetBrains Mono, bundled with the application. Fallback:
+  `Cascadia Mono, Consolas, monospace`.
 - Use tabular numbers (`tabular-nums`) for latency and counts, so values do not shift as they update.
 
 | Use | Size / line height | Weight |
@@ -22,41 +23,45 @@ Modern, minimal and professional. This is a monitoring tool, so a problem must b
 | Page title | 24 / 32 px | 600 |
 | Section title | 18 / 28 px | 600 |
 | Summary number | 30 / 36 px | 600 |
-| Body and tables | 14 / 20 px | 400 |
-| Labels and helper text | 12 / 16 px | 500 |
+| Body | 14 / 20 px | 400 |
+| Table and helper text | 13 / 18 px | 400 |
+| Label | 12 / 16 px | 500 |
+| Code and logs | 13 / 20 px | 400, mono |
 
 ## Colors
 
-| Token | Value | Use |
-|---|---|---|
-| `primary` | `#3F7F8C` | Primary buttons, links, active navigation |
-| `primary-hover` | `#336A75` | Hover |
-| `accent` | `#3F7F8C` | Focus ring, chart line, highlights |
-| `background` | `#F8FAFC` | Page |
-| `surface` | `#FFFFFF` | Cards, tables, dialogs |
-| `border` | `#E2E8F0` | Card and table dividers |
-| `control-border` | `#64748B` | Inputs and checkboxes |
-| `text` | `#0F172A` | Main text |
-| `muted` | `#64748B` | Secondary text |
-| `grid-header` | `#3F7F8C` | Monitoring grid header |
-| `grid-stripe` | `#F4F7F8` | Every second monitoring row |
-| `grid-border` | `#C7D5DA` | Cell rules in the monitoring grid |
+Use these token names in code. Never write a raw colour in a component.
 
-`#3F7F8C` is 4.54:1 against white, so it is used for normal-size white-on-teal text; the darker
-`#336A75` hover is 6.07:1.
+| Token | Light | Dark |
+|---|---|---|
+| `primary` | `#4F46E5` | `#818CF8` |
+| `on-primary` | `#FFFFFF` | `#0F172A` |
+| `background` | `#F8FAFC` | `#0B1120` |
+| `surface` | `#FFFFFF` | `#111827` |
+| `border` | `#E2E8F0` | `#1F2937` |
+| `text` | `#0F172A` | `#E2E8F0` |
+| `muted` | `#64748B` | `#94A3B8` |
+| `success` | `#15803D` | `#4ADE80` |
+| `warning` | `#B45309` | `#FBBF24` |
+| `danger` | `#B91C1C` | `#F87171` |
+
+`#6366F1` is the brand accent, used for icons, charts and highlights. Buttons and links in the light
+theme use the darker `#4F46E5`, because white text on `#6366F1` falls just short of the accessibility
+contrast minimum. The dark theme uses `#818CF8` with dark `on-primary` text.
 
 ### Status colors
 
-| State | Text and icon | Background | Icon |
-|---|---|---|---|
-| Up | `#15803D` | `#F0FDF4` | Check circle |
-| Down | `#B91C1C` | `#FEF2F2` | X circle |
-| Warning (high latency or loss) | `#B45309` | `#FFFBEB` | Triangle |
-| Paused | `#475569` | `#F1F5F9` | Pause |
+| State | Text and icon | Background |
+|---|---|---|
+| Up | `success` | success tint |
+| Down | `danger` | danger tint |
+| Warning (high latency or loss) | `warning` | warning tint |
+| Paused | `muted` | paused tint |
 
 Always show the icon and the word with the colour. Never rely on colour alone.
 
-**Warning thresholds (defaults, configurable):** latency above 150 ms, or loss above 2% over the last 5 minutes. Down takes priority over Warning.
+**Warning thresholds (defaults, configurable):** latency above 150 ms, or loss above 2% over the last
+5 minutes. Down takes priority over Warning.
 
 ### Planned version 2: health states and alerts
 
@@ -78,9 +83,9 @@ None of these v2 controls is implemented in 1.1.x.
 ## Spacing and Shape
 
 - Spacing scale: 4, 8, 12, 16, 24, 32 px.
-- Card radius: **12px**. Buttons and inputs: **8px**. Badges: fully rounded.
-- Card padding: 16px, with a 1px border and a very light shadow.
-- Icons: Lucide, 16px in tables and buttons, 20px in navigation.
+- Card radius: **12px**, 1px border, 16px padding, no heavy shadow.
+- Buttons and inputs: **8px** radius, **36px** high (44px on touch screens).
+- Icons: Lucide, **18px**.
 
 ## Components
 
@@ -89,9 +94,9 @@ Height 36px (44px on touch screens), 14px medium text.
 
 | Variant | Style | Use |
 |---|---|---|
-| Primary | `primary` fill, white text | Main action, one per view |
-| Secondary | White, `control-border`, dark text | Other actions |
-| Destructive | `#B91C1C` fill, white text | Remove host, delete data |
+| Primary | `primary` fill, `on-primary` text | Main action, one per view |
+| Secondary | Surface, `control-border`, `text` | Other actions |
+| Destructive | `danger` fill, `on-primary` text | Remove host, delete data |
 | Ghost | No fill | Row actions |
 
 All buttons have hover, focus, disabled and loading states.
@@ -102,7 +107,7 @@ All buttons have hover, focus, disabled and loading states.
 - Keep entered values after an error.
 
 ### Tables
-- The monitoring grid has a muted-teal header, one thin rule per cell, alternating row tints and a
+- The monitoring grid has a primary header, one thin rule per cell, alternating row tints and a
   numbered first column.
 - Columns: `#`, Description, Host, Status, Latency, Sent, Received, Loss %, Last 10M Sent,
   Last 10M Received, Last 10M Loss %, Status Duration, Time, Action.
@@ -125,8 +130,9 @@ All buttons have hover, focus, disabled and loading states.
 ## Layout
 
 - One full-width top bar on every page: the **PingMonitor** brand, then either the section links
-  (Public, Console, Logs, Settings, Tools) plus the Live indicator/account/Sign out, or — on the
-  public page — only **Go to Console**. The brand is the page identity; there is no second page name.
+  (Public, Console, Targets, Alerts, Logs, Docs, Settings, Tools) plus the Live indicator/account/Sign
+  out, or - on the public page - only **Go to Console**. The brand is the page identity; there is no
+  second page name.
 - The console is a single page: Add/Edit host, Import, host detail and the confirmations are dialogs;
   Settings and Tools are pages; Export downloads a file. Only Logs, Settings and Tools are separate
   routes.
@@ -137,8 +143,9 @@ All buttons have hover, focus, disabled and loading states.
 | Public (`/`) | Read-only description/host/status/latency/loss; Go to Console |
 | Console (`/console`) | Search, Add/Import/Export/Reset All, live grid, Edit/Delete/Reset, host detail dialog |
 | Logs (`/logs`) | Up/down events with filters |
-| Settings (`/settings`) | Monitoring and password forms |
-| Tools (`/tools`) | Ping and traceroute |
+| Settings (`/settings`) | Monitoring and Password side by side |
+| Tools (`/tools`) | Ping, Traceroute, Pathping, NSLookup, MTR, PMTUD, TCP timing |
+| Docs (`/docs`) | Bilingual technical and operations manual |
 
 ## UX Requirements
 

@@ -4,6 +4,6 @@ It lives outside `app.main` so a command such as `PingMonitor.exe --version` doe
 the application (which reads the protected configuration) before it can print a version.
 """
 
-APP_VERSION = "1.6.4"
+APP_VERSION = "1.7.0"
 
 __all__ = ["APP_VERSION"]

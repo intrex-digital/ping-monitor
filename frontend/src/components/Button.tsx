@@ -16,9 +16,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-primary text-white hover:bg-primary-hover',
+  primary: 'bg-primary text-on-primary hover:bg-primary-hover',
   secondary: 'border border-control-border bg-surface text-ink hover:bg-background',
-  destructive: 'bg-danger text-white hover:bg-danger-hover',
+  destructive: 'bg-danger text-on-primary hover:bg-danger-hover',
   ghost: 'text-ink hover:bg-background',
 }
 
@@ -51,7 +51,7 @@ export function Button({
       aria-busy={isLoading ? true : undefined}
       {...rest}
     >
-      {isLoading ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : null}
+      {isLoading ? <Loader2 aria-hidden="true" className="size-[18px] animate-spin" /> : null}
       {children}
     </button>
   )

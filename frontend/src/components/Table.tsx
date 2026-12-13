@@ -20,7 +20,7 @@ export interface TableProps {
 export function Table({ children, className }: TableProps) {
   return (
     <div className="overflow-x-auto rounded-card border border-border bg-surface">
-      <table className={cn('w-full border-collapse text-body', className)}>{children}</table>
+      <table className={cn('w-full border-collapse text-table', className)}>{children}</table>
     </div>
   )
 }
@@ -86,7 +86,7 @@ export function TableSortHeader({
         className="inline-flex items-center gap-1 text-label font-medium text-muted hover:text-ink"
       >
         {label}
-        <Icon aria-hidden="true" className="size-4 shrink-0" />
+        <Icon aria-hidden="true" className="size-[18px] shrink-0" />
       </button>
     </th>
   )

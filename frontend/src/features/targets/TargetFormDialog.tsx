@@ -1,4 +1,4 @@
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { Button, Dialog, Input } from '@/components'
@@ -13,7 +13,7 @@ interface TargetFormDialogProps {
 }
 
 const SELECT =
-  'h-10 w-full rounded-control border border-border bg-surface px-3 text-body text-ink focus:border-primary focus:outline-none'
+  'h-9 w-full rounded-control border border-border bg-surface px-3 text-body text-ink focus:border-primary focus:outline-none'
 
 export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
   const [name, setName] = useState(target?.name ?? '')

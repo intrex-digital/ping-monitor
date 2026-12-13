@@ -76,7 +76,7 @@ export function TargetDetailPanel({
             type="button"
             className={`h-8 rounded-control px-2.5 text-label ${
               range === option.value
-                ? 'bg-primary text-white'
+                ? 'bg-primary text-on-primary'
                 : 'border border-border bg-surface text-ink'
             }`}
             onClick={() => onRange(option.value)}

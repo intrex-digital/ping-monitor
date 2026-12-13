@@ -1,50 +1,46 @@
 @import 'tailwindcss';
 
 /* ---------------------------------------------------------------------------------------------
-   Design tokens. Every value comes from docs/DESIGN.md so a component never hard-codes a colour,
-   a size or a radius. `static` keeps all tokens in the output even when no utility uses them yet,
-   because the base layer below reads them through var().
+   Design tokens. Every value comes from docs/DESIGN.md. Components use the generated utilities
+   (`bg-primary`, `text-ink`, `text-table`, ...); they never hard-code a colour or size.
+
+   The semantic colours point at CSS variables so the OS light/dark preference can swap the values
+   without duplicating every utility.
    ------------------------------------------------------------------------------------------- */
 @theme static {
-  /* Brand and surfaces. The reference dashboard's muted teal is the product accent; #3F7F8C keeps
-     4.54:1 against white, and the darker hover keeps 6.07:1. */
-  --color-primary: #3f7f8c;
-  --color-primary-hover: #336a75;
-  --color-accent: #3f7f8c;
-  --color-background: #f8fafc;
-  --color-surface: #ffffff;
-  --color-border: #e2e8f0;
-  --color-control-border: #64748b;
+  --color-primary: var(--pm-primary);
+  --color-primary-hover: var(--pm-primary-hover);
+  --color-on-primary: var(--pm-on-primary);
+  --color-accent: var(--pm-accent);
+  --color-background: var(--pm-background);
+  --color-surface: var(--pm-surface);
+  --color-border: var(--pm-border);
+  --color-control-border: var(--pm-control-border);
 
-  /* DESIGN.md names this token "text". It is "ink" here so the utilities read as text-ink. */
-  --color-ink: #0f172a;
-  --color-muted: #64748b;
+  /* DESIGN.md calls this token "text". It is "ink" here so utilities read as text-ink. */
+  --color-ink: var(--pm-text);
+  --color-muted: var(--pm-muted);
+  --color-danger: var(--pm-danger);
+  --color-danger-hover: var(--pm-danger-hover);
 
-  /* The DESIGN.md destructive fill, with a darker shade for its hover state. */
-  --color-danger: #b91c1c;
-  --color-danger-hover: #991b1b;
+  --color-status-up: var(--pm-success);
+  --color-status-up-bg: var(--pm-success-bg);
+  --color-status-down: var(--pm-danger);
+  --color-status-down-bg: var(--pm-danger-bg);
+  --color-status-warning: var(--pm-warning);
+  --color-status-warning-bg: var(--pm-warning-bg);
+  --color-status-paused: var(--pm-muted);
+  --color-status-paused-bg: var(--pm-paused-bg);
 
-  /* Status. The text colour, the background colour and the icon are always shown together. */
-  --color-status-up: #15803d;
-  --color-status-up-bg: #f0fdf4;
-  --color-status-down: #b91c1c;
-  --color-status-down-bg: #fef2f2;
-  --color-status-warning: #b45309;
-  --color-status-warning-bg: #fffbeb;
-  --color-status-paused: #475569;
-  --color-status-paused-bg: #f1f5f9;
+  --color-grid-header: var(--pm-grid-header);
+  --color-grid-header-text: var(--pm-grid-header-text);
+  --color-grid-stripe: var(--pm-grid-stripe);
+  --color-grid-hover: var(--pm-grid-hover);
+  --color-grid-border: var(--pm-grid-border);
 
-  /* The monitoring grid. Its header is the muted teal of the reference dashboard, with alternating
-     rows and a thin rule between every cell. */
-  --color-grid-header: #3f7f8c;
-  --color-grid-header-text: #f8fafc;
-  --color-grid-stripe: #f4f7f8;
-  --color-grid-hover: #e9f1f3;
-  --color-grid-border: #c7d5da;
-
-  /* Type. Inter is bundled; Segoe UI is the documented fallback. */
+  /* Type. Both families are bundled by @fontsource, so the app works offline. */
   --font-sans: 'Inter', 'Segoe UI', sans-serif;
-  --font-mono: 'Cascadia Mono', Consolas, monospace;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
 
   --text-page-title: 1.5rem;
   --text-page-title--line-height: 2rem;
@@ -62,17 +58,85 @@
   --text-body--line-height: 1.25rem;
   --text-body--font-weight: 400;
 
+  --text-table: 0.8125rem;
+  --text-table--line-height: 1.125rem;
+  --text-table--font-weight: 400;
+
   --text-label: 0.75rem;
   --text-label--line-height: 1rem;
   --text-label--font-weight: 500;
 
+  --text-code: 0.8125rem;
+  --text-code--line-height: 1.25rem;
+  --text-code--font-weight: 400;
+
   /* Shape */
   --radius-card: 12px;
   --radius-control: 8px;
-  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.06);
+  --shadow-card: none;
+}
+
+:root {
+  color-scheme: light;
+  --pm-primary: #4f46e5;
+  --pm-primary-hover: #4338ca;
+  --pm-on-primary: #ffffff;
+  --pm-accent: #6366f1;
+  --pm-background: #f8fafc;
+  --pm-surface: #ffffff;
+  --pm-border: #e2e8f0;
+  --pm-control-border: #94a3b8;
+  --pm-text: #0f172a;
+  --pm-muted: #64748b;
+  --pm-danger: #b91c1c;
+  --pm-danger-hover: #991b1b;
+  --pm-success: #15803d;
+  --pm-success-bg: #f0fdf4;
+  --pm-danger-bg: #fef2f2;
+  --pm-warning: #b45309;
+  --pm-warning-bg: #fffbeb;
+  --pm-paused-bg: #f1f5f9;
+  --pm-grid-header: #4f46e5;
+  --pm-grid-header-text: #ffffff;
+  --pm-grid-stripe: #f8fafc;
+  --pm-grid-hover: #eef2ff;
+  --pm-grid-border: #e2e8f0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --pm-primary: #818cf8;
+    --pm-primary-hover: #a5b4fc;
+    --pm-on-primary: #0f172a;
+    --pm-accent: #a5b4fc;
+    --pm-background: #0b1120;
+    --pm-surface: #111827;
+    --pm-border: #1f2937;
+    --pm-control-border: #475569;
+    --pm-text: #e2e8f0;
+    --pm-muted: #94a3b8;
+    --pm-danger: #f87171;
+    --pm-danger-hover: #fca5a5;
+    --pm-success: #4ade80;
+    --pm-success-bg: #052e16;
+    --pm-danger-bg: #450a0a;
+    --pm-warning: #fbbf24;
+    --pm-warning-bg: #451a03;
+    --pm-paused-bg: #1e293b;
+    --pm-grid-header: #4338ca;
+    --pm-grid-header-text: #f8fafc;
+    --pm-grid-stripe: #0f172a;
+    --pm-grid-hover: #172554;
+    --pm-grid-border: #1f2937;
+  }
 }
 
 @layer base {
+  html {
+    background-color: var(--color-background);
+  }
+
   body {
     background-color: var(--color-background);
     color: var(--color-ink);
@@ -81,6 +145,13 @@
     line-height: var(--text-body--line-height);
     font-weight: var(--text-body--font-weight);
     -webkit-font-smoothing: antialiased;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
   }
 
   /* One visible 2px focus ring for everything, per DESIGN.md. */

@@ -43,7 +43,7 @@ export function Badge({ tone = 'neutral', children, className }: BadgeProps) {
         className,
       )}
     >
-      <Icon aria-hidden="true" className="size-4 shrink-0" />
+      <Icon aria-hidden="true" className="size-[18px] shrink-0" />
       {children}
     </span>
   )
