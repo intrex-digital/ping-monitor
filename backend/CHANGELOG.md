@@ -2,6 +2,11 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.2] - 2026-12-18
+
+### Improved
+- **Organized & Interactive Settings Page (`SettingsPage.tsx`)**: Reorganized `/settings` into tabbed sections (`All settings`, `Monitoring`, `Lookup tools`, `Service & security`), added dirty-state tracking and **Discard changes**, one-click timing presets (`Fast`, `Balanced`, `Low-noise`) with a live **Estimated time to Down** preview, air-gapped vs. external diagnostics quick actions, accessible `role="switch"` toggles with a master-switch warning banner, a live **Monitoring Service** start/stop card synced with the top bar, and password visibility toggle, length counter, and confirmation check.
+
 ## [1.9.1] - 2026-12-18
 
 ### Fixed

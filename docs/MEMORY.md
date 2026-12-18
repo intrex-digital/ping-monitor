@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 18 December 2026
-**Version:** 1.9.1
+**Version:** 1.9.2
 
 ## Current Status
 
@@ -17,17 +17,15 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.9.1` is prepared with `PingMonitor-Setup.exe`
-(79,266,135 bytes, SHA-256
-`57B2F92D3CF32358590BE04F98B7238CB0F3F2E0BA65A79B46522DCCF6191B10`). It fixes the `v1.9.0` installer
-bug where Windows PowerShell's `{ $true }` scriptblock delegate in `Wait-DashboardReady` threw
-`PSInvalidOperationException` on .NET IO threads when probing `https://127.0.0.1:<port>/healthz`,
-stops `PingMonitor` before uninstalling on failed setup so service logs are not left locked, and
-prefers `install-service.ps1.output.log` in setup error dialogs. It includes the `v1.9.0` interactive
-topbar service on/off toggle button (`AdminTopBar`, ADR-049) and **HTTPS by default** (`PINGMONITOR_TLS=1`,
-auto-generating 2048-bit RSA `cert.pem`/`key.pem` via Windows `.NET` CNG under `%ProgramData%\PingMonitor\certs`,
-plus `Secure` cookies and HSTS, ADR-048), building on `v1.8.1` lookup settings UI and `v1.8.0`
-Phase 15 network lookup tools (`PINGMONITOR_EXTERNAL_LOOKUPS=0` air-gapped default preserved).
+**Release state:** `v1.9.2` is prepared with `PingMonitor-Setup.exe`
+(79,262,680 bytes, SHA-256
+`67B9EF3911585F8A09E3CFE335BDA7CFC0D98CCA677CAE446127C8F225131F19`). It packages the organized,
+interactive **Settings** page (`SettingsPage.tsx`: section filter tabs, timing presets with live
+Estimated time to Down, `Discard changes`, `role="switch"` lookup toggles with master-switch warning
+banner, live **Monitoring Service** start/stop card, and password confirm + show/hide toggle) on top of
+`v1.9.1` (installer C# TLS callback fix in `Wait-DashboardReady`) and `v1.9.0` (interactive topbar
+service toggle `ADR-049` and **HTTPS by default** `ADR-048`), preserving `PINGMONITOR_EXTERNAL_LOOKUPS=0`
+air-gapped defaults.
 The installed product may still be older until upgraded. The 24-hour soak/v2 cutover remain pending.
 Earlier releases are superseded.
 
