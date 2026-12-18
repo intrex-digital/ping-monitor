@@ -108,6 +108,7 @@ def test_only_this_machines_names_and_addresses_are_allowed() -> None:
 
 def test_origin_matching_accepts_loopback_aliases() -> None:
     assert origin_is_same_site("http://localhost:59698", "127.0.0.1:59698")
+    assert origin_is_same_site("https://localhost:59698", "127.0.0.1:59698")
     assert origin_is_same_site(None, "127.0.0.1:59698")
     assert not origin_is_same_site("http://evil.example", "127.0.0.1:59698")
 

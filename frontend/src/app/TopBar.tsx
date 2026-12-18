@@ -5,17 +5,19 @@ import {
   Eye,
   LayoutDashboard,
   LogOut,
+  Power,
   Settings,
   Target as TargetIcon,
   Wrench,
 } from 'lucide-react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
 import { useLiveConnected } from '@/features/live/useLiveStatus'
 import { ThemeToggle } from '@/features/theme/ThemeToggle'
 import { logout } from '@/services/auth'
+import { fetchMonitoringStatus, startMonitoring, stopMonitoring } from '@/services/monitoring'
 
 interface Destination {
   to: string
@@ -87,11 +89,48 @@ function TopBarFrame({ home, right, sections = false }: FrameProps) {
   )
 }
 
-/** The signed-in header: section links, connection state, account and sign out. */
+/** The signed-in header: section links, service toggle, theme and sign out. */
 export function AdminTopBar() {
   const isConnected = useLiveConnected()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+
+  const monitoringStatus = useQuery({
+    queryKey: ['monitoring-status'],
+    queryFn: fetchMonitoringStatus,
+    refetchInterval: 10_000,
+  })
+
+  const toggleService = useMutation({
+    mutationFn: (nextOn: boolean) => (nextOn ? startMonitoring() : stopMonitoring()),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['monitoring-status'], updated)
+    },
+  })
+
+  const engineState = monitoringStatus.data?.state
+  const isServiceOn = engineState !== 'stopped'
+  const dotClass = !isServiceOn
+    ? 'bg-status-down'
+    : engineState === 'starting'
+      ? 'bg-status-warning'
+      : isConnected
+        ? 'bg-status-up'
+        : 'bg-status-down'
+  const label = !isServiceOn
+    ? 'Service Off'
+    : engineState === 'starting'
+      ? 'Starting'
+      : isConnected
+        ? 'Live'
+        : 'Offline'
+  const title = !isServiceOn
+    ? 'Monitoring service is off. Click to turn on.'
+    : engineState === 'starting'
+      ? 'Monitoring service is starting. Click to turn off.'
+      : isConnected
+        ? 'Monitoring service is live. Click to turn off.'
+        : 'Live channel reconnecting. Click to turn off monitoring service.'
 
   async function handleSignOut() {
     await logout()
@@ -105,22 +144,18 @@ export function AdminTopBar() {
       sections
       right={
         <>
-          <span
-            className="flex items-center gap-1.5 text-label text-muted"
-            title={
-              isConnected
-                ? 'The live channel is connected'
-                : 'The live channel is reconnecting; values on the page are old'
-            }
+          <button
+            type="button"
+            className="inline-flex h-9 items-center gap-1.5 rounded-control border border-border px-2.5 text-label font-medium text-ink hover:bg-background disabled:opacity-60"
+            onClick={() => toggleService.mutate(!isServiceOn)}
+            disabled={toggleService.isPending}
+            aria-pressed={isServiceOn}
+            title={title}
           >
-            <span
-              aria-hidden="true"
-              className={`size-2 shrink-0 rounded-full ${
-                isConnected ? 'bg-status-up' : 'bg-status-down'
-              }`}
-            />
-            {isConnected ? 'Live' : 'Offline'}
-          </span>
+            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dotClass}`} />
+            <span>{label}</span>
+            <Power aria-hidden="true" className="size-3.5 text-muted" />
+          </button>
           <button
             type="button"
             className="inline-flex size-9 items-center justify-center rounded-control text-ink hover:bg-background"

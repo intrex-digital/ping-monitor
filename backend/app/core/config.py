@@ -17,6 +17,9 @@ DATABASE_URL_ENV = "PINGMONITOR_DATABASE_URL"
 STATIC_DIR_ENV = "PINGMONITOR_STATIC_DIR"
 HOST_ENV = "PINGMONITOR_HOST"
 PORT_ENV = "PINGMONITOR_PORT"
+TLS_ENABLED_ENV = "PINGMONITOR_TLS"
+SSL_CERTFILE_ENV = "PINGMONITOR_SSL_CERTFILE"
+SSL_KEYFILE_ENV = "PINGMONITOR_SSL_KEYFILE"
 DOCS_ENV = "PINGMONITOR_ENABLE_DOCS"
 EXTRA_HOSTS_ENV = "PINGMONITOR_EXTRA_HOSTS"
 
@@ -85,6 +88,9 @@ class Settings:
     database_url: str = DEFAULT_DATABASE_URL
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
+    tls_enabled: bool = True
+    ssl_certfile: Path | None = None
+    ssl_keyfile: Path | None = None
     static_dir: Path | None = field(default_factory=bundled_static_dir)
     #: `SECURITY.md` says documentation pages are off in production. A developer turns them on with
     #: the environment variable; an installed copy never sets it.
@@ -115,6 +121,9 @@ class Settings:
             database_url=source.get(DATABASE_URL_ENV) or DEFAULT_DATABASE_URL,
             host=source.get(HOST_ENV) or DEFAULT_HOST,
             port=_port(source.get(PORT_ENV)),
+            tls_enabled=_flag_default_true(source.get(TLS_ENABLED_ENV)),
+            ssl_certfile=_optional_path(source.get(SSL_CERTFILE_ENV)),
+            ssl_keyfile=_optional_path(source.get(SSL_KEYFILE_ENV)),
             static_dir=_static_dir(source.get(STATIC_DIR_ENV)),
             enable_docs=_flag(source.get(DOCS_ENV)),
             extra_hosts=_names(source.get(EXTRA_HOSTS_ENV)),
@@ -147,6 +156,13 @@ def _port(value: str | None) -> int:
 def _flag(value: str | None) -> bool:
     """True for the values a person types to mean yes."""
     return value is not None and value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _flag_default_true(value: str | None) -> bool:
+    """True unless explicitly disabled (`0`, `false`, `no`, `off`)."""
+    if value is None or not value.strip():
+        return True
+    return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _names(value: str | None) -> tuple[str, ...]:

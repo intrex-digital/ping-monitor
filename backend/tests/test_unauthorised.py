@@ -136,6 +136,22 @@ class StubAlerts:
         return []
 
 
+class StubRunner:
+    is_running = False
+    state = "stopped"
+    scheduled_hosts = 0
+    last_error: str | None = None
+
+    async def start(self) -> None:
+        return None
+
+    async def stop(self, *, dispose_db: bool = True) -> None:
+        _ = dispose_db
+
+    def apply_settings(self, **_kw: object) -> None:
+        return None
+
+
 def make_app() -> FastAPI:
     """An application whose routes answer without a database.
 
@@ -151,6 +167,7 @@ def make_app() -> FastAPI:
         stats_service=StubStats(),  # type: ignore[arg-type]
         target_service=StubTargets(),  # type: ignore[arg-type]
         alert_service=StubAlerts(),  # type: ignore[arg-type]
+        runner=StubRunner(),  # type: ignore[arg-type]
     )
 
 

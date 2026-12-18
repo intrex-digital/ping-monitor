@@ -63,7 +63,7 @@ This records important technical decisions and why they were made.
 **Consequence:** Multiple users would need new design. A password reset tool is needed on the host machine.
 
 ## ADR-010: HTTP in version 1
-**Status:** Proposed
+**Status:** Superseded by ADR-048 (18 December 2026)
 **Decision:** Serve the interface over HTTP.
 **Reason:** Certificates for local IP addresses complicate installation.
 **Consequence:** Passwords and sessions can be read on the network. Use only on a trusted network. Revisit before wider use.
@@ -508,3 +508,35 @@ event, and no database writes. Only derived caches (bootstrap, RDAP, DNS TTL) ar
 **Consequences:** The UI and back-pressure behaviour stay consistent, and no migration is needed. A client
 that reconnects mid-run relies on the final event rather than a durable result store; a later phase may add
 a bounded result cache if that proves necessary.
+
+---
+
+## ADR-048: HTTPS by default with auto-generated local TLS certificate
+**Status:** Accepted (18 December 2026). Supersedes ADR-010.
+**Context:** Serving passwords, session cookies and monitoring data over plain HTTP exposes credentials
+on the local network. Requiring every operator to provision certificates manually would complicate setup.
+**Decision:** Serve the dashboard and WebSocket (`wss://`) over HTTPS by default (`PINGMONITOR_TLS=1`)
+on the configured port (`59698`). Operators may supply PEM paths via `PINGMONITOR_SSL_CERTFILE` and
+`PINGMONITOR_SSL_KEYFILE`; when absent, PingMonitor automatically generates a 2048-bit RSA self-signed
+X.509 certificate under `%ProgramData%\PingMonitor\certs` (with SANs for `localhost`, `127.0.0.1`, `::1`,
+the Windows machine hostname/FQDN, and the configured listen IP) using built-in Windows `.NET`
+cryptography with zero extra Python dependencies. Session cookies set `Secure` when TLS is active, and
+`RequestGuardMiddleware` adds `Strict-Transport-Security` over HTTPS. Setting `PINGMONITOR_TLS=0` disables
+TLS for local tests or reverse-proxy setups.
+**Consequences:** Traffic, passwords and session cookies are encrypted in transit. Browsers show a first-time
+self-signed certificate warning unless the operator installs a trusted cert via `PINGMONITOR_SSL_CERTFILE`
+and `PINGMONITOR_SSL_KEYFILE` or trusts the generated certificate.
+
+## ADR-049: Topbar Monitoring Engine toggle
+**Status:** Accepted (18 December 2026)
+**Context:** Operators need a one-click control in the top bar to start and stop background monitoring.
+Stopping the Windows service itself from the web UI would terminate the web server and make it impossible
+to start monitoring again from the browser.
+**Decision:** Expose session-protected `GET /api/monitoring/status`, `POST /api/monitoring/start` and
+`POST /api/monitoring/stop` endpoints that start and stop `EngineRunner` while keeping the FastAPI
+server, authentication, live WebSocket and on-demand tools running. Replace the passive top-bar Live
+indicator with an interactive toggle button showing the engine/live state and switching monitoring on or
+off, with every transition audited.
+**Consequences:** Operators can pause and resume all background monitoring directly from the top bar
+without losing access to the web console. `/healthz` reports the actual engine state (`degraded` while
+monitoring is stopped).

@@ -69,3 +69,10 @@ export interface Settings {
   sntp_server?: string
   dns_resolver?: string
 }
+
+export interface EngineStatus {
+  readonly running: boolean
+  readonly state: 'running' | 'starting' | 'stopped'
+  readonly hosts: number
+  readonly last_error: string | null
+}

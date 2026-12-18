@@ -2,6 +2,12 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.0] - 2026-12-18
+
+### Added
+- **Topbar Service Toggle (ADR-049)**: Replaced the static `Live`/`Offline` badge in `AdminTopBar` (`TopBar.tsx`) with an interactive toggle button (`Live` / `Service Off` / `Starting` / `Offline`) backed by `GET /api/monitoring/status`, `POST /api/monitoring/start`, and `POST /api/monitoring/stop` (`app/api/monitoring.py`, `EngineRunner.stop(dispose_db=False)`). Stopping monitoring pauses background pinging while keeping the dashboard, Live WebSocket, and on-demand lookup tools responsive, and records `monitoring.started` / `monitoring.stopped` audit events.
+- **HTTPS by Default (ADR-048)**: PingMonitor now serves HTTPS out of the box (`PINGMONITOR_TLS=1` default). On startup or setup (`--ensure-tls-cert`), `app/core/tls.py` automatically generates and reuses a 2048-bit RSA self-signed certificate (`cert.pem`, `key.pem`) in `%ProgramData%\PingMonitor\certs` using built-in Windows `.NET` cryptography, or loads operator-supplied PEM files via `PINGMONITOR_SSL_CERTFILE` / `PINGMONITOR_SSL_KEYFILE`. Added `Strict-Transport-Security`, `Secure` session cookies over HTTPS, HTTPS health-check probes and shortcuts in the installer, and self-signed TLS support in `scripts/qa_smoke.py`.
+
 ## [1.8.1] - 2026-12-18
 
 ### Added

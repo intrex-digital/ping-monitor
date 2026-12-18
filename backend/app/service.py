@@ -42,6 +42,7 @@ from sqlalchemy.engine import make_url
 from app.core.config import Settings, get_settings
 from app.core.credentials import CredentialError
 from app.core.logging import configure_logging
+from app.core.tls import TlsError, ensure_tls_certificate, resolve_tls_files
 from app.version import APP_VERSION
 
 logger = logging.getLogger("pingmonitor.server")
@@ -212,6 +213,17 @@ def _serve(settings: Settings) -> int:
     # protected configuration. That is what lets a standard user run --version.
     from app.main import create_app
 
+    try:
+        tls_pair = resolve_tls_files(
+            tls_enabled=settings.tls_enabled,
+            ssl_certfile=settings.ssl_certfile,
+            ssl_keyfile=settings.ssl_keyfile,
+            host=settings.host,
+        )
+    except TlsError as error:
+        print(f"refused: {error}")
+        return 1
+
     application = create_app()
 
     try:
@@ -220,23 +232,31 @@ def _serve(settings: Settings) -> int:
         print(f"refused: {error}")
         return 1
 
+    scheme = "https" if tls_pair is not None else "http"
     logger.info(
-        "PingMonitor %s listening on %s:%d (web UI: %s)",
+        "PingMonitor %s listening on %s://%s:%d (web UI: %s)",
         APP_VERSION,
+        scheme,
         settings.host,
         settings.port,
         "bundled" if settings.static_dir is not None else "not found",
     )
     if len(sockets) > 1:
-        logger.info("also listening on %s:%d for this machine", LOOPBACK, settings.port)
+        logger.info(
+            "also listening on %s://%s:%d for this machine", scheme, LOOPBACK, settings.port
+        )
 
-    config = uvicorn.Config(
-        application,
-        host=settings.host,
-        port=settings.port,
-        log_config=None,
-        access_log=False,
-    )
+    config_kwargs: dict[str, object] = {
+        "host": settings.host,
+        "port": settings.port,
+        "log_config": None,
+        "access_log": False,
+    }
+    if tls_pair is not None:
+        config_kwargs["ssl_certfile"] = str(tls_pair[0])
+        config_kwargs["ssl_keyfile"] = str(tls_pair[1])
+
+    config = uvicorn.Config(application, **config_kwargs)  # type: ignore[arg-type]
     server = uvicorn.Server(config)
     try:
         server.run(sockets=sockets)
@@ -373,6 +393,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if "--version" in arguments:
         print(APP_VERSION)
+        return 0
+
+    if "--ensure-tls-cert" in arguments:
+        try:
+            cert_file, _key_file = ensure_tls_certificate(host=get_settings().host)
+        except TlsError as error:
+            print(f"refused: {error}")
+            return 1
+        print(f"TLS certificate ready at {cert_file}")
         return 0
 
     if "--migrate" in arguments:

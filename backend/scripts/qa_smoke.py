@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import json
 import random
+import ssl
 import sys
 import uuid
 from collections.abc import Sequence
@@ -39,12 +40,22 @@ class Result:
         return [step for step in self.steps if not step[1]]
 
 
+def _tls_context(base_url: str) -> ssl.SSLContext | None:
+    if not base_url.startswith("https://"):
+        return None
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
+
+
 class Client:
     """A tiny HTTP client that keeps the session cookie."""
 
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
         self.cookie = ""
+        self.ssl_context = _tls_context(self.base_url)
 
     def request(
         self, method: str, path: str, body: dict[str, Any] | None = None
@@ -70,7 +81,7 @@ class Client:
             request.add_header("Cookie", self.cookie)
 
         try:
-            with urlopen(request, timeout=20) as response:
+            with urlopen(request, timeout=20, context=self.ssl_context) as response:
                 self._remember(response.headers.get_all("Set-Cookie") or [])
                 return response.status, _json_or_text(response.read())
         except HTTPError as error:
@@ -118,9 +129,14 @@ async def watch_live(
 
     host = base_url.split("://", 1)[1]
     scheme = "wss" if base_url.startswith("https") else "ws"
+    ssl_ctx = _tls_context(base_url)
     messages: list[dict[str, Any]] = []
 
-    async with connect(f"{scheme}://{host}/api/live", additional_headers={"Cookie": cookie}) as ws:
+    async with connect(
+        f"{scheme}://{host}/api/live",
+        additional_headers={"Cookie": cookie},
+        ssl=ssl_ctx,
+    ) as ws:
         # The socket only publishes status while someone is subscribed, so a ping is started from
         # inside the connection to prove the tool output travels over the same channel. On a machine
         # that may not send ICMP (a Linux CI runner) the tool half is skipped; the status half still

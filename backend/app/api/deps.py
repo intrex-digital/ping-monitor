@@ -59,26 +59,34 @@ async def get_current_user(
     return user
 
 
-def set_session_cookie(response: Response, token: str, expires_at: object) -> None:
+def set_session_cookie(
+    response: Response, token: str, expires_at: object, *, secure: bool = False
+) -> None:
     """Attach the session cookie to a response.
 
-    `secure` is false because version 1 is served over plain HTTP (ADR-010); turning it on would
-    stop the cookie working on the address the installer prints.
+    `secure` is set when the request arrived over HTTPS (ADR-048) and omitted over plain HTTP
+    such as local `PINGMONITOR_TLS=0` development or `TestClient`.
     """
     response.set_cookie(
         key=SESSION_COOKIE,
         value=token,
         httponly=True,
         samesite="strict",
-        secure=False,
+        secure=secure,
         path="/",
         expires=expires_at,  # type: ignore[arg-type]
     )
 
 
-def clear_session_cookie(response: Response) -> None:
+def clear_session_cookie(response: Response, *, secure: bool = False) -> None:
     """Remove the session cookie."""
-    response.delete_cookie(key=SESSION_COOKIE, path="/", httponly=True, samesite="strict")
+    response.delete_cookie(
+        key=SESSION_COOKIE,
+        path="/",
+        httponly=True,
+        samesite="strict",
+        secure=secure,
+    )
 
 
 __all__ = [

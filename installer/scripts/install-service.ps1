@@ -67,17 +67,27 @@ function Wait-DashboardReady {
     # that is "Running" but cannot reach its database is not installed, it is just alive.
     param([int]$Port, [int]$Seconds = 60)
 
-    for ($i = 0; $i -lt $Seconds; $i++) {
-        try {
-            $response = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 3
-            $body = $response.Content | ConvertFrom-Json
-            if ($body.status -eq 'ready') { return $true }
-        } catch {
-            # Not listening yet, or answering 503 while the engine starts; both mean "keep waiting".
+    $previousCallback = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
+    $previousProtocol = [System.Net.ServicePointManager]::SecurityProtocol
+    try {
+        [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
+        [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+
+        for ($i = 0; $i -lt $Seconds; $i++) {
+            try {
+                $response = Invoke-WebRequest -Uri "https://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 3
+                $body = $response.Content | ConvertFrom-Json
+                if ($body.status -eq 'ready') { return $true }
+            } catch {
+                # Not listening yet, or answering 503 while the engine starts; both mean "keep waiting".
+            }
+            Start-Sleep -Seconds 1
         }
-        Start-Sleep -Seconds 1
+        return $false
+    } finally {
+        [System.Net.ServicePointManager]::ServerCertificateValidationCallback = $previousCallback
+        [System.Net.ServicePointManager]::SecurityProtocol = $previousProtocol
     }
-    return $false
 }
 
 Write-Host "Installing to $InstallRoot"
@@ -131,6 +141,7 @@ if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
 Write-Host "Creating $DataRoot and giving LocalService write access"
 New-Item -ItemType Directory -Path (Join-Path $DataRoot 'logs') -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $DataRoot 'config') -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $DataRoot 'certs') -Force | Out-Null
 # The inheritance change is applied to the folder only, then the grants recursively. Combining both
 # with /T would strip inherited permissions from files that are currently open (the WinSW log of the
 # running database service) and, if the grant for such a file fails, leave it with an empty list.
@@ -238,7 +249,7 @@ try {
         $tail = if (Test-Path -LiteralPath $log) {
             (Get-Content -LiteralPath $log -Tail 10) -join [Environment]::NewLine
         } else { '(no service log was written)' }
-        throw "The service is running but the dashboard is not ready at http://127.0.0.1:$Port/. Its log says:`n$tail"
+        throw "The service is running but the dashboard is not ready at https://127.0.0.1:$Port/. Its log says:`n$tail"
     }
 } catch {
     Write-Warning "Install failed: $($_.Exception.Message)"
@@ -251,13 +262,13 @@ try {
 
 if (-not $SkipShortcut) {
     Write-Host 'Creating the desktop shortcut'
-    $target = "http://localhost:$Port/"
+    $target = "https://localhost:$Port/"
     $shortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'PingMonitor.url'
     Set-Content -LiteralPath $shortcut -Value "[InternetShortcut]`nURL=$target" -Encoding ASCII
 }
 
 Get-Service -Name $serviceName | Select-Object Name, Status, StartType | Format-Table -AutoSize
 Write-Host ''
-Write-Host "Installed. Dashboard: http://localhost:$Port/"
+Write-Host "Installed. Dashboard: https://localhost:$Port/"
 Write-Host "Logs: $DataRoot\logs"
 Write-Host 'Reboot, then confirm the service is Running and the log continues.'

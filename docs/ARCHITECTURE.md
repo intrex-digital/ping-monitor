@@ -226,6 +226,7 @@ in the design document.
 | `POST /api/tools/{ip-lookup,port-scan,mac-lookup,mx-lookup,sntp-lookup,domain-whois,bgp-info}` | Proposed lookup tools: `202 {run_id}`, results streamed on the live channel |
 | `GET, PUT /api/settings` | Read and change the monitor settings (interval at least 1 s) |
 | `POST /api/settings/password` | Change the administrator password |
+| `GET /api/monitoring/status`, `POST /start`, `/stop` | Inspect and toggle the background monitor engine |
 | `WS /api/live` | Live status and tool output |
 
 The version 2 design adds `/api/targets`, `/api/targets/{id}/samples`, `/api/targets/{id}/series`,

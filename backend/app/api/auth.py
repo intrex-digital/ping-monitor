@@ -77,7 +77,9 @@ async def login(
         ) from error
 
     throttle.record_success(key)
-    set_session_cookie(response, grant.token, grant.expires_at)
+    set_session_cookie(
+        response, grant.token, grant.expires_at, secure=request.url.scheme == "https"
+    )
     audit("login.succeeded", client=key, username=grant.username)
     return SessionResponse(username=grant.username)
 
@@ -97,7 +99,7 @@ async def logout(
     if token:
         await authenticator.logout(token)
 
-    clear_session_cookie(response)
+    clear_session_cookie(response, secure=request.url.scheme == "https")
     audit("logout", client=client_key(request))
 
 

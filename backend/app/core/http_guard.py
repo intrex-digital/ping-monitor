@@ -178,10 +178,17 @@ class RequestGuardMiddleware:
             await self._app(scope, receive, send)
             return
 
+        is_https = scope.get("scheme") == "https"
+
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 existing = message.get("headers", [])
-                message["headers"] = [*existing, *SECURITY_HEADERS]
+                extra = (
+                    (*SECURITY_HEADERS, (b"strict-transport-security", b"max-age=31536000"))
+                    if is_https
+                    else SECURITY_HEADERS
+                )
+                message["headers"] = [*existing, *extra]
             await send(message)
 
         await self._app(scope, receive, send_with_headers)

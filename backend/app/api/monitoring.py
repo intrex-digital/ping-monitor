@@ -5,6 +5,7 @@ the persistence in `services/settings.py`.
 """
 
 import ipaddress
+import logging
 import re
 from datetime import datetime
 from typing import cast
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.api.deps import client_key, get_current_user
 from app.core.audit import audit
 from app.models import User
+from app.monitor.runner import EngineRunner
 from app.services.auth import Authenticator, InvalidCredentialsError
 from app.services.history import (
     DEFAULT_RANGE,
@@ -24,7 +26,16 @@ from app.services.history import (
 )
 from app.services.settings import Settings, SettingsService
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(tags=["monitoring"], dependencies=[Depends(get_current_user)])
+
+
+def get_runner(request: Request) -> EngineRunner:
+    service = getattr(request.app.state, "runner", None)
+    if service is None:
+        raise RuntimeError("the application was built without a monitor runner")
+    return cast(EngineRunner, service)
 
 
 def get_history(request: Request) -> HistoryService:
@@ -149,6 +160,24 @@ class PasswordUpdate(BaseModel):
 
     current_password: str = Field(min_length=1, max_length=1024)
     new_password: str = Field(min_length=1, max_length=1024)
+
+
+class EngineStatusRead(BaseModel):
+    """Current background monitoring engine state."""
+
+    running: bool
+    state: str
+    hosts: int
+    last_error: str | None = None
+
+    @classmethod
+    def from_runner(cls, runner: EngineRunner) -> "EngineStatusRead":
+        return cls(
+            running=runner.is_running,
+            state=runner.state,
+            hosts=runner.scheduled_hosts,
+            last_error=runner.last_error,
+        )
 
 
 @router.get(
@@ -307,6 +336,60 @@ async def change_password(
         ) from error
 
     audit("password.changed", client=client_key(request))
+
+
+@router.get(
+    "/monitoring/status",
+    response_model=EngineStatusRead,
+    summary="Report whether the background monitor engine is running",
+)
+async def read_monitoring_status(
+    runner: EngineRunner = Depends(get_runner),
+) -> EngineStatusRead:
+    """Return the live status of the background monitoring engine."""
+    return EngineStatusRead.from_runner(runner)
+
+
+@router.post(
+    "/monitoring/start",
+    response_model=EngineStatusRead,
+    summary="Start the background monitor engine",
+)
+async def start_monitoring(
+    request: Request,
+    runner: EngineRunner = Depends(get_runner),
+    settings_service: SettingsService = Depends(get_settings_service),
+) -> EngineStatusRead:
+    """Start background pinging if stopped and re-apply stored monitoring settings."""
+    await runner.start()
+    try:
+        stored = await settings_service.read()
+    except Exception as error:
+        logger.warning("could not read settings while starting monitor engine: %s", error)
+    else:
+        runner.apply_settings(
+            interval_seconds=stored.interval_seconds,
+            retry_seconds=stored.retry_seconds,
+            timeout_ms=stored.timeout_ms,
+            failure_threshold=stored.failure_threshold,
+        )
+    audit("monitoring.started", client=client_key(request), state=runner.state)
+    return EngineStatusRead.from_runner(runner)
+
+
+@router.post(
+    "/monitoring/stop",
+    response_model=EngineStatusRead,
+    summary="Stop the background monitor engine",
+)
+async def stop_monitoring(
+    request: Request,
+    runner: EngineRunner = Depends(get_runner),
+) -> EngineStatusRead:
+    """Stop background pinging while keeping the web dashboard available."""
+    await runner.stop(dispose_db=False)
+    audit("monitoring.stopped", client=client_key(request), state=runner.state)
+    return EngineStatusRead.from_runner(runner)
 
 
 __all__ = ["RANGES", "router"]

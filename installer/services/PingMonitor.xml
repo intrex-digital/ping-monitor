@@ -28,6 +28,7 @@
   <env name="PINGMONITOR_PORT" value="{{PORT}}" />
   <env name="PINGMONITOR_LOG_FILE" value="{{DATAROOT}}\logs\service.log" />
   <env name="PINGMONITOR_CONFIG_DIR" value="{{DATAROOT}}\config" />
+  <env name="PINGMONITOR_CERT_DIR" value="{{DATAROOT}}\certs" />
 
   <!--
     Logs live under ProgramData, not next to the program. Program Files is read only for the

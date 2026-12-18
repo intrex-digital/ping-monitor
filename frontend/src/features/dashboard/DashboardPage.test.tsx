@@ -27,7 +27,14 @@ vi.mock('@/services/hosts', () => ({
   resetAllStats: resetAllMock,
   EXPORT_FILE_URL: '/api/hosts/export',
 }))
-vi.mock('@/services/monitoring', () => ({ fetchSettings: fetchSettingsMock }))
+vi.mock('@/services/monitoring', () => ({
+  fetchSettings: fetchSettingsMock,
+  fetchMonitoringStatus: vi
+    .fn()
+    .mockResolvedValue({ running: true, state: 'running', hosts: 0, last_error: null }),
+  startMonitoring: vi.fn(),
+  stopMonitoring: vi.fn(),
+}))
 vi.mock('@/features/live/useLiveStatus', () => ({
   useLiveStatus: useLiveStatusMock,
   // The layout shows the connection indicator; the dashboard test is not about it.

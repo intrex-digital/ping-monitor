@@ -1,7 +1,7 @@
 # Releasing PingMonitor
 
-The release artifact is **`installer/output/PingMonitor-Setup.exe`** (about 75 MB as built for
-1.8.1). It contains the web UI, the Python application, the monitor engine, PostgreSQL 17, the WinSW
+The release artifact is **`installer/output/PingMonitor-Setup.exe`** (about 76 MB as built for
+1.9.0). It contains the web UI, the Python application, the monitor engine, PostgreSQL 17, the WinSW
 service wrapper and the Visual C++ redistributable, so a user needs nothing else installed.
 
 ## Build it
@@ -44,7 +44,7 @@ git. `build-installer.ps1` fetches `vc_redist.x64.exe` when it is missing.
 
    ```powershell
    cd backend
-   python scripts/qa_smoke.py --base-url http://127.0.0.1:59698 --password "<admin password>"
+   python scripts/qa_smoke.py --base-url https://127.0.0.1:59698 --password "<admin password>"
    ```
 
 4. The clean-VM checklist below. CI (`.github/workflows/ci.yml`) covers steps 1–2 and an end-to-end
@@ -53,11 +53,11 @@ git. `build-installer.ps1` fetches `vc_redist.x64.exe` when it is missing.
 ## Publish it on GitHub
 
 ```powershell
-git tag -a v1.8.1 -m "PingMonitor 1.8.1"
+git tag -a v1.9.0 -m "PingMonitor 1.9.0"
 git push origin main --tags
-gh release create v1.8.1 installer/output/PingMonitor-Setup.exe `
-  --title "PingMonitor 1.8.1" `
-  --notes-file docs/RELEASE-NOTES-1.8.1.md
+gh release create v1.9.0 installer/output/PingMonitor-Setup.exe `
+  --title "PingMonitor 1.9.0" `
+  --notes-file docs/RELEASE-NOTES-1.9.0.md
 ```
 
 Without the GitHub CLI, create the release in the browser and attach the file.

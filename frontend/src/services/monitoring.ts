@@ -1,7 +1,13 @@
 /** Statistics, the up and down log, and the settings. */
 
 import { request } from './api'
-import type { HostStatistics, LogEvent, Settings, StatisticsRange } from '@/types/monitoring'
+import type {
+  EngineStatus,
+  HostStatistics,
+  LogEvent,
+  Settings,
+  StatisticsRange,
+} from '@/types/monitoring'
 
 export function fetchStatistics(hostId: number, range: StatisticsRange): Promise<HostStatistics> {
   return request<HostStatistics>(
@@ -45,4 +51,16 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
     method: 'POST',
     body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
   })
+}
+
+export function fetchMonitoringStatus(): Promise<EngineStatus> {
+  return request<EngineStatus>('/api/monitoring/status')
+}
+
+export function startMonitoring(): Promise<EngineStatus> {
+  return request<EngineStatus>('/api/monitoring/start', { method: 'POST' })
+}
+
+export function stopMonitoring(): Promise<EngineStatus> {
+  return request<EngineStatus>('/api/monitoring/stop', { method: 'POST' })
 }

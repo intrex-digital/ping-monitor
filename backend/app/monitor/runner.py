@@ -92,6 +92,20 @@ class EngineRunner:
         return self._engine_task is not None and not self._engine_task.done()
 
     @property
+    def state(self) -> str:
+        """Current engine state: ``running``, ``starting``, or ``stopped``."""
+        if self.is_running:
+            return "running"
+        if self._retry_task is not None and not self._retry_task.done():
+            return "starting"
+        return "stopped"
+
+    @property
+    def scheduled_hosts(self) -> int:
+        """How many hosts are currently scheduled by the engine."""
+        return 0 if self._engine is None else self._engine.scheduled_hosts
+
+    @property
     def last_error(self) -> str | None:
         """Why the engine is not running, for the health probe."""
         return self._last_error
@@ -156,7 +170,7 @@ class EngineRunner:
             else:
                 return
 
-    async def stop(self) -> None:
+    async def stop(self, *, dispose_db: bool = True) -> None:
         """Stop the engine and everything running with it."""
         if self._stop is not None:
             self._stop.set()
@@ -173,7 +187,8 @@ class EngineRunner:
         self._engine = None
         self._stop = None
 
-        await dispose_engine()
+        if dispose_db:
+            await dispose_engine()
         logger.info("engine stopped")
 
     async def reload(self) -> int:

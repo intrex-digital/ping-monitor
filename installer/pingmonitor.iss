@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PingMonitor"
-#define AppVersion "1.8.1"
+#define AppVersion "1.9.0"
 #define AppPublisher "PingMonitor"
 #define ServiceName "PingMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=1.8.1.0
+VersionInfoVersion=1.9.0.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -62,15 +62,15 @@ Source: "scripts\uninstall-service.ps1"; DestDir: "{app}"
 Source: "redist\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Icons]
-Name: "{group}\PingMonitor"; Filename: "http://localhost:{code:GetPort}/"
+Name: "{group}\PingMonitor"; Filename: "https://localhost:{code:GetPort}/"
 Name: "{group}\Uninstall PingMonitor"; Filename: "{uninstallexe}"
-Name: "{commondesktop}\PingMonitor"; Filename: "http://localhost:{code:GetPort}/"; Tasks: desktopicon
+Name: "{commondesktop}\PingMonitor"; Filename: "https://localhost:{code:GetPort}/"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
 
 [Run]
-Filename: "http://localhost:{code:GetPort}/"; Description: "Open the dashboard"; Flags: postinstall shellexec nowait
+Filename: "https://localhost:{code:GetPort}/"; Description: "Open the dashboard"; Flags: postinstall shellexec nowait
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-service.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "StopPingMonitorService"

@@ -18,7 +18,7 @@ Security is part of every task, not a step before release. Numbers marked *(prop
 - Store passwords only as Argon2id hashes.
 - Session IDs are random, stored hashed, and replaced at login.
 - Sessions expire after 12 hours *(proposed)* and end on logout or password change.
-- Cookies are `HttpOnly` and `SameSite=Strict`, and `Secure` when HTTPS is used.
+- Cookies are `HttpOnly` and `SameSite=Strict`, and `Secure` when HTTPS is used (default `PINGMONITOR_TLS=1`, ADR-048).
 - After 5 failed logins, delay further attempts *(proposed)*. Do not reveal why a login failed.
 - Password reset works only on the host machine, for a Windows administrator.
 - Every login, failed login, block and logout is written to the audit log with the source address.
