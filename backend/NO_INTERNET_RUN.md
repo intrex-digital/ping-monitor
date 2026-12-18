@@ -6,10 +6,13 @@ This configuration allows PingMonitor to run fully offline without any external 
 ## Environment Setup
 
 ### Required Environment Variables
-- `PINGMONITOR_EXTERNAL_LOOKUPS=0` — Disables all external lookup tools (default: 0)
-- `PINGMONITOR_IP_GEODB=0` — Disables external geodb reader (default: uses bundled only)
-- `PINGMONITOR_SKIP_RDAP=1` — Skips RDAP lookups, uses WHOIS fallback only
-- `PINGMONITOR_SKIP_WHOIS=1` — Skips WHOIS lookups, uses RDAP only
+- `PINGMONITOR_EXTERNAL_LOOKUPS=0` — Disables all external lookup tools (default: `0`)
+- `PINGMONITOR_RDAP_LOOKUPS=0` — Disables external RDAP/WHOIS lookups (default: `0`)
+- `PINGMONITOR_GEOIP_DB=` — Empty disables geolocation (or points to a local DB-IP TSV/CSV file)
+- `PINGMONITOR_OUI_DB=` — Defaults to bundled `app/data/oui.tsv` (empty disables MAC lookup)
+- `PINGMONITOR_SNTP_SERVER=` — Empty disables SNTP Lookup (set to an internal NTP server to use offline)
+- `PINGMONITOR_BGP_SOURCE=off` — Disables RouteViews lookups (`routeviews` is the default when external lookups are enabled)
+- `PINGMONITOR_PORT_SCAN_REMOTE=0` — Keeps Port Scanner restricted to loopback, RFC1918 and link-local addresses (default: `0`)
 
 ### Settings Configuration
 Add to `settings.py` or `.env`:

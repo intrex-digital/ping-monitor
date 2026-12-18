@@ -217,7 +217,9 @@ def is_local_scope(scope: AddressScope) -> bool:
     return scope in LOCAL_SCOPES
 
 
-def validate_ports(value: str | list[int] | tuple[int, ...] | None = None, /, *, preset: str | None = None) -> tuple[int, ...]:
+def validate_ports(
+    value: str | list[int] | tuple[int, ...] | None = None, /, *, preset: str | None = None
+) -> tuple[int, ...]:
     """Validate and normalise a port list or preset.
 
     Returns a sorted, deduplicated tuple of port numbers.
@@ -227,55 +229,51 @@ def validate_ports(value: str | list[int] | tuple[int, ...] | None = None, /, *,
       - a list or tuple of port numbers
     Raises ``InvalidLookupInputError`` for invalid input.
     """
-    port_presets: dict[str, tuple[int, ...]] = {
-        "common": (
-            21, 22, 23, 25, 53, 67, 68, 80, 110, 135, 139, 143, 161, 389, 443,
-            445, 465, 514, 587, 636, 993, 995, 1433, 1521, 2049, 3306, 3389,
-            5432, 5900, 8080, 8443, 9200, 11211, 27017,
-        ),
-        "web": (80, 443, 8080, 8443, 3000, 5000, 8000, 8008, 8888),
-        "mail": (25, 110, 143, 465, 587, 993, 995),
-    }
-
     # ---- preset only -------------------------------------------------------
     if preset is not None and value is None:
-        if preset not in port_presets:
+        if preset not in PORT_PRESETS:
             raise InvalidLookupInputError(f"Unknown port preset: {preset!r}")
-        ports = port_presets[preset]
-        if len(ports) > MAX_PORT_COUNT:
-            raise InvalidLookupInputError(f"Preset has too many ports ({len(ports)} > {MAX_PORT_COUNT})")
-        return tuple(sorted(ports))
+        preset_ports = PORT_PRESETS[preset]
+        if len(preset_ports) > MAX_PORT_COUNT:
+            raise InvalidLookupInputError(
+                f"Preset has too many ports ({len(preset_ports)} > {MAX_PORT_COUNT})"
+            )
+        return tuple(sorted(preset_ports))
 
     # ---- normalise to a sorted tuple ----------------------------------
     if value is None:
         raise InvalidLookupInputError("Port list is required when no preset is given")
 
+    raw_ports: list[int] | tuple[int, ...]
     if isinstance(value, (list, tuple)):
-        ports = value
+        raw_ports = value
     elif isinstance(value, str):
-        if not value.strip():
+        trimmed = value.strip()
+        if not trimmed:
             raise InvalidLookupInputError("Port list is empty")
+        if trimmed.lower() in PORT_PRESETS:
+            return tuple(sorted(PORT_PRESETS[trimmed.lower()]))
         try:
-            ports = [int(part.strip()) for part in value.split(",")]
+            raw_ports = [int(part.strip()) for part in trimmed.split(",")]
         except ValueError as error:
             raise InvalidLookupInputError("Port numbers must be integers") from error
     else:
         raise InvalidLookupInputError("Port list must be a string, list, or tuple")
 
     # validate each port
-    for p in ports:
+    for p in raw_ports:
         if not isinstance(p, int):
             raise InvalidLookupInputError("Port numbers must be integers")
         if p < 1 or p > 65535:
             raise InvalidLookupInputError(f"Port {p} is out of range 1-65535")
 
     # deduplicate and sort
-    ports = sorted(set(ports))
+    unique_ports = tuple(sorted(set(raw_ports)))
 
-    if len(ports) > MAX_PORT_COUNT:
-        raise InvalidLookupInputError(f"Too many ports ({len(ports)} > {MAX_PORT_COUNT})")
+    if len(unique_ports) > MAX_PORT_COUNT:
+        raise InvalidLookupInputError(f"Too many ports ({len(unique_ports)} > {MAX_PORT_COUNT})")
 
-    return tuple(ports)
+    return unique_ports
 
 
 def validate_scan_target(value: str) -> str:
@@ -295,14 +293,34 @@ def validate_scan_target(value: str) -> str:
     # Try domain normalisation
     try:
         return validate_domain(candidate)
+    except InvalidLookupInputError as error:
+        raise InvalidLookupInputError(f"Invalid scan target: {candidate!r}") from error
+
+
+def validate_ip_or_domain(value: str) -> tuple[str, bool]:
+    """Validate either a strict IP address or a domain name.
+
+    Returns ``(normalised_value, is_ip)``.
+    """
+    candidate = value.strip()
+    if not candidate:
+        raise InvalidLookupInputError("Enter an IP address or domain name")
+    try:
+        return validate_ip_address(candidate), True
     except InvalidLookupInputError:
-        raise InvalidLookupInputError(f"Invalid scan target: {candidate!r}")
+        pass
+    try:
+        return validate_domain(candidate), False
+    except InvalidLookupInputError as error:
+        raise InvalidLookupInputError("Enter a valid IP address or domain name") from error
 
 
 __all__ = [
+    "LOCAL_SCOPES",
     "MAX_PORT_COUNT",
     "MAX_QUERY_LENGTH",
     "PORT_PRESETS",
+    "AddressScope",
     "InvalidLookupInputError",
     "classify_address",
     "clean_text",
@@ -311,6 +329,7 @@ __all__ = [
     "validate_domain",
     "validate_ip",
     "validate_ip_address",
+    "validate_ip_or_domain",
     "validate_mac",
     "validate_ports",
     "validate_scan_target",

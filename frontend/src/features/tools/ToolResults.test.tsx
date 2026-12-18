@@ -135,4 +135,118 @@ describe('ToolResults', () => {
     expect(screen.getByText('-1.500 ms')).toBeInTheDocument()
     expect(screen.getByText(/read-only/)).toBeInTheDocument()
   })
+
+  it('renders port scan summary and per-port states', () => {
+    render(
+      <ToolResults
+        tool="port_scan"
+        events={[]}
+        lookupResult={undefined}
+        portResult={event({
+          tool: 'port_scan',
+          event: 'result',
+          address: '127.0.0.1',
+          scope: 'local',
+          scanned: 2,
+          rows: [
+            { port: 22, state: 'open', rtt_ms: 1.2 },
+            { port: 80, state: 'closed', detail: 'Connection refused' },
+          ],
+          detail: '1 open, 1 closed, 0 filtered',
+        })}
+      />,
+    )
+
+    expect(screen.getByText('127.0.0.1')).toBeInTheDocument()
+    expect(screen.getByText('open')).toBeInTheDocument()
+    expect(screen.getByText('closed')).toBeInTheDocument()
+  })
+
+  it('renders IP lookup sections with sources and attribution', () => {
+    render(
+      <ToolResults
+        tool="ip_lookup"
+        events={[]}
+        lookupResult={undefined}
+        ipResult={event({
+          tool: 'ip_lookup',
+          event: 'result',
+          address: '8.8.8.8',
+          scope: 'public',
+          country: 'US',
+          city: 'Mountain View',
+          org: 'Google LLC',
+          asn: 'AS15169',
+          attribution: 'IP Geolocation by DB-IP (https://db-ip.com, CC BY 4.0)',
+          sources: [{ source: 'rdap', ok: true, status: 'ok' }],
+        })}
+      />,
+    )
+
+    expect(screen.getByText('8.8.8.8')).toBeInTheDocument()
+    expect(screen.getByText('US, Mountain View')).toBeInTheDocument()
+    expect(screen.getByText('Google LLC')).toBeInTheDocument()
+    expect(screen.getByText(/DB-IP/)).toBeInTheDocument()
+  })
+
+  it('renders domain WHOIS with explicit redacted registrant', () => {
+    render(
+      <ToolResults
+        tool="domain_whois"
+        events={[]}
+        lookupResult={undefined}
+        whoisResult={event({
+          tool: 'domain_whois',
+          event: 'result',
+          domain: 'example.com',
+          registrar: 'Example Registrar',
+          registrant: 'redacted',
+          name_servers: ['ns1.example.com'],
+          source: 'rdap',
+        })}
+      />,
+    )
+
+    expect(screen.getByText('example.com')).toBeInTheDocument()
+    expect(screen.getByText('Example Registrar')).toBeInTheDocument()
+    expect(screen.getByText('redacted')).toBeInTheDocument()
+  })
+
+  it('renders BGP prefix tables and validated HE.net external graph links', () => {
+    const { rerender } = render(
+      <ToolResults
+        tool="bgp_info"
+        events={[]}
+        lookupResult={undefined}
+        bgpResult={event({
+          tool: 'bgp_info',
+          event: 'result',
+          asn: 'AS15169',
+          view: 'prefix4',
+          rows: [{ prefix: '8.8.8.0/24', af: 'IPv4', origin: 'AS15169', rpki: 'valid' }],
+        })}
+      />,
+    )
+
+    expect(screen.getByText('8.8.8.0/24')).toBeInTheDocument()
+
+    rerender(
+      <ToolResults
+        tool="bgp_info"
+        events={[]}
+        lookupResult={undefined}
+        bgpResult={event({
+          tool: 'bgp_info',
+          event: 'result',
+          asn: 'AS15169',
+          view: 'graph4',
+          he_net_url: 'https://bgp.he.net/AS15169#_graph4',
+          note: 'Opens externally on bgp.he.net',
+        })}
+      />,
+    )
+
+    const link = screen.getByRole('link', { name: /bgp\.he\.net\/AS15169#_graph4/ })
+    expect(link).toHaveAttribute('href', 'https://bgp.he.net/AS15169#_graph4')
+  })
 })

@@ -21,7 +21,7 @@ export interface DocSection {
   readonly blocks: readonly DocBlock[]
 }
 
-export const DOC_VERSION = '1.7.6'
+export const DOC_VERSION = '1.8.0'
 
 export const EN_SECTIONS: readonly DocSection[] = [
   {
@@ -279,13 +279,48 @@ export const EN_SECTIONS: readonly DocSection[] = [
         table: {
           headers: ['Tool', 'Why you use it', 'What you provide', 'What to read'],
           rows: [
-            ['Ping', 'Quick reachability and latency check for one address.', 'Address or hostname; packet count.', 'Reply/timeout per packet, RTT, loss, min/avg/max, jitter, ICMP status and timestamp.'],
-            ['Traceroute', 'Find the path and the first hop that stops forwarding.', 'Address or hostname.', 'Hop number, responder, RTT, ICMP status and timestamp. A star (*) means no Time Exceeded reply, not necessarily a dead router.'],
-            ['Pathping', 'Measure repeated loss and latency at every hop.', 'Address or hostname.', 'Sent/received, loss %, min/avg/max/last RTT, jitter and status names.'],
-            ['NSLookup', 'Check whether the name resolves, and to which IPv4 addresses.', 'Hostname or IP.', 'Every returned address, lookup time and resolver error.'],
-            ['MTR (Path diagnostics)', 'Capture a short path snapshot with path hash and optional ASN.', 'Target, probes per hop and maximum hops.', 'Per-hop table, probable rate-limit flag, path hash and fallback evidence when ICMP is silent.'],
-            ['PMTUD (Path diagnostics)', 'Find the largest packet that passes with DF set.', 'Target.', 'Probe size, result, path MTU and clear/path-mtu-found/mtu-blackhole/icmp-filtered/unreachable class.'],
-            ['TCP timing (Path diagnostics)', 'Check a service port when ICMP is filtered.', 'Target and TCP port (for example 443 or 22).', 'SYN-to-SYN-ACK latency, refused, timeout or unreachable; DNS fallback if needed.'],
+            [
+              'Ping',
+              'Quick reachability and latency check for one address.',
+              'Address or hostname; packet count.',
+              'Reply/timeout per packet, RTT, loss, min/avg/max, jitter, ICMP status and timestamp.',
+            ],
+            [
+              'Traceroute',
+              'Find the path and the first hop that stops forwarding.',
+              'Address or hostname.',
+              'Hop number, responder, RTT, ICMP status and timestamp. A star (*) means no Time Exceeded reply, not necessarily a dead router.',
+            ],
+            [
+              'Pathping',
+              'Measure repeated loss and latency at every hop.',
+              'Address or hostname.',
+              'Sent/received, loss %, min/avg/max/last RTT, jitter and status names.',
+            ],
+            [
+              'NSLookup',
+              'Check whether the name resolves, and to which IPv4 addresses.',
+              'Hostname or IP.',
+              'Every returned address, lookup time and resolver error.',
+            ],
+            [
+              'MTR (Path diagnostics)',
+              'Capture a short path snapshot with path hash and optional ASN.',
+              'Target, probes per hop and maximum hops.',
+              'Per-hop table, probable rate-limit flag, path hash and fallback evidence when ICMP is silent.',
+            ],
+            [
+              'PMTUD (Path diagnostics)',
+              'Find the largest packet that passes with DF set.',
+              'Target.',
+              'Probe size, result, path MTU and clear/path-mtu-found/mtu-blackhole/icmp-filtered/unreachable class.',
+            ],
+            [
+              'TCP timing (Path diagnostics)',
+              'Check a service port when ICMP is filtered.',
+              'Target and TCP port (for example 443 or 22).',
+              'SYN-to-SYN-ACK latency, refused, timeout or unreachable; DNS fallback if needed.',
+            ],
           ],
         },
       },
@@ -321,13 +356,41 @@ export const EN_SECTIONS: readonly DocSection[] = [
         table: {
           headers: ['Symptom or question', 'First tool', 'Next step'],
           rows: [
-            ['Is it up right now?', 'Ping', 'If 100% loss, run Path diagnostics MTR or TCP timing before declaring it down.'],
-            ['Where does the path stop?', 'Traceroute or MTR', 'If the destination answers but a middle hop is starred, treat the middle hop as filtered.'],
-            ['Is loss real or rate limiting?', 'Pathping or MTR', 'Compare the lossy hop with the next responding hop and the destination.'],
-            ['Ping fails but the web service works?', 'TCP timing on 443/80/22', 'Report ICMP filtering and attach the TCP result.'],
-            ['Small pings pass, large transfers fail?', 'PMTUD', 'If 1472 DF fails and 1200 DF passes, inspect VPN/MTU or the path blackhole.'],
-            ['Name fails but the IP answers?', 'NSLookup', 'Check DNS, search suffix and resolver; then test the IP directly.'],
-            ['Did the route change?', 'MTR twice', 'Compare path hashes, first differing hop and RTT change.'],
+            [
+              'Is it up right now?',
+              'Ping',
+              'If 100% loss, run Path diagnostics MTR or TCP timing before declaring it down.',
+            ],
+            [
+              'Where does the path stop?',
+              'Traceroute or MTR',
+              'If the destination answers but a middle hop is starred, treat the middle hop as filtered.',
+            ],
+            [
+              'Is loss real or rate limiting?',
+              'Pathping or MTR',
+              'Compare the lossy hop with the next responding hop and the destination.',
+            ],
+            [
+              'Ping fails but the web service works?',
+              'TCP timing on 443/80/22',
+              'Report ICMP filtering and attach the TCP result.',
+            ],
+            [
+              'Small pings pass, large transfers fail?',
+              'PMTUD',
+              'If 1472 DF fails and 1200 DF passes, inspect VPN/MTU or the path blackhole.',
+            ],
+            [
+              'Name fails but the IP answers?',
+              'NSLookup',
+              'Check DNS, search suffix and resolver; then test the IP directly.',
+            ],
+            [
+              'Did the route change?',
+              'MTR twice',
+              'Compare path hashes, first differing hop and RTT change.',
+            ],
           ],
         },
       },
@@ -562,15 +625,9 @@ export const BN_SECTIONS: readonly DocSection[] = [
           rows: [
             ['টুলের নাম', 'PingMonitor'],
             ['বর্তমান ভার্সন', DOC_VERSION],
-            [
-              'প্রকাশের তারিখ',
-              '১৩ ডিসেম্বর ২০২৬',
-            ],
+            ['প্রকাশের তারিখ', '১৩ ডিসেম্বর ২০২৬'],
             ['ডকুমেন্টের অবস্থা', 'চালু'],
-            [
-              'দায়িত্বপ্রাপ্ত দল',
-              'PingMonitor ইঞ্জিনিয়ারিং দল',
-            ],
+            ['দায়িত্বপ্রাপ্ত দল', 'PingMonitor ইঞ্জিনিয়ারিং দল'],
           ],
         },
       },
@@ -596,8 +653,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
   },
   {
     id: 'requirements',
-    title:
-      '২. সিস্টেম রিকোয়ারমেন্ট ও পূর্বশর্ত',
+    title: '২. সিস্টেম রিকোয়ারমেন্ট ও পূর্বশর্ত',
     blocks: [
       {
         kind: 'heading',
@@ -608,18 +664,10 @@ export const BN_SECTIONS: readonly DocSection[] = [
         table: {
           headers: ['বিষয়', 'সর্বনিম্ন', 'প্রস্তাবিত'],
           rows: [
-            [
-              'অপারেটিং সিস্টেম',
-              'Windows 10/11 x64',
-              'Windows 11 x64, হালনাগাদ',
-            ],
+            ['অপারেটিং সিস্টেম', 'Windows 10/11 x64', 'Windows 11 x64, হালনাগাদ'],
             ['প্রসেসর', '২ কোর, ২.০ GHz', '৪ কোর'],
             ['র‍্যাম', '৪ জিবি', '৮ জিবি'],
-            [
-              'খালি ডিস্ক',
-              '১ জিবি + ডেটাবেস বৃদ্ধি',
-              'দীর্ঘ সংরক্ষণের জন্য ২০ জিবি বা বেশি',
-            ],
+            ['খালি ডিস্ক', '১ জিবি + ডেটাবেস বৃদ্ধি', 'দীর্ঘ সংরক্ষণের জন্য ২০ জিবি বা বেশি'],
             ['ডিসপ্লে', '১২৮০ x ৭২০', '১৯২০ x ১০৮০'],
           ],
         },
@@ -692,17 +740,12 @@ export const BN_SECTIONS: readonly DocSection[] = [
         kind: 'image',
         src: '/docs/screen-public.png',
         alt: 'পাবলিক স্ট্যাটাস পেজ',
-        caption:
-          'পাবলিক স্ট্যাটাস পেজ: সবাই দেখতে পারে, পরিবর্তন করা যায় না।',
+        caption: 'পাবলিক স্ট্যাটাস পেজ: সবাই দেখতে পারে, পরিবর্তন করা যায় না।',
       },
       {
         kind: 'table',
         table: {
-          headers: [
-            'স্ক্রিন / অংশ',
-            'বিবরণ',
-            'প্রধান কাজ',
-          ],
+          headers: ['স্ক্রিন / অংশ', 'বিবরণ', 'প্রধান কাজ'],
           rows: [
             [
               'টপ বার',
@@ -729,11 +772,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
               'চলমান ও সমাধান হওয়া ইনসিডেন্ট।',
               'ফিল্টার, অ্যাকনলেজ, সাপ্রেশন ও এসকেলেশন দেখা।',
             ],
-            [
-              'Logs',
-              'স্টেট পরিবর্তনের ইতিহাস।',
-              'হোস্ট, স্টেট ও তারিখ দিয়ে ফিল্টার।',
-            ],
+            ['Logs', 'স্টেট পরিবর্তনের ইতিহাস।', 'হোস্ট, স্টেট ও তারিখ দিয়ে ফিল্টার।'],
             [
               'Tools',
               'পিং, ট্রেসারুট, পাথপিং, NSLookup ও পাথ ডায়াগনস্টিক।',
@@ -744,11 +783,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
               'এই দ্বিভাষিক টেকনিক্যাল ও অপারেশন ম্যানুয়াল।',
               'English/বাংলা বদল, সেকশনে যাওয়া, প্রিন্ট/PDF।',
             ],
-            [
-              'Settings',
-              'অ্যাডমিন পাসওয়ার্ড ও সেটিংস।',
-              'পাসওয়ার্ড পরিবর্তন ও অপারেশনাল পছন্দ।',
-            ],
+            ['Settings', 'অ্যাডমিন পাসওয়ার্ড ও সেটিংস।', 'পাসওয়ার্ড পরিবর্তন ও অপারেশনাল পছন্দ।'],
           ],
         },
       },
@@ -789,8 +824,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
         kind: 'image',
         src: '/docs/screen-targets.png',
         alt: 'টার্গেট পেজ',
-        caption:
-          'প্রোটোকল, পোর্ট, ইন্টারভাল ও অ্যালার্ট প্রোফাইলসহ Targets পেজ।',
+        caption: 'প্রোটোকল, পোর্ট, ইন্টারভাল ও অ্যালার্ট প্রোফাইলসহ Targets পেজ।',
       },
       {
         kind: 'bullets',
@@ -824,8 +858,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
         kind: 'image',
         src: '/docs/screen-tools.png',
         alt: 'নেটওয়ার্ক টুলস পেজ',
-        caption:
-          'Tools পেজ: পিং, ট্রেসারুট, পাথপিং, NSLookup ও পাথ ডায়াগনস্টিক।',
+        caption: 'Tools পেজ: পিং, ট্রেসারুট, পাথপিং, NSLookup ও পাথ ডায়াগনস্টিক।',
       },
       {
         kind: 'bullets',
@@ -846,13 +879,48 @@ export const BN_SECTIONS: readonly DocSection[] = [
         table: {
           headers: ['টুল', 'কেন দরকার', 'কী দিতে হবে', 'ফলাফলে কী দেখবেন'],
           rows: [
-            ['Ping', 'একটি ঠিকানা এখন পাওয়া যাচ্ছে কি না এবং লেটেন্সি কত।', 'ঠিকানা বা হোস্টনেম; প্যাকেট সংখ্যা।', 'প্রতি প্যাকেটের reply/timeout, RTT, loss, min/avg/max, jitter, ICMP status ও সময়।'],
-            ['Traceroute', 'পথ এবং কোন হপে ফরওয়ার্ডিং থেমেছে তা দেখা।', 'ঠিকানা বা হোস্টনেম।', 'হপ, responder, RTT, ICMP status ও সময়। তারা (*) মানে Time Exceeded রিপ্লাই আসেনি; রাউটার মৃত এমন নয়।'],
-            ['Pathping', 'প্রতিটি হপে বারবার প্রোব দিয়ে লস ও লেটেন্সি মাপা।', 'ঠিকানা বা হোস্টনেম।', 'Sent/received, loss %, min/avg/max/last RTT, jitter ও status।'],
-            ['NSLookup', 'নামটি রিজলভ হচ্ছে কি না এবং কোন IPv4 ঠিকানায় যাচ্ছে তা দেখা।', 'হোস্টনেম বা IP।', 'সব ঠিকানা, lookup সময় এবং resolver error।'],
-            ['MTR (Path diagnostics)', 'সংক্ষিপ্ত পাথ স্ন্যাপশট, path hash ও ঐচ্ছিক ASN।', 'টার্গেট, প্রতি হপে প্রোব ও সর্বোচ্চ হপ।', 'হপ টেবিল, probable rate-limit flag, path hash এবং ICMP নীরব হলে fallback ফল।'],
-            ['PMTUD (Path diagnostics)', 'DF সহ সবচেয়ে বড় প্যাকেট কতটা যেতে পারে তা খোঁজা।', 'টার্গেট।', 'প্রোব সাইজ, ফল, path MTU এবং clear/path-mtu-found/mtu-blackhole/icmp-filtered/unreachable শ্রেণি।'],
-            ['TCP timing (Path diagnostics)', 'ICMP ফিল্টার হলে সার্ভিস পোর্ট কাজ করছে কি না দেখা।', 'টার্গেট ও TCP পোর্ট (যেমন 443 বা 22)।', 'SYN-to-SYN-ACK সময়, refused, timeout বা unreachable; প্রয়োজনে DNS fallback।'],
+            [
+              'Ping',
+              'একটি ঠিকানা এখন পাওয়া যাচ্ছে কি না এবং লেটেন্সি কত।',
+              'ঠিকানা বা হোস্টনেম; প্যাকেট সংখ্যা।',
+              'প্রতি প্যাকেটের reply/timeout, RTT, loss, min/avg/max, jitter, ICMP status ও সময়।',
+            ],
+            [
+              'Traceroute',
+              'পথ এবং কোন হপে ফরওয়ার্ডিং থেমেছে তা দেখা।',
+              'ঠিকানা বা হোস্টনেম।',
+              'হপ, responder, RTT, ICMP status ও সময়। তারা (*) মানে Time Exceeded রিপ্লাই আসেনি; রাউটার মৃত এমন নয়।',
+            ],
+            [
+              'Pathping',
+              'প্রতিটি হপে বারবার প্রোব দিয়ে লস ও লেটেন্সি মাপা।',
+              'ঠিকানা বা হোস্টনেম।',
+              'Sent/received, loss %, min/avg/max/last RTT, jitter ও status।',
+            ],
+            [
+              'NSLookup',
+              'নামটি রিজলভ হচ্ছে কি না এবং কোন IPv4 ঠিকানায় যাচ্ছে তা দেখা।',
+              'হোস্টনেম বা IP।',
+              'সব ঠিকানা, lookup সময় এবং resolver error।',
+            ],
+            [
+              'MTR (Path diagnostics)',
+              'সংক্ষিপ্ত পাথ স্ন্যাপশট, path hash ও ঐচ্ছিক ASN।',
+              'টার্গেট, প্রতি হপে প্রোব ও সর্বোচ্চ হপ।',
+              'হপ টেবিল, probable rate-limit flag, path hash এবং ICMP নীরব হলে fallback ফল।',
+            ],
+            [
+              'PMTUD (Path diagnostics)',
+              'DF সহ সবচেয়ে বড় প্যাকেট কতটা যেতে পারে তা খোঁজা।',
+              'টার্গেট।',
+              'প্রোব সাইজ, ফল, path MTU এবং clear/path-mtu-found/mtu-blackhole/icmp-filtered/unreachable শ্রেণি।',
+            ],
+            [
+              'TCP timing (Path diagnostics)',
+              'ICMP ফিল্টার হলে সার্ভিস পোর্ট কাজ করছে কি না দেখা।',
+              'টার্গেট ও TCP পোর্ট (যেমন 443 বা 22)।',
+              'SYN-to-SYN-ACK সময়, refused, timeout বা unreachable; প্রয়োজনে DNS fallback।',
+            ],
           ],
         },
       },
@@ -897,12 +965,36 @@ export const BN_SECTIONS: readonly DocSection[] = [
         table: {
           headers: ['সমস্যা বা প্রশ্ন', 'প্রথম টুল', 'পরের ধাপ'],
           rows: [
-            ['এখন আপ আছে কি?', 'Ping', '১০০% loss হলে মৃত ঘোষণার আগে Path diagnostics MTR বা TCP timing চালান।'],
-            ['পথ কোথায় থেমেছে?', 'Traceroute বা MTR', 'গন্তব্য উত্তর দিলে মাঝের তারা হপকে filtered ধরুন।'],
-            ['লস সত্যি না rate limit?', 'Pathping বা MTR', 'লসযুক্ত হপ, পরের উত্তরদাতা হপ ও গন্তব্য তুলনা করুন।'],
-            ['Ping ব্যর্থ কিন্তু ওয়েব সার্ভিস চলে?', 'TCP timing 443/80/22', 'ICMP filtering রিপোর্ট করুন এবং TCP ফল সংযুক্ত করুন।'],
-            ['ছোট ping চলে, বড় ট্রান্সফার ব্যর্থ?', 'PMTUD', '1472 DF ব্যর্থ ও 1200 DF সফল হলে VPN/MTU বা path blackhole দেখুন।'],
-            ['নাম ব্যর্থ কিন্তু IP উত্তর দেয়?', 'NSLookup', 'DNS, search suffix ও resolver দেখুন; তারপর IP দিয়ে টেস্ট করুন।'],
+            [
+              'এখন আপ আছে কি?',
+              'Ping',
+              '১০০% loss হলে মৃত ঘোষণার আগে Path diagnostics MTR বা TCP timing চালান।',
+            ],
+            [
+              'পথ কোথায় থেমেছে?',
+              'Traceroute বা MTR',
+              'গন্তব্য উত্তর দিলে মাঝের তারা হপকে filtered ধরুন।',
+            ],
+            [
+              'লস সত্যি না rate limit?',
+              'Pathping বা MTR',
+              'লসযুক্ত হপ, পরের উত্তরদাতা হপ ও গন্তব্য তুলনা করুন।',
+            ],
+            [
+              'Ping ব্যর্থ কিন্তু ওয়েব সার্ভিস চলে?',
+              'TCP timing 443/80/22',
+              'ICMP filtering রিপোর্ট করুন এবং TCP ফল সংযুক্ত করুন।',
+            ],
+            [
+              'ছোট ping চলে, বড় ট্রান্সফার ব্যর্থ?',
+              'PMTUD',
+              '1472 DF ব্যর্থ ও 1200 DF সফল হলে VPN/MTU বা path blackhole দেখুন।',
+            ],
+            [
+              'নাম ব্যর্থ কিন্তু IP উত্তর দেয়?',
+              'NSLookup',
+              'DNS, search suffix ও resolver দেখুন; তারপর IP দিয়ে টেস্ট করুন।',
+            ],
             ['রুট বদলেছে কি?', 'MTR দুবার', 'path hash, প্রথম ভিন্ন হপ ও RTT পরিবর্তন তুলনা করুন।'],
           ],
         },
@@ -945,8 +1037,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
         kind: 'image',
         src: '/docs/screen-alerts.png',
         alt: 'অ্যালার্ট পেজ',
-        caption:
-          'ডিডুপ্লিকেট ইনসিডেন্ট ও Acknowledge বাটনসহ Alerts পেজ।',
+        caption: 'ডিডুপ্লিকেট ইনসিডেন্ট ও Acknowledge বাটনসহ Alerts পেজ।',
       },
       {
         kind: 'bullets',
@@ -975,8 +1066,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
   },
   {
     id: 'operations',
-    title:
-      '৬. টেকনিক্যাল আর্কিটেকচার, কনফিগারেশন ও অপারেশন',
+    title: '৬. টেকনিক্যাল আর্কিটেকচার, কনফিগারেশন ও অপারেশন',
     blocks: [
       { kind: 'heading', text: 'মূল অংশ' },
       {
@@ -1036,11 +1126,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
       {
         kind: 'table',
         table: {
-          headers: [
-            'সমস্যা',
-            'সম্ভাব্য কারণ',
-            'সমাধান',
-          ],
+          headers: ['সমস্যা', 'সম্ভাব্য কারণ', 'সমাধান'],
           rows: [
             [
               'পাসওয়ার্ড ভুল দেখাচ্ছে',
@@ -1115,11 +1201,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
       {
         kind: 'table',
         table: {
-          headers: [
-            'ধাপ',
-            'পরিধি',
-            'প্রতিক্রিয়ার লক্ষ্য',
-          ],
+          headers: ['ধাপ', 'পরিধি', 'প্রতিক্রিয়ার লক্ষ্য'],
           rows: [
             [
               'ধাপ ১ - সার্ভিস ডেস্ক',
@@ -1131,11 +1213,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
               'একটানা প্রোব ব্যর্থতা, সার্ভিস/ডেটাবেস ত্রুটি, পাথ প্রমাণ',
               '৮ কর্মঘণ্টার মধ্যে',
             ],
-            [
-              'ধাপ ৩ - ইঞ্জিনিয়ারিং',
-              'সম্পূর্ণ আউটেজ, ডেটা নষ্ট, নিরাপত্তা ঘটনা',
-              '১ ঘণ্টার মধ্যে',
-            ],
+            ['ধাপ ৩ - ইঞ্জিনিয়ারিং', 'সম্পূর্ণ আউটেজ, ডেটা নষ্ট, নিরাপত্তা ঘটনা', '১ ঘণ্টার মধ্যে'],
           ],
         },
       },

@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 18 December 2026
-**Version:** 1.7.6
+**Version:** 1.8.0
 
 ## Current Status
 
@@ -17,15 +17,22 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.7.6` is published at
-`https://github.com/intrex-digital/ping-monitor/releases/tag/v1.7.6` with `PingMonitor-Setup.exe`
-(78,682,147 bytes, SHA-256
-`C2CEDD662634C28ABF7CC58CCF2EE820975F70E4FBDAF87CAA0EBE80AE3C1868`). It replaces raw ICMP status
-constants with readable labels and renders every tool result as a table. The installed product may
-still be older until upgraded. The 24-hour soak/v2 cutover remain pending. Earlier releases are
-superseded.
+**Release state:** `v1.8.0` is prepared with `PingMonitor-Setup.exe`
+(79,243,216 bytes, SHA-256
+`F9B8C68AABF2D29F46E767B3230D8B6F3EAD6168DB148F7471B3326A9DB025C7`). It delivers Phase 15
+(`TASK-081`…`TASK-090`) network lookup tools — MAC Lookup, MX Lookup, SNTP Lookup, Port Scanner,
+IP Lookup, Domain Whois, and eight-view BGP Information — with `PINGMONITOR_EXTERNAL_LOOKUPS=0` as
+the air-gapped default. The installed product may still be older until upgraded. The 24-hour soak/v2
+cutover remain pending. Earlier releases are superseded.
 
-### Network lookup tools: documentation gate done, no code
+### Network lookup tools: Phase 15 complete (`v1.8.0`)
+
+TASK-081…090 (`LOOKUP-TOOLS.md`, ADR-039…047) are implemented, tested and integrated for `v1.8.0`:
+- **TASK-086** Port Scanner: `PortScanRunner` and `POST /api/tools/port-scan` with preset (`common`, `web`, `mail`) or bounded port list (≤100 ports), local-scope default, `422` remote guard, and per-port result table on `/tools`.
+- **TASK-087** IP Lookup: `network/lookup/rdap.py` (IANA bootstrap + bundled snapshot + port-43 fallback), `network/lookup/geolocation.py` (local classification + dependency-free binary-search reader + `scripts/build_geoip_data.py`), `IpLookupRunner`, and `POST /api/tools/ip-lookup`.
+- **TASK-088** Domain Whois: `lookup_domain_rdap` (IANA `dns.json` bootstrap + port-43 fallback, explicit `redacted` registrant handling), `DomainWhoisRunner`, and `POST /api/tools/domain-whois`.
+- **TASK-089** BGP Information: `network/lookup/bgp.py` (RouteViews JSON `af=4|6` with bounded single 429 retry, RDAP ASN info/Whois, validated external `bgp.he.net` links), `BgpInfoRunner`, `POST /api/tools/bgp-info`, and eight-view selector in `ToolsPage.tsx`.
+- **TASK-090** Final integration: `GET /api/tools/status` explicit enabled/disabled status and attribution, structured tables in `ToolResults.tsx`, `ATTRIBUTION.txt`, `RELEASE-NOTES-1.8.0.md`, and `QA-REPORT-1.8.0.md`. Backend: 508 passed (112 integration skipped, 3 live deselected); frontend: 19 files / 73 tests passed.
 
 TASK-085 is complete: `network/lookup/sntp.py` sends one bounded 48-byte SNTP request to the operator's
 configured server, validates mode/version/leap/stratum and the echoed transmit timestamp, and computes

@@ -14,23 +14,22 @@ import {
   startTcpTiming,
 } from '@/services/diagnostics'
 import {
+  fetchLookupStatus,
+  startBgpInfo,
+  startDomainWhois,
+  startIpLookup,
   startMacLookup,
   startMxLookup,
   startNslookup,
   startPathping,
+  startPing,
   startPortScan,
   startSntpLookup,
-  startPing,
   startTraceroute,
-  startIpLookup,
-  startWhois,
-  startBgpRouteViews,
-  startAsnLookup,
-  startHeNetGraph,
 } from '@/services/tools'
 import { PathJobSummary, ToolResults } from '@/features/tools/ToolResults'
 import { hopStatusLabel } from '@/features/tools/toolStatus'
-import type { ToolEvent } from '@/types/tools'
+import type { BgpView, LookupSourcePolicyState, ToolEvent } from '@/types/tools'
 import { formatLatency } from '@/utils/format'
 
 function eventSearchText(event: ToolEvent): string {
@@ -46,6 +45,13 @@ function eventSearchText(event: ToolEvent): string {
     event.outcome,
     event.vendor,
     event.classification,
+    event.country,
+    event.city,
+    event.org,
+    event.registrar,
+    event.domain,
+    event.asn,
+    event.he_net_url,
   ]
     .filter(Boolean)
     .join(' ')
@@ -60,9 +66,25 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'failures', label: 'Failures' },
 ]
 
+const BGP_VIEW_OPTIONS: readonly { value: BgpView; label: string }[] = [
+  { value: 'info', label: 'ASN Info' },
+  { value: 'graph4', label: 'Graph v4' },
+  { value: 'graph6', label: 'Graph v6' },
+  { value: 'prefix4', label: 'Prefix v4' },
+  { value: 'prefix6', label: 'Prefix v6' },
+  { value: 'peer4', label: 'Peer v4' },
+  { value: 'peer6', label: 'Peer v6' },
+  { value: 'whois', label: 'Whois' },
+]
+
 function isReply(event: ToolEvent): boolean {
   if (event.event === 'result') return !event.error
   return event.outcome === 'reply' || event.outcome === 'hop'
+}
+
+function SourceStatusBadge({ state }: { state: LookupSourcePolicyState | undefined }) {
+  if (!state) return null
+  return state.enabled ? <Badge tone="up">Enabled</Badge> : <Badge tone="warning">Disabled</Badge>
 }
 
 export function ToolsPage() {
@@ -88,8 +110,8 @@ export function ToolsPage() {
   const [mxStarting, setMxStarting] = useState(false)
   const [sntpError, setSntpError] = useState<string | null>(null)
   const [sntpStarting, setSntpStarting] = useState(false)
-  const [portTarget, setPortTarget] = useState('10.0.0.1')
-  const [portList, setPortList] = useState('22,80,443')
+  const [portTarget, setPortTarget] = useState('127.0.0.1')
+  const [portList, setPortList] = useState('common')
   const [portStarting, setPortStarting] = useState(false)
   const [portError, setPortError] = useState<string | null>(null)
   const [ipAddress, setIpAddress] = useState('')
@@ -98,17 +120,16 @@ export function ToolsPage() {
   const [whoisDomain, setWhoisDomain] = useState('')
   const [whoisError, setWhoisError] = useState<string | null>(null)
   const [whoisStarting, setWhoisStarting] = useState(false)
-  const [bgpTarget, setBgpTarget] = useState('')
+  const [bgpAsn, setBgpAsn] = useState('AS15169')
+  const [bgpView, setBgpView] = useState<BgpView>('info')
   const [bgpError, setBgpError] = useState<string | null>(null)
   const [bgpStarting, setBgpStarting] = useState(false)
-  const [asnTarget, setAsnTarget] = useState('')
-  const [asnError, setAsnError] = useState<string | null>(null)
-  const [asnStarting, setAsnStarting] = useState(false)
-  const [heNetTarget, setHeNetTarget] = useState('')
-  const [heNetError, setHeNetError] = useState<string | null>(null)
-  const [heNetStarting, setHeNetStarting] = useState(false)
 
   const targets = useTargets()
+  const lookupStatus = useQuery({
+    queryKey: ['tools-lookup-status'],
+    queryFn: fetchLookupStatus,
+  })
   const pathJob = useQuery({
     queryKey: ['diagnostic-job', pathJobId],
     queryFn: () => fetchDiagnosticJob(pathJobId as number),
@@ -161,19 +182,11 @@ export function ToolsPage() {
     [runEvents],
   )
   const whoisResult = useMemo(
-    () => runEvents.find((event) => event.tool === 'whois' && event.event === 'result'),
+    () => runEvents.find((event) => event.tool === 'domain_whois' && event.event === 'result'),
     [runEvents],
   )
   const bgpResult = useMemo(
-    () => runEvents.find((event) => event.tool === 'bgp_route_views' && event.event === 'result'),
-    [runEvents],
-  )
-  const asnResult = useMemo(
-    () => runEvents.find((event) => event.tool === 'asn_lookup' && event.event === 'result'),
-    [runEvents],
-  )
-  const heNetResult = useMemo(
-    () => runEvents.find((event) => event.tool === 'he_net_graph' && event.event === 'result'),
+    () => runEvents.find((event) => event.tool === 'bgp_info' && event.event === 'result'),
     [runEvents],
   )
 
@@ -188,6 +201,7 @@ export function ToolsPage() {
   }, [runEvents, search, filter])
 
   const activeTool = finished?.tool ?? runEvents[0]?.tool ?? null
+  const sources = lookupStatus.data?.sources
 
   async function run(kind: 'ping' | 'traceroute' | 'pathping' | 'nslookup') {
     setError(null)
@@ -219,7 +233,9 @@ export function ToolsPage() {
       const started = await startMacLookup(macAddress.trim())
       setRunId(started.run_id)
     } catch (caught) {
-      setMacError(caught instanceof ApiError ? caught.message : 'Could not look up the MAC address.')
+      setMacError(
+        caught instanceof ApiError ? caught.message : 'Could not look up the MAC address.',
+      )
     } finally {
       setMacStarting(false)
     }
@@ -252,7 +268,22 @@ export function ToolsPage() {
     }
   }
 
-  async function runIpLookup() {
+  async function runPortScan(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setPortError(null)
+    setPortStarting(true)
+    try {
+      const started = await startPortScan(portTarget.trim(), portList.trim() || undefined)
+      setRunId(started.run_id)
+    } catch (caught) {
+      setPortError(caught instanceof ApiError ? caught.message : 'Could not start the port scan.')
+    } finally {
+      setPortStarting(false)
+    }
+  }
+
+  async function runIpLookup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
     setIpError(null)
     setIpStarting(true)
     try {
@@ -265,55 +296,34 @@ export function ToolsPage() {
     }
   }
 
-  async function runWhois() {
+  async function runWhois(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
     setWhoisError(null)
     setWhoisStarting(true)
     try {
-      const started = await startWhois(whoisDomain.trim())
+      const started = await startDomainWhois(whoisDomain.trim())
       setRunId(started.run_id)
     } catch (caught) {
-      setWhoisError(caught instanceof ApiError ? caught.message : 'Could not start the WHOIS lookup.')
+      setWhoisError(
+        caught instanceof ApiError ? caught.message : 'Could not start the domain WHOIS lookup.',
+      )
     } finally {
       setWhoisStarting(false)
     }
   }
 
-  async function runBgpRouteViews() {
+  async function runBgpInfo(viewOverride?: BgpView) {
     setBgpError(null)
     setBgpStarting(true)
+    const activeView = viewOverride ?? bgpView
+    if (viewOverride) setBgpView(viewOverride)
     try {
-      const started = await startBgpRouteViews(bgpTarget.trim())
+      const started = await startBgpInfo(bgpAsn.trim(), activeView)
       setRunId(started.run_id)
     } catch (caught) {
-      setBgpError(caught instanceof ApiError ? caught.message : 'Could not start the BGP route-views lookup.')
+      setBgpError(caught instanceof ApiError ? caught.message : 'Could not start the BGP lookup.')
     } finally {
       setBgpStarting(false)
-    }
-  }
-
-  async function runAsnLookup() {
-    setAsnError(null)
-    setAsnStarting(true)
-    try {
-      const started = await startAsnLookup(asnTarget.trim())
-      setRunId(started.run_id)
-    } catch (caught) {
-      setAsnError(caught instanceof ApiError ? caught.message : 'Could not start the ASN lookup.')
-    } finally {
-      setAsnStarting(false)
-    }
-  }
-
-  async function runHeNetGraph() {
-    setHeNetError(null)
-    setHeNetStarting(true)
-    try {
-      const started = await startHeNetGraph(heNetTarget.trim())
-      setRunId(started.run_id)
-    } catch (caught) {
-      setHeNetError(caught instanceof ApiError ? caught.message : 'Could not start the HE.Net graph lookup.')
-    } finally {
-      setHeNetStarting(false)
     }
   }
 
@@ -403,192 +413,291 @@ export function ToolsPage() {
         ) : null}
       </Card>
 
-      <Card>
-        <p className="mb-2 text-section-title">MAC vendor lookup</p>
-        <p className="mb-3 text-label text-muted">
-          Resolves the IEEE OUI assignment from the bundled registry. Nothing leaves this machine.
-        </p>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runMac(event)}>
-          <div className="w-72">
-            <Input
-              label="MAC address"
-              value={macAddress}
-              placeholder="00:11:22:33:44:55"
-              onChange={(event) => setMacAddress(event.target.value)}
-            />
+      {lookupStatus.data ? (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-label font-medium text-ink">
+              External lookups:{' '}
+              {lookupStatus.data.external_lookups ? (
+                <Badge tone="up">Enabled</Badge>
+              ) : (
+                <Badge tone="warning">Disabled (air-gapped default)</Badge>
+              )}
+            </p>
+            <p className="text-label text-muted">
+              External RDAP, WHOIS and BGP queries disclose the queried target and source IP to
+              third parties.
+            </p>
           </div>
-          <Button
-            type="submit"
-            isLoading={macStarting}
-            disabled={macAddress.trim() === '' || macStarting}
-          >
-            Look up vendor
-          </Button>
-        </form>
-        {macError ? (
-          <p role="alert" className="mt-2 text-label text-status-down">
-            {macError}
+          <p className="mt-1 text-label text-muted">
+            Attribution: {lookupStatus.data.attribution.oui} | {lookupStatus.data.attribution.geoip}
           </p>
-        ) : null}
-      </Card>
+        </Card>
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-section-title">MAC vendor lookup</p>
+            <SourceStatusBadge state={sources?.mac_lookup} />
+          </div>
+          <p className="mb-3 text-label text-muted">
+            Resolves the IEEE OUI assignment (MA-L/MA-M/MA-S) from the bundled registry. Nothing
+            leaves this machine.
+          </p>
+          {sources?.mac_lookup && !sources.mac_lookup.enabled && sources.mac_lookup.reason ? (
+            <p className="mb-2 text-label text-status-warning">{sources.mac_lookup.reason}</p>
+          ) : null}
+          <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runMac(event)}>
+            <div className="w-72">
+              <Input
+                label="MAC address"
+                value={macAddress}
+                placeholder="00:11:22:33:44:55"
+                onChange={(event) => setMacAddress(event.target.value)}
+              />
+            </div>
+            <Button
+              type="submit"
+              isLoading={macStarting}
+              disabled={macAddress.trim() === '' || macStarting}
+            >
+              Look up vendor
+            </Button>
+          </form>
+          {macError ? (
+            <p role="alert" className="mt-2 text-label text-status-down">
+              {macError}
+            </p>
+          ) : null}
+        </Card>
+
+        <Card>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-section-title">MX lookup</p>
+            <SourceStatusBadge state={sources?.mx_lookup} />
+          </div>
+          <p className="mb-3 text-label text-muted">
+            Queries the configured DNS resolver for mail exchangers (UDP with TCP fallback).
+          </p>
+          {sources?.mx_lookup && !sources.mx_lookup.enabled && sources.mx_lookup.reason ? (
+            <p className="mb-2 text-label text-status-warning">{sources.mx_lookup.reason}</p>
+          ) : null}
+          <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runMx(event)}>
+            <div className="w-72">
+              <Input
+                label="Domain"
+                value={mxDomain}
+                placeholder="example.com"
+                onChange={(event) => setMxDomain(event.target.value)}
+              />
+            </div>
+            <Button
+              type="submit"
+              isLoading={mxStarting}
+              disabled={mxDomain.trim() === '' || mxStarting}
+            >
+              Look up MX
+            </Button>
+          </form>
+          {mxError ? (
+            <p role="alert" className="mt-2 text-label text-status-down">
+              {mxError}
+            </p>
+          ) : null}
+        </Card>
+
+        <Card>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-section-title">SNTP time check</p>
+            <SourceStatusBadge state={sources?.sntp_lookup} />
+          </div>
+          <p className="mb-3 text-label text-muted">
+            Sends one read-only request to the configured time server. The system clock is never
+            changed.
+          </p>
+          {sources?.sntp_lookup && !sources.sntp_lookup.enabled && sources.sntp_lookup.reason ? (
+            <p className="mb-2 text-label text-status-warning">{sources.sntp_lookup.reason}</p>
+          ) : null}
+          <Button
+            type="button"
+            isLoading={sntpStarting}
+            disabled={sntpStarting}
+            onClick={() => void runSntp()}
+          >
+            Check time
+          </Button>
+          {sntpError ? (
+            <p role="alert" className="mt-2 text-label text-status-down">
+              {sntpError}
+            </p>
+          ) : null}
+        </Card>
+
+        <Card>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-section-title">Port scanner</p>
+            <SourceStatusBadge state={sources?.port_scan_local} />
+          </div>
+          <p className="mb-3 text-label text-muted">
+            Authorised hosts only. Bounded TCP connect scan (up to 100 ports). Local networks are
+            allowed by default; public addresses require remote scanning enabled.
+          </p>
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(event) => void runPortScan(event)}
+          >
+            <div className="w-56">
+              <Input
+                label="Target"
+                value={portTarget}
+                placeholder="127.0.0.1"
+                onChange={(event) => setPortTarget(event.target.value)}
+              />
+            </div>
+            <div className="w-56">
+              <Input
+                label="Ports or preset"
+                value={portList}
+                placeholder="common, web, mail, or 22,80,443"
+                onChange={(event) => setPortList(event.target.value)}
+              />
+            </div>
+            <Button
+              type="submit"
+              isLoading={portStarting}
+              disabled={portTarget.trim() === '' || portStarting}
+            >
+              Scan ports
+            </Button>
+          </form>
+          {portError ? (
+            <p role="alert" className="mt-2 text-label text-status-down">
+              {portError}
+            </p>
+          ) : null}
+        </Card>
+
+        <Card>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-section-title">IP lookup</p>
+            <SourceStatusBadge state={sources?.ip_lookup} />
+          </div>
+          <p className="mb-3 text-label text-muted">
+            Combines local scope classification, RDAP/port-43 registration and offline geolocation.
+            Private addresses never leave this machine.
+          </p>
+          {sources?.ip_lookup && !sources.ip_lookup.enabled && sources.ip_lookup.reason ? (
+            <p className="mb-2 text-label text-status-warning">{sources.ip_lookup.reason}</p>
+          ) : null}
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(event) => void runIpLookup(event)}
+          >
+            <div className="w-72">
+              <Input
+                label="IP address or hostname"
+                value={ipAddress}
+                placeholder="8.8.8.8 or example.com"
+                onChange={(event) => setIpAddress(event.target.value)}
+              />
+            </div>
+            <Button
+              type="submit"
+              isLoading={ipStarting}
+              disabled={ipAddress.trim() === '' || ipStarting}
+            >
+              Look up IP
+            </Button>
+          </form>
+          {ipError ? (
+            <p role="alert" className="mt-2 text-label text-status-down">
+              {ipError}
+            </p>
+          ) : null}
+        </Card>
+
+        <Card>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-section-title">Domain Whois</p>
+            <SourceStatusBadge state={sources?.domain_whois} />
+          </div>
+          <p className="mb-3 text-label text-muted">
+            Queries RDAP via IANA dns.json bootstrap with bounded port-43 fallback. Redacted
+            registrant fields are labelled explicitly.
+          </p>
+          {sources?.domain_whois && !sources.domain_whois.enabled && sources.domain_whois.reason ? (
+            <p className="mb-2 text-label text-status-warning">{sources.domain_whois.reason}</p>
+          ) : null}
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(event) => void runWhois(event)}
+          >
+            <div className="w-72">
+              <Input
+                label="Domain"
+                value={whoisDomain}
+                placeholder="example.com"
+                onChange={(event) => setWhoisDomain(event.target.value)}
+              />
+            </div>
+            <Button
+              type="submit"
+              isLoading={whoisStarting}
+              disabled={whoisDomain.trim() === '' || whoisStarting}
+            >
+              Look up Whois
+            </Button>
+          </form>
+          {whoisError ? (
+            <p role="alert" className="mt-2 text-label text-status-down">
+              {whoisError}
+            </p>
+          ) : null}
+        </Card>
+      </div>
 
       <Card>
-        <p className="mb-2 text-section-title">MX lookup</p>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="text-section-title">BGP information</p>
+          <SourceStatusBadge state={sources?.bgp_info} />
+        </div>
         <p className="mb-3 text-label text-muted">
-          Queries the configured DNS resolver for mail exchangers. No external provider is used.
+          RouteViews JSON supplies IPv4/IPv6 prefixes and peers; RDAP supplies ASN Info and Whois;
+          Graph v4/v6 open validated external HE.net links.
         </p>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runMx(event)}>
-          <div className="w-72">
-            <Input
-              label="Domain"
-              value={mxDomain}
-              placeholder="example.com"
-              onChange={(event) => setMxDomain(event.target.value)}
-            />
-          </div>
-          <Button
-            type="submit"
-            isLoading={mxStarting}
-            disabled={mxDomain.trim() === '' || mxStarting}
-          >
-            Look up MX
-          </Button>
-        </form>
-        {mxError ? (
-          <p role="alert" className="mt-2 text-label text-status-down">
-            {mxError}
-          </p>
+        {sources?.bgp_info && !sources.bgp_info.enabled && sources.bgp_info.reason ? (
+          <p className="mb-2 text-label text-status-warning">{sources.bgp_info.reason}</p>
         ) : null}
-      </Card>
-
-      <Card>
-        <p className="mb-2 text-section-title">SNTP time check</p>
-        <p className="mb-3 text-label text-muted">
-          Sends one read-only request to the configured time server. The system clock is never changed.
-        </p>
-        <Button type="button" isLoading={sntpStarting} disabled={sntpStarting} onClick={() => void runSntp()}>
-          Check time
-        </Button>
-        {sntpError ? (
-          <p role="alert" className="mt-2 text-label text-status-down">
-            {sntpError}
-          </p>
-        ) : null}
-      </Card>
-
-      <Card>
-        <p className="mb-2 text-section-title">Port scanner</p>
-        <p className="mb-3 text-label text-muted">
-          Connects one at a time to each chosen TCP port. Local targets are scanned by default;
-          anything else needs the master external-lookup flag turned on.
-        </p>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runPortScan(event)}>
-          <div className="w-72">
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void runBgpInfo()
+          }}
+        >
+          <div className="w-56">
             <Input
-              label="Target"
-              value={portTarget}
-              placeholder="10.0.0.1"
-              onChange={(event) => setPortTarget(event.target.value)}
+              label="ASN"
+              value={bgpAsn}
+              placeholder="AS15169"
+              onChange={(event) => setBgpAsn(event.target.value)}
             />
           </div>
-          <div className="w-72">
-            <Input
-              label="Ports"
-              value={portList}
-              placeholder="22,80,443"
-              onChange={(event) => setPortList(event.target.value)}
-            />
+          <div className="flex flex-wrap gap-1" role="group" aria-label="BGP views">
+            {BGP_VIEW_OPTIONS.map((option) => (
+              <Button
+                key={option.value}
+                type="button"
+                size="touch"
+                variant={bgpView === option.value ? 'primary' : 'secondary'}
+                disabled={bgpAsn.trim() === '' || bgpStarting}
+                onClick={() => void runBgpInfo(option.value)}
+              >
+                {option.label}
+              </Button>
+            ))}
           </div>
-          <Button type="submit" isLoading={portStarting} disabled={portStarting}>
-            Scan
-          </Button>
-        </form>
-        {portError ? (
-          <p role="alert" className="mt-2 text-label text-status-down">
-            {portError}
-          </p>
-        ) : null}
-      </Card>
-      <Card>
-        <p className="mb-2 text-section-title">IP lookup</p>
-        <p className="mb-3 text-label text-muted">
-          Resolves an IP address to geolocation (country/city) and RDAP data from bundled sources.
-          No external HTTP requests by default — only the bundled geolocation registry is used.
-        </p>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runIpLookup(event)}>
-          <div className="w-72">
-            <Input
-              label="IP address"
-              value={ipAddress}
-              placeholder="8.8.8.8"
-              onChange={(event) => setIpAddress(event.target.value)}
-            />
-          </div>
-          <Button
-            type="submit"
-            isLoading={ipStarting}
-            disabled={ipAddress.trim() === '' || ipStarting}
-          >
-            Look up IP
-          </Button>
-        </form>
-        {ipError ? (
-          <p role="alert" className="mt-2 text-label text-status-down">
-            {ipError}
-          </p>
-        ) : null}
-      </Card>
-      <Card>
-        <p className="mb-2 text-section-title">Domain WHOIS</p>
-        <p className="mb-3 text-label text-muted">
-          Resolves a domain name to WHOIS data via IANA dns.json bootstrap with port-43 fallback.
-          No external HTTP requests by default.
-        </p>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runWhois(event)}>
-          <div className="w-72">
-            <Input
-              label="Domain"
-              value={whoisDomain}
-              placeholder="example.com"
-              onChange={(event) => setWhoisDomain(event.target.value)}
-            />
-          </div>
-          <Button
-            type="submit"
-            isLoading={whoisStarting}
-            disabled={whoisDomain.trim() === '' || whoisStarting}
-          >
-            Look up WHOIS
-          </Button>
-        </form>
-        {whoisError ? (
-          <p role="alert" className="mt-2 text-label text-status-down">
-            {whoisError}
-          </p>
-        ) : null}
-      </Card>
-      <Card>
-        <p className="mb-2 text-section-title">BGP route views</p>
-        <p className="mb-3 text-label text-muted">
-          Fetches BGP route data (prefixes, peers) from the bundled RouteViews snapshot for v4 and v6.
-          No external HTTP requests at runtime.
-        </p>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runBgpRouteViews(event)}>
-          <div className="w-72">
-            <Input
-              label="Target (IP or ASN)"
-              value={bgpTarget}
-              placeholder="8.8.8.8 or AS15169"
-              onChange={(event) => setBgpTarget(event.target.value)}
-            />
-          </div>
-          <Button
-            type="submit"
-            isLoading={bgpStarting}
-            disabled={bgpTarget.trim() === '' || bgpStarting}
-          >
-            Look up route views
-          </Button>
         </form>
         {bgpError ? (
           <p role="alert" className="mt-2 text-label text-status-down">
@@ -596,63 +705,7 @@ export function ToolsPage() {
           </p>
         ) : null}
       </Card>
-      <Card>
-        <p className="mb-2 text-section-title">ASN lookup</p>
-        <p className="mb-3 text-label text-muted">
-          Resolves an ASN to RDAP data with WHOIS fallback. No external HTTP requests by default.
-        </p>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runAsnLookup(event)}>
-          <div className="w-72">
-            <Input
-              label="ASN"
-              value={asnTarget}
-              placeholder="AS15169"
-              onChange={(event) => setAsnTarget(event.target.value)}
-            />
-          </div>
-          <Button
-            type="submit"
-            isLoading={asnStarting}
-            disabled={asnTarget.trim() === '' || asnStarting}
-          >
-            Look up ASN
-          </Button>
-        </form>
-        {asnError ? (
-          <p role="alert" className="mt-2 text-label text-status-down">
-            {asnError}
-          </p>
-        ) : null}
-      </Card>
-      <Card>
-        <p className="mb-2 text-section-title">HE.Net graph links</p>
-        <p className="mb-3 text-label text-muted">
-          Provides validated HE.Net looking-glass and graph link references for the target.
-          No external HTTP requests by default — only static, validated links.
-        </p>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runHeNetGraph(event)}>
-          <div className="w-72">
-            <Input
-              label="Target (IP, hostname, or ASN)"
-              value={heNetTarget}
-              placeholder="8.8.8.8 or AS15169 or example.com"
-              onChange={(event) => setHeNetTarget(event.target.value)}
-            />
-          </div>
-          <Button
-            type="submit"
-            isLoading={heNetStarting}
-            disabled={heNetTarget.trim() === '' || heNetStarting}
-          >
-            Get HE.Net link
-          </Button>
-        </form>
-        {heNetError ? (
-          <p role="alert" className="mt-2 text-label text-status-down">
-            {heNetError}
-          </p>
-        ) : null}
-      </Card>
+
       <Card>
         <p className="mb-2 text-section-title">Path diagnostics</p>
         <p className="mb-3 text-label text-muted">
@@ -837,6 +890,9 @@ export function ToolsPage() {
               mxResult={mxResult}
               sntpResult={sntpResult}
               portResult={portResult}
+              ipResult={ipResult}
+              whoisResult={whoisResult}
+              bgpResult={bgpResult}
             />
           )}
 
@@ -858,17 +914,25 @@ export function ToolsPage() {
                 {finished.tool === 'mac_lookup' ||
                 finished.tool === 'mx_lookup' ||
                 finished.tool === 'sntp_lookup' ||
-                finished.tool === 'port_scan'
+                finished.tool === 'ip_lookup' ||
+                finished.tool === 'domain_whois' ||
+                finished.tool === 'bgp_info'
                   ? finished.ok === false
                     ? 'Lookup unavailable'
-                    : 'Scan complete'
-                  : finished.tool === 'nslookup'
-                    ? finished.ok
-                      ? 'Resolved'
-                      : 'Lookup failed'
-                    : finished.reached
-                      ? 'Destination reached'
-                      : 'Finished - destination did not answer'}
+                    : finished.partial
+                      ? 'Partial result'
+                      : 'Lookup complete'
+                  : finished.tool === 'port_scan'
+                    ? finished.ok === false
+                      ? 'Scan unavailable'
+                      : 'Scan complete'
+                    : finished.tool === 'nslookup'
+                      ? finished.ok
+                        ? 'Resolved'
+                        : 'Lookup failed'
+                      : finished.reached
+                        ? 'Destination reached'
+                        : 'Finished - destination did not answer'}
               </Badge>
               {finished.sent !== undefined ? (
                 <span className="rounded-full bg-background px-2 py-0.5">sent {finished.sent}</span>

@@ -1,7 +1,7 @@
 # Network Lookup Tools — Technical Design
 
-**Status:** Proposed — documentation gate only. No code, schema or installer changes are made by this
-document. New ADR-039…047 record the decisions; they await the owner's approval before implementation.
+**Status:** Implemented (v1.8.0, 18 December 2026) — ADR-039…047 accepted and delivered across
+Phase 15 (`TASK-081`…`TASK-090`).
 
 **Scope:** add seven on-demand lookup tools to the existing Tools surface: IP Lookup (Whois +
 geolocation), Port Scanner, MAC Lookup, MX Lookup, SNTP Lookup, Domain Whois and BGP Information

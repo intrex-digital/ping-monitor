@@ -1,9 +1,15 @@
 /** The on-demand network tools. The run streams back over the live channel. */
 
+import type { BgpView, LookupStatusResponse } from '@/types/tools'
+
 import { request } from './api'
 
 export interface RunStarted {
   readonly run_id: string
+}
+
+export function fetchLookupStatus(): Promise<LookupStatusResponse> {
+  return request<LookupStatusResponse>('/api/tools/status')
 }
 
 export function startPing(address: string, count: number): Promise<RunStarted> {
@@ -52,9 +58,30 @@ export function startSntpLookup(): Promise<RunStarted> {
   return request<RunStarted>('/api/tools/sntp-lookup', { method: 'POST' })
 }
 
-export function startPortScan(target: string): Promise<RunStarted> {
+export function startPortScan(target: string, ports?: string): Promise<RunStarted> {
   return request<RunStarted>('/api/tools/port-scan', {
     method: 'POST',
-    body: JSON.stringify({ target }),
+    body: JSON.stringify(ports ? { target, ports } : { target }),
+  })
+}
+
+export function startIpLookup(address: string): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/ip-lookup', {
+    method: 'POST',
+    body: JSON.stringify({ address }),
+  })
+}
+
+export function startDomainWhois(domain: string): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/domain-whois', {
+    method: 'POST',
+    body: JSON.stringify({ domain }),
+  })
+}
+
+export function startBgpInfo(asn: string, view: BgpView): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/bgp-info', {
+    method: 'POST',
+    body: JSON.stringify({ asn, view }),
   })
 }

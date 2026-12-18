@@ -1,102 +1,111 @@
-"""The on-demand ping and traceroute routes."""
- 
+"""The on-demand ping, traceroute and network lookup routes."""
+
 from typing import cast
- 
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
- 
+
 from app.api.deps import client_key, get_current_user
 from app.core.audit import audit
-from app.network.lookup.validation import InvalidLookupInputError
+from app.network.lookup.errors import LookupDisabledError
+from app.network.lookup.validation import InvalidLookupInputError, validate_ports
 from app.services.lookups import audit_lookup
 from app.services.tools import InvalidTargetError, ToolBusyError, ToolService
-from app.network.lookup.validation import validate_ports
- 
+
 router = APIRouter(prefix="/tools", tags=["tools"], dependencies=[Depends(get_current_user)])
- 
- 
+
+
 def get_tools(request: Request) -> ToolService:
     """The tool service the application was built with."""
     service = getattr(request.app.state, "tools", None)
     if service is None:
         raise RuntimeError("the application was built without a tool service")
     return cast(ToolService, service)
- 
- 
+
+
 class PingRequest(BaseModel):
     """An on-demand ping."""
- 
+
     address: str = Field(min_length=1, max_length=253)
     count: int = Field(default=4, ge=1, le=20)
- 
- 
+
+
 class TracerouteRequest(BaseModel):
     """An on-demand traceroute."""
- 
+
     address: str = Field(min_length=1, max_length=253)
- 
- 
+
+
 class PathpingRequest(BaseModel):
     """An on-demand pathping."""
- 
+
     address: str = Field(min_length=1, max_length=253)
- 
- 
+
+
 class NslookupRequest(BaseModel):
     """An on-demand DNS lookup."""
- 
+
     address: str = Field(min_length=1, max_length=253)
- 
- 
+
+
 class MacLookupRequest(BaseModel):
     """An on-demand IEEE vendor lookup."""
- 
+
     address: str = Field(min_length=1, max_length=17)
- 
- 
+
+
 class MxLookupRequest(BaseModel):
     """An on-demand DNS MX lookup."""
- 
+
     domain: str = Field(min_length=1, max_length=253)
- 
- 
+
+
 class PortScanRequest(BaseModel):
     """An on-demand TCP connect-scan of chosen ports."""
 
-    target: str = Field(min_length=1, max_length=253)
-    ports: str | None = Field(default=None, description="Comma-separated port numbers")
+    target: str | None = Field(default=None, min_length=1, max_length=253)
+    address: str | None = Field(default=None, min_length=1, max_length=253)
+    ports: str | None = Field(
+        default=None,
+        max_length=600,
+        description="Preset name (common, web, mail) or comma-separated port numbers",
+    )
 
 
 class IpLookupRequest(BaseModel):
-    """An on-demand IP lookup."""
+    """An on-demand IP lookup for an IPv4/IPv6 address or hostname."""
 
-    address: str = Field(min_length=1, max_length=45)
+    address: str = Field(min_length=1, max_length=253)
 
 
-class WhoisRequest(BaseModel):
-    """An on-demand domain WHOIS lookup."""
+class DomainWhoisRequest(BaseModel):
+    """An on-demand domain WHOIS/RDAP lookup."""
 
     domain: str = Field(min_length=1, max_length=253)
 
 
-class BgpRouteViewsRequest(BaseModel):
-    """An on-demand BGP route-views lookup."""
+class BgpInfoRequest(BaseModel):
+    """An on-demand BGP information lookup across the eight views."""
 
-    target: str = Field(min_length=1, max_length=45)
-
-
-class HeNetGraphRequest(BaseModel):
-    """An on-demand HE.Net graph link lookup."""
-
-    target: str = Field(min_length=1, max_length=45)
+    asn: str = Field(min_length=1, max_length=16)
+    view: str = Field(default="info", min_length=1, max_length=16)
 
 
 class RunStarted(BaseModel):
     """The id the browser watches the live channel for."""
- 
+
     run_id: str
- 
- 
+
+
+@router.get(
+    "/status",
+    summary="List which lookup sources are enabled and why disabled ones are off",
+)
+async def lookup_status(service: ToolService = Depends(get_tools)) -> dict[str, object]:
+    """Return explicit on/off states and attribution for the lookup tools."""
+    return service.lookup_status()
+
+
 @router.post(
     "/ping",
     response_model=RunStarted,
@@ -121,7 +130,7 @@ async def start_ping(
             detail=str(error),
             headers={"Retry-After": "5"},
         ) from error
- 
+
     audit(
         "tool.ping",
         client=client_key(request),
@@ -130,8 +139,8 @@ async def start_ping(
         run=run_id,
     )
     return RunStarted(run_id=run_id)
- 
- 
+
+
 @router.post(
     "/traceroute",
     response_model=RunStarted,
@@ -156,11 +165,11 @@ async def start_traceroute(
             detail=str(error),
             headers={"Retry-After": "5"},
         ) from error
- 
+
     audit("tool.traceroute", client=client_key(request), address=payload.address, run=run_id)
     return RunStarted(run_id=run_id)
- 
- 
+
+
 @router.post(
     "/pathping",
     response_model=RunStarted,
@@ -185,11 +194,11 @@ async def start_pathping(
             detail=str(error),
             headers={"Retry-After": "5"},
         ) from error
- 
+
     audit("tool.pathping", client=client_key(request), address=payload.address, run=run_id)
     return RunStarted(run_id=run_id)
- 
- 
+
+
 @router.post(
     "/nslookup",
     response_model=RunStarted,
@@ -214,11 +223,11 @@ async def start_nslookup(
             detail=str(error),
             headers={"Retry-After": "5"},
         ) from error
- 
+
     audit("tool.nslookup", client=client_key(request), address=payload.address, run=run_id)
     return RunStarted(run_id=run_id)
- 
- 
+
+
 @router.post(
     "/mac-lookup",
     response_model=RunStarted,
@@ -234,7 +243,7 @@ async def start_mac_lookup(
     client = client_key(request)
     try:
         run_id = await service.start_mac_lookup(payload.address, client=client)
-    except InvalidLookupInputError as error:
+    except (InvalidLookupInputError, LookupDisabledError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
@@ -244,11 +253,11 @@ async def start_mac_lookup(
             detail=str(error),
             headers={"Retry-After": "5"},
         ) from error
- 
+
     audit_lookup("mac_lookup", client=client, target=payload.address, outcome="started")
     return RunStarted(run_id=run_id)
- 
- 
+
+
 @router.post(
     "/mx-lookup",
     response_model=RunStarted,
@@ -264,7 +273,7 @@ async def start_mx_lookup(
     client = client_key(request)
     try:
         run_id = await service.start_mx_lookup(payload.domain, client=client)
-    except InvalidLookupInputError as error:
+    except (InvalidLookupInputError, LookupDisabledError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
@@ -274,11 +283,11 @@ async def start_mx_lookup(
             detail=str(error),
             headers={"Retry-After": "5"},
         ) from error
- 
+
     audit_lookup("mx_lookup", client=client, target=payload.domain, outcome="started")
     return RunStarted(run_id=run_id)
- 
- 
+
+
 @router.post(
     "/sntp-lookup",
     response_model=RunStarted,
@@ -293,17 +302,21 @@ async def start_sntp_lookup(
     client = client_key(request)
     try:
         run_id = await service.start_sntp_lookup(client=client)
+    except LookupDisabledError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
     except ToolBusyError as error:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=str(error),
             headers={"Retry-After": "5"},
         ) from error
- 
+
     audit_lookup("sntp_lookup", client=client, target="configured server", outcome="started")
     return RunStarted(run_id=run_id)
- 
- 
+
+
 @router.post(
     "/port-scan",
     response_model=RunStarted,
@@ -317,14 +330,20 @@ async def start_port_scan(
 ) -> RunStarted:
     """Begin a bounded TCP connect-scan. The caller chooses the target and the ports."""
     client = client_key(request)
-    try:
-        ports = validate_ports(payload.ports) if payload.ports is not None else None
-        run_id = await service.start_port_scan(payload.target, ports, client=client)
-    except InvalidLookupInputError as error:
+    chosen_target = payload.target if payload.target is not None else payload.address
+    if chosen_target is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
-        ) from error
-    except InvalidTargetError as error:
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Enter a target IP address or hostname",
+        )
+    try:
+        ports = (
+            validate_ports(payload.ports)
+            if payload.ports is not None and payload.ports.strip()
+            else validate_ports(preset="common")
+        )
+        run_id = await service.start_port_scan(chosen_target, ports, client=client)
+    except (InvalidLookupInputError, LookupDisabledError, InvalidTargetError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
@@ -334,8 +353,8 @@ async def start_port_scan(
             detail=str(error),
             headers={"Retry-After": "5"},
         ) from error
- 
-    audit_lookup("port_scan", client=client, target=payload.target, outcome="started")
+
+    audit_lookup("port_scan", client=client, target=chosen_target, outcome="started")
     return RunStarted(run_id=run_id)
 
 
@@ -343,17 +362,21 @@ async def start_port_scan(
     "/ip-lookup",
     response_model=RunStarted,
     status_code=status.HTTP_202_ACCEPTED,
-    summary="Start an IP lookup and stream the result",
+    summary="Start an IP lookup (classification, RDAP and offline geolocation)",
 )
 async def start_ip_lookup(
     payload: IpLookupRequest,
     request: Request,
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
-    """Begin an IP lookup. The server uses bundled geolocation data only."""
+    """Begin an IP lookup for an address or hostname."""
     client = client_key(request)
     try:
-        run_id = await service.start_ip_lookup(client=client)
+        run_id = await service.start_ip_lookup(payload.address, client=client)
+    except (InvalidLookupInputError, LookupDisabledError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
     except ToolBusyError as error:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -366,20 +389,24 @@ async def start_ip_lookup(
 
 
 @router.post(
-    "/whois",
+    "/domain-whois",
     response_model=RunStarted,
     status_code=status.HTTP_202_ACCEPTED,
-    summary="Start a domain WHOIS lookup and stream the result",
+    summary="Start a domain WHOIS lookup via RDAP with port-43 fallback",
 )
-async def start_whois(
-    payload: WhoisRequest,
+async def start_domain_whois(
+    payload: DomainWhoisRequest,
     request: Request,
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
-    """Begin a domain WHOIS lookup. The server uses IANA dns.json bootstrap first, then port-43 fallback."""
+    """Begin a domain WHOIS lookup."""
     client = client_key(request)
     try:
-        run_id = await service.start_whois(client=client)
+        run_id = await service.start_domain_whois(payload.domain, client=client)
+    except (InvalidLookupInputError, LookupDisabledError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
     except ToolBusyError as error:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -387,25 +414,29 @@ async def start_whois(
             headers={"Retry-After": "5"},
         ) from error
 
-    audit_lookup("whois", client=client, target=payload.domain, outcome="started")
+    audit_lookup("domain_whois", client=client, target=payload.domain, outcome="started")
     return RunStarted(run_id=run_id)
 
 
 @router.post(
-    "/bgp-route-views",
+    "/bgp-info",
     response_model=RunStarted,
     status_code=status.HTTP_202_ACCEPTED,
-    summary="Start a BGP route-views lookup and stream the result",
+    summary="Start a BGP information lookup for one of the eight views",
 )
-async def start_bgp_route_views(
-    payload: BgpRouteViewsRequest,
+async def start_bgp_info(
+    payload: BgpInfoRequest,
     request: Request,
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
-    """Start a BGP route-views lookup. Returns prefixes and peers from the bundled RouteViews snapshot."""
+    """Start a BGP lookup (info, graph4, graph6, prefix4, prefix6, peer4, peer6, whois)."""
     client = client_key(request)
     try:
-        run_id = await service.start_bgp_route_views(client=client)
+        run_id = await service.start_bgp_info(payload.asn, payload.view, client=client)
+    except (InvalidLookupInputError, LookupDisabledError, ValueError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
     except ToolBusyError as error:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -413,63 +444,9 @@ async def start_bgp_route_views(
             headers={"Retry-After": "5"},
         ) from error
 
-    audit_lookup("bgp-route-views", client=client, target=payload.target, outcome="started")
-    return RunStarted(run_id=run_id)
-
-
-@router.post(
-    "/he-net-graph",
-    response_model=RunStarted,
-    status_code=status.HTTP_202_ACCEPTED,
-    summary="Start an HE.Net graph link lookup and stream the result",
-)
-async def start_he_net_graph(
-    payload: HeNetGraphRequest,
-    request: Request,
-    service: ToolService = Depends(get_tools),
-) -> RunStarted:
-    """Start an HE.Net graph link lookup. Returns a validated HE.Net looking-glass URL."""
-    client = client_key(request)
-    try:
-        run_id = await service.start_he_net_graph(client=client)
-    except ToolBusyError as error:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=str(error),
-            headers={"Retry-After": "5"},
-        ) from error
-
-    audit_lookup("he-net-graph", client=client, target=payload.target, outcome="started")
-    return RunStarted(run_id=run_id)
-
-
-@router.post(
-    "/asn-lookup",
-    response_model=RunStarted,
-    status_code=status.HTTP_202_ACCEPTED,
-    summary="Start an ASN lookup with RDAP and WHOIS fallback",
-)
-async def start_asn_lookup(
-    payload: BgpRouteViewsRequest,
-    request: Request,
-    service: ToolService = Depends(get_tools),
-) -> RunStarted:
-    """Start an ASN lookup. Returns RDAP data with WHOIS fallback."""
-    client = client_key(request)
-    # Normalise: the BgpRouteViewsRequest.target can be "AS12345" or "12345"
-    target = payload.target
-    if not target.upper().startswith("AS"):
-        target = f"AS{payload.target}"
-    try:
-        run_id = await service.start_asn_lookup(client=client)
-    except ToolBusyError as error:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=str(error),
-            headers={"Retry-After": "5"},
-        ) from error
-
-    audit_lookup("asn_lookup", client=client, target=target, outcome="started")
+    audit_lookup(
+        "bgp_info", client=client, target=payload.asn, outcome="started", view=payload.view
+    )
     return RunStarted(run_id=run_id)
 
 

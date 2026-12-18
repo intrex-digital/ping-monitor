@@ -2,35 +2,15 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
-## [Unreleased]
+## [1.8.0] - 2026-12-18
 
 ### Added
-- **TASK-087 IP Lookup**: IP address lookup returning geolocation (country/city) and RDAP data. Bundled geolocation registry as default; external reader (`PINGMONITOR_IP_GEODB` env var / `ip_geodb` setting) opt-in. Policy/rate-limit checks; local scope by default, external opt-in. Partial results with source attribution (`bundled-geo`), audit trail. API route `POST /api/tools/ip-lookup` with `IpLookupRequest` model. Input validation before I/O (strict IP, domain-like normalization).
-- **TASK-088 Domain Whois**: Domain WHOIS lookup via RDAP (IANA dns.json bootstrap) with port-43 fallback. `POST /api/tools/whois` route with `WhoisRequest` model. RDAP ASN data with WHOIS fallback. Source attribution (`whois`, `whois-failed`, `whois-iana-fallback`). Input validation and policy checks.
-- **TASK-089 BGP Information**: BGP route views from bundled RouteViews snapshot (v4/v6). RDAP ASN lookup with WHOIS fallback. Validated HE.Net graph links (static, no runtime HTTP). Eight-view UI panels: route summary, prefix table, peer analysis, AS path details, geographic routing, route growth/decay, community analysis, route policy preview. `POST /api/tools/bgp-route-views`, `/asn-lookup`, `/he-net-graph` routes.
-
-### Changed
-- Updated `validation.py` with new functions: `validate_ports()`, `validate_asn()`, `classify_address()`, `is_local_scope()`, `validate_scan_target()`.
-- Updated `services/tools.py` with new runners: `WhoisRunner`, `BgpRouteViewsRunner`, `AsnLookupRunner`, `HeNetGraphRunner`.
-- Updated `api/tools.py` with new routes and models: `WhoisRequest`, `BgpRouteViewsRequest`, `HeNetGraphRequest`, `POST /api/tools/whois`, `/bgp-route-views`, `/asn-lookup`, `/he-net-graph`.
-- Updated `services/lookup_tools.py` with new runner classes.
-- Updated `app/services/tools.py` with new runner integrations and `_whois_runner()`, `start_whois()`, `_bgp_route_views_runner()`, `_asn_lookup_runner()`, `_he_net_graph_runner()` methods.
-- Frontend: Added IP Lookup, Domain WHOIS, BGP route views, ASN lookup, and HE.Net graph panels to `ToolsPage.tsx`.
-- Frontend: Added table components in `ToolResults.tsx` for IP lookup, WHOIS, BGP route views, ASN lookup, and HE.Net graph.
-- Frontend: Added query hooks and state management for new tools in `ToolsPage.tsx`.
-
-### Fixed
-- Fixed `validate_ports()` import and function in `backend/app/network/lookup/validation.py`.
-- Fixed missing `IpLookupRunner` import in `backend/app/services/tools.py`.
-- Fixed test collection errors across all task test suites.
-
-### Security
-- No external HTTP dependencies at runtime; all lookups use bundled data or local fallbacks.
-- Policy/rate-limit checks enforced; local scope by default, external opt-in via master egress flag.
-- Input validation before all I/O operations.
-
-## [0.8.0] - 2026-12-18
-- Initial release with TASK-082 through TASK-089 implementation.
-- Full backend implementation for IP Lookup, Domain Whois, and BGP Information.
-- Frontend panels added for all new tools.
-- CI coverage maintained; all validation tests passing.
+- **Lookup infrastructure (TASK-082)**: Egress policy flags in `app/core/config.py` (`PINGMONITOR_EXTERNAL_LOOKUPS=0` default), strict input validators and local-scope classifier (`app/network/lookup/validation.py`), bounded HTTP/port-43/UDP clients (`app/network/lookup/client.py`), TTL cache (`app/network/lookup/cache.py`), rate limiter and audit helper (`app/services/lookups.py`).
+- **MAC Lookup (TASK-083)**: Build-time IEEE MA-L/MA-M/MA-S registry (`backend/scripts/build_oui_data.py`, `app/data/oui.tsv`), longest-prefix match and locally-administered handling (`app/network/lookup/oui.py`), `POST /api/tools/mac-lookup`.
+- **MX Lookup (TASK-084)**: Minimal in-process DNS RR client over UDP with TCP fallback on truncation (`app/network/lookup/dns_rr.py`), TTL cache, `POST /api/tools/mx-lookup`.
+- **SNTP Lookup (TASK-085)**: One-shot read-only SNTPv4 client (`app/network/lookup/sntp.py`), `POST /api/tools/sntp-lookup`.
+- **Port Scanner (TASK-086)**: Bounded TCP-connect scanner (up to 100 ports, `common`/`web`/`mail` presets, local-network default with `PINGMONITOR_PORT_SCAN_REMOTE=0`), `POST /api/tools/port-scan`.
+- **IP Lookup (TASK-087)**: IANA RDAP bootstrap + port-43 fallback (`app/network/lookup/rdap.py`), local classification + optional offline DB-IP geolocation reader (`app/network/lookup/geolocation.py`, `backend/scripts/build_geoip_data.py`), partial-result source statuses and attribution, `POST /api/tools/ip-lookup`.
+- **Domain Whois (TASK-088)**: RDAP via IANA `dns.json` bootstrap with bounded port-43 fallback, redacted registrant labelling, `POST /api/tools/domain-whois`.
+- **BGP Information (TASK-089)**: RouteViews JSON adapter (`af=4|6` prefixes and peers with single bounded 429 retry), RDAP ASN info and Whois, validated HE.net Graph v4/v6 external links (`app/network/lookup/bgp.py`), `POST /api/tools/bgp-info`.
+- **Tools UI & Status (TASK-090)**: `GET /api/tools/status` explicit enabled/disabled state and attribution; Tools page panels, eight-view BGP selector, and structured result tables in `ToolsPage.tsx` and `ToolResults.tsx`.

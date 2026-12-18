@@ -73,7 +73,7 @@ Give one easy-to-install tool that continuously shows which hosts are up, how we
 - Port setting: default **59698**, or a user-defined port.
 - Monitoring starts automatically with Windows and runs in the background, without anyone signing in.
 
-### 9. Network lookup tools (proposed)
+### 9. Network lookup tools
 - Run on-demand IP Lookup (registration data and geolocation), Port Scanner, MAC Lookup, MX Lookup,
   SNTP Lookup, Domain Whois and BGP Information from the Tools page.
 - Search and filter their results like the existing tools.

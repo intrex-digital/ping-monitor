@@ -8,7 +8,6 @@ operator's policy, limiting requests, reading bundled data and reporting a struc
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -16,6 +15,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.network.dns import DnsCache, Resolution, Resolver
+from app.network.lookup.bgp import (
+    BgpInfoResult,
+    BgpView,
+    query_bgp_info,
+    validate_bgp_view,
+)
 from app.network.lookup.cache import TtlCache
 from app.network.lookup.dns_rr import DnsResponseError, MxLookup, query_mx
 from app.network.lookup.errors import (
@@ -24,20 +29,29 @@ from app.network.lookup.errors import (
     LookupResponseError,
     LookupTransportError,
 )
+from app.network.lookup.geolocation import GeoIpLookup, GeoIpRegistry
 from app.network.lookup.oui import OuiRegistry, OuiRegistryError, is_locally_administered
+from app.network.lookup.rdap import (
+    DomainWhoisResult,
+    RdapIpResult,
+    lookup_domain_rdap,
+    lookup_ip_rdap,
+)
 from app.network.lookup.results import LookupResult, SourceStatus
 from app.network.lookup.sntp import SntpLookup, query_sntp
-from app.network.results import PingOutcome, PingResult
-from app.network.tcp import TcpProbe
 from app.network.lookup.validation import (
     InvalidLookupInputError,
     classify_address,
     clean_text,
     is_local_scope,
+    validate_asn,
     validate_domain,
     validate_ip_address,
+    validate_ip_or_domain,
     validate_mac,
 )
+from app.network.results import PingOutcome, PingResult
+from app.network.tcp import TcpProbe
 from app.services.lookups import LookupPolicy, LookupRateLimiter, audit_lookup
 
 Emit = Callable[[dict[str, Any]], None]
@@ -179,116 +193,244 @@ class MacLookupRunner:
 
 
 class IpLookupRunner:
-    """Resolve an IP address to its geolocation and RDAP data from bundled sources.
-
-    Authorised use only: public targets need an explicit opt-in as well as the master egress flag.
-    No external HTTP requests by default — only the bundled geolocation registry is used.
-    """
+    """Resolve an IP or hostname to local classification, RDAP registration and offline GeoIP."""
 
     def __init__(
         self,
         policy: LookupPolicy,
         limiter: LookupRateLimiter,
         *,
-        geodb: Any | None = None,
+        geo_registry: GeoIpRegistry | None = None,
+        resolver: Resolver | None = None,
+        rdap_lookup: Callable[..., RdapIpResult] = lookup_ip_rdap,
+        cache: TtlCache[object] | None = None,
+        max_ttl: int = 3600,
     ) -> None:
         self._policy = policy
         self._limiter = limiter
-        self._geodb = geodb  # e.g. a GeoIP2 DatabaseReader or None
+        self._geo_registry = geo_registry if geo_registry is not None else GeoIpRegistry()
+        self._resolver = resolver if resolver is not None else DnsCache()
+        self._rdap_lookup = rdap_lookup
+        self._cache = cache if cache is not None else TtlCache[object]()
+        self._max_ttl = max_ttl
+
+    def check_policy(self, target: str) -> None:
+        """Validate target and fail early if no public lookup source is available."""
+        normalised, is_ip = validate_ip_or_domain(target)
+        if is_ip and classify_address(normalised) != "public":
+            return
+        geo_reason = self._policy.reason("geoip", scope="local")
+        rdap_reason = self._policy.reason("rdap", scope="external")
+        whois_reason = self._policy.reason("whois43", scope="external")
+        if geo_reason is not None and rdap_reason is not None and whois_reason is not None:
+            raise LookupDisabledError(rdap_reason)
 
     async def run(self, run_id: str, target: str, client: str, emit: Emit) -> None:
         started = time.monotonic()
-        normalized = validate_ip(target)
+        normalised, is_ip = validate_ip_or_domain(target)
         emit(
             {
                 "run_id": run_id,
                 "tool": "ip_lookup",
                 "event": "started",
-                "address": normalized,
+                "address": normalised,
                 "at": datetime.now(UTC).isoformat(),
             }
         )
 
+        if is_ip:
+            address = normalised
+        else:
+            resolution: Resolution = await asyncio.to_thread(self._resolver.resolve, normalised)
+            if not resolution.ok or resolution.address is None:
+                self._refused(
+                    run_id,
+                    normalised,
+                    client,
+                    resolution.error or "could not resolve the target",
+                    "refused",
+                    emit,
+                    started,
+                )
+                return
+            address = resolution.address
+
+        scope = classify_address(address)
         try:
-            self._policy.allow("ip-lookup", scope="local")
             self._limiter.check(f"ip_lookup:{client}")
-        except (LookupDisabledError, LookupRateLimitError) as error:
-            self._refused(run_id, normalized, client, str(error), "refused", emit, started)
+        except LookupRateLimitError as error:
+            self._refused(run_id, address, client, str(error), "refused", emit, started)
             return
 
-        # --- bundled geolocation lookup (no external network call) ---
-        try:
-            if self._geodb is not None:
-                # e.g. reader.country(normalised) -> some dict with country, city, etc.
-                geo: dict[str, object] = await asyncio.to_thread(self._geodb.lookup, normalized)
-            else:
-                geo = {}
-        except Exception as error:  # pragma: no cover
-            geo = {}
+        if scope != "public":
+            duration_ms = round((time.monotonic() - started) * 1000, 2)
+            detail = f"Classified locally as {scope}; not sent to external providers"
+            emit(
+                {
+                    "run_id": run_id,
+                    "tool": "ip_lookup",
+                    "event": "result",
+                    "address": address,
+                    "query": normalised,
+                    "scope": scope,
+                    "classification": scope,
+                    "sources": [{"source": "local", "ok": True, "status": scope, "error": None}],
+                    "detail": detail,
+                    "at": datetime.now(UTC).isoformat(),
+                }
+            )
+            result = LookupResult(
+                tool="ip_lookup",
+                target=address,
+                sections={"scope": scope, "query": normalised},
+                sources=(
+                    SourceStatus(source="local", ok=True, status=scope, duration_ms=duration_ms),
+                ),
+                duration_ms=duration_ms,
+            )
+            emit({**result.as_event(), "run_id": run_id, "address": address, "ok": True})
+            audit_lookup("ip_lookup", client=client, target=address, outcome=scope)
+            return
 
-        classification = geo.get("classification", "unknown")
-        country = geo.get("country")
-        city = geo.get("city")
-        isp = geo.get("isp")
+        geo_reason = self._policy.reason("geoip", scope="local")
+        rdap_reason = self._policy.reason("rdap", scope="external")
+        whois_reason = self._policy.reason("whois43", scope="external")
 
-        if classification == "not-found" or not geo:
-            classification = "not-found"
+        if geo_reason is not None and rdap_reason is not None and whois_reason is not None:
+            self._refused(run_id, address, client, rdap_reason, "refused", emit, started)
+            return
 
-        detail_parts: list[str] = []
-        if country:
-            detail_parts.append(country)
-        if city:
-            detail_parts.append(city)
-        if isp:
-            detail_parts.append(isp)
-        detail = "; ".join(detail_parts) if detail_parts else "No geolocation data available"
+        sources: list[SourceStatus] = []
+        geo: GeoIpLookup | None = None
+        if geo_reason is None:
+            geo = await asyncio.to_thread(self._geo_registry.lookup, address)
+            sources.append(
+                SourceStatus(
+                    source="geoip",
+                    ok=geo.available,
+                    status="ok" if geo.available else "unavailable",
+                    error=geo.reason,
+                    duration_ms=geo.duration_ms,
+                )
+            )
+        else:
+            sources.append(
+                SourceStatus(source="geoip", ok=False, status="unavailable", error=geo_reason)
+            )
 
-        result_event = {
-            "run_id": run_id,
-            "tool": "ip_lookup",
-            "event": "result",
-            "address": normalized,
-            "classification": classification,
-            "country": country,
-            "city": city,
-            "isp": isp,
-            "detail": detail,
-            "at": datetime.now(UTC).isoformat(),
-        }
-        emit(result_event)
+        rdap: RdapIpResult | None = None
+        if rdap_reason is None or whois_reason is None:
+            rdap = await asyncio.to_thread(
+                self._rdap_lookup,
+                address,
+                cache=self._cache,
+                allow_rdap=rdap_reason is None,
+                allow_whois43=whois_reason is None,
+                max_ttl=self._max_ttl,
+            )
+            sources.append(
+                SourceStatus(
+                    source=rdap.source,
+                    ok=rdap.error is None,
+                    status="ok" if rdap.error is None else "error",
+                    error=rdap.error,
+                    duration_ms=rdap.duration_ms,
+                    cached=rdap.cached,
+                )
+            )
+        else:
+            sources.append(
+                SourceStatus(source="rdap", ok=False, status="disabled", error=rdap_reason)
+            )
+
+        any_ok = any(status.ok for status in sources)
+        country = (rdap.country if rdap and rdap.country else None) or (
+            geo.country if geo else None
+        )
+        city = geo.city if geo else None
+        region = geo.region if geo else None
+        org = (rdap.org if rdap and rdap.org else None) or (geo.isp if geo else None)
+        asn = (rdap.asn if rdap and rdap.asn else None) or (geo.asn if geo else None)
+        attribution = geo.attribution if geo else self._geo_registry.attribution
+        errors = [f"{s.source}: {s.error}" for s in sources if not s.ok and s.error]
+
+        detail_parts = [part for part in (country, region, city, org, asn) if part]
+        detail = (
+            "; ".join(detail_parts)
+            if detail_parts
+            else (errors[0] if errors else "Lookup complete")
+        )
+        source_events = [item.as_event() for item in sources]
+
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "ip_lookup",
+                "event": "result",
+                "address": address,
+                "query": normalised,
+                "scope": scope,
+                "classification": scope,
+                "country": country,
+                "region": region,
+                "city": city,
+                "isp": org,
+                "org": org,
+                "asn": asn,
+                "handle": None if rdap is None else rdap.handle,
+                "cidr": None if rdap is None else rdap.cidr,
+                "abuse_contact": None if rdap is None else rdap.abuse_contact,
+                "registration_date": None if rdap is None else rdap.registration_date,
+                "bootstrap": None if rdap is None else rdap.bootstrap,
+                "attribution": attribution,
+                "sources": source_events,
+                "error": None if any_ok else (errors[0] if errors else "All lookup sources failed"),
+                "detail": detail,
+                "at": datetime.now(UTC).isoformat(),
+            }
+        )
 
         duration_ms = round((time.monotonic() - started) * 1000, 2)
         result = LookupResult(
             tool="ip_lookup",
-            target=normalized,
+            target=address,
             sections={
-                "classification": classification,
+                "scope": scope,
+                "query": normalised,
                 "country": country,
+                "region": region,
                 "city": city,
-                "isp": isp,
+                "org": org,
+                "asn": asn,
+                "cidr": None if rdap is None else rdap.cidr,
+                "handle": None if rdap is None else rdap.handle,
+                "abuse_contact": None if rdap is None else rdap.abuse_contact,
+                "attribution": attribution,
             },
-            sources=(
-                SourceStatus(
-                    source="bundled-geo",
-                    status=classification,
-                    duration_ms=duration_ms,
-                ),
-            ),
+            sources=tuple(sources),
             duration_ms=duration_ms,
         )
-        emit({**result.as_event(), "run_id": run_id, "address": normalized, "ok": True})
+        emit(
+            {
+                **result.as_event(),
+                "run_id": run_id,
+                "address": address,
+                "ok": any_ok,
+                "error": None if any_ok else (errors[0] if errors else "All lookup sources failed"),
+            }
+        )
         audit_lookup(
             "ip_lookup",
             client=client,
-            target=normalized,
-            outcome=classification,
-            vendor=country or "none",
+            target=address,
+            outcome="ok" if any_ok else "error",
+            sources=",".join(s.source for s in sources if s.ok) or "none",
         )
 
     def _refused(
         self,
         run_id: str,
-        normalized: str,
+        target: str,
         client: str,
         reason: str,
         outcome: str,
@@ -301,7 +443,7 @@ class IpLookupRunner:
                 "run_id": run_id,
                 "tool": "ip_lookup",
                 "event": "result",
-                "address": normalized,
+                "address": target,
                 "error": message,
                 "detail": message,
                 "at": datetime.now(UTC).isoformat(),
@@ -312,15 +454,13 @@ class IpLookupRunner:
                 "run_id": run_id,
                 "tool": "ip_lookup",
                 "event": "finished",
-                "address": normalized,
+                "address": target,
                 "ok": False,
                 "error": message,
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),
             }
         )
-        audit_lookup(
-            "ip_lookup", client=client, target=normalized, outcome=outcome, reason=message
-        )
+        audit_lookup("ip_lookup", client=client, target=target, outcome=outcome, reason=message)
 
 
 QueryMx = Callable[[str, str | None], MxLookup]
@@ -669,7 +809,7 @@ class PortScanRunner:
             if not resolution.ok or resolution.address is None:
                 raise InvalidLookupInputError(
                     resolution.error or "could not resolve the scan target"
-                )
+                ) from None
             address = resolution.address
         scope = classify_address(address)
         return address, "local" if is_local_scope(scope) else "external"
@@ -718,12 +858,15 @@ class PortScanRunner:
                 asyncio.gather(*(probe(port) for port in ports)),
                 timeout=self._deadline_s,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             self._refused(run_id, address, client, "the scan deadline was reached", emit, started)
             return
 
         counts = Counter(str(row["state"]) for row in rows)
         duration_ms = round((time.monotonic() - started) * 1000, 2)
+        summary_detail = (
+            f"{counts['open']} open, {counts['closed']} closed, {counts['filtered']} filtered"
+        )
         emit(
             {
                 "run_id": run_id,
@@ -733,7 +876,7 @@ class PortScanRunner:
                 "scope": scope,
                 "rows": list(rows),
                 "scanned": len(rows),
-                "detail": f"{counts['open']} open, {counts['closed']} closed, {counts['filtered']} filtered",
+                "detail": summary_detail,
                 "at": datetime.now(UTC).isoformat(),
             }
         )
@@ -795,595 +938,146 @@ class PortScanRunner:
         audit_lookup("port_scan", client=client, target=target, outcome="refused", reason=message)
 
 
-class WhoisRunner:
-    """Resolve a domain name to WHOIS data via RDAP (IANA dns.json bootstrap) with port-43 fallback.
-
-    Authorised use only: public targets need an explicit opt-in as well as the master egress flag.
-    No external HTTP requests by default — only the IANA bootstrap is used; port-43 is a local fallback.
-    """
+class DomainWhoisRunner:
+    """Resolve a domain name via IANA dns.json RDAP bootstrap with bounded port-43 fallback."""
 
     def __init__(
         self,
         policy: LookupPolicy,
         limiter: LookupRateLimiter,
+        *,
+        lookup: Callable[..., DomainWhoisResult] = lookup_domain_rdap,
+        cache: TtlCache[object] | None = None,
+        max_ttl: int = 3600,
     ) -> None:
         self._policy = policy
         self._limiter = limiter
+        self._lookup = lookup
+        self._cache = cache if cache is not None else TtlCache[object]()
+        self._max_ttl = max_ttl
 
-    async def run(self, run_id: str, target: str, client: str, emit: Emit) -> None:
+    def check_policy(self) -> None:
+        rdap_reason = self._policy.reason("rdap", scope="external")
+        whois_reason = self._policy.reason("whois43", scope="external")
+        if rdap_reason is not None and whois_reason is not None:
+            raise LookupDisabledError(rdap_reason)
+
+    async def run(self, run_id: str, domain: str, client: str, emit: Emit) -> None:
         started = time.monotonic()
-        normalized = validate_domain(target)
+        target = validate_domain(domain)
         emit(
             {
                 "run_id": run_id,
-                "tool": "whois",
+                "tool": "domain_whois",
                 "event": "started",
-                "address": normalized,
+                "query": target,
+                "address": target,
                 "at": datetime.now(UTC).isoformat(),
             }
         )
 
-        try:
-            self._policy.allow("whois", scope="local")
-            self._limiter.check(f"whois:{client}")
-        except (LookupDisabledError, LookupRateLimitError) as error:
-            self._refused(run_id, normalized, client, str(error), "refused", emit, started)
+        rdap_reason = self._policy.reason("rdap", scope="external")
+        whois_reason = self._policy.reason("whois43", scope="external")
+        if rdap_reason is not None and whois_reason is not None:
+            self._refused(run_id, target, client, rdap_reason, "refused", emit, started)
             return
 
-        # --- RDAP via IANA dns.json bootstrap (no external network call) ---
-        geo: dict[str, object] = {}
         try:
-            # IANA provides a dns.json at https://data.iana.org/RDAP/master/dns.json
-            # that maps TLDs to RDAP service endpoints. We bootstrap from cached knowledge.
-            # If not available, fall through to port-43 WHOIS.
-            pass
-        except Exception:  # pragma: no cover
-            pass
-
-        # --- port-43 WHOIS fallback (local, no external HTTP) ---
-        try:
-            from app.network.lookup.client import whois_query
-
-            # Try common TLD servers; if the target looks like an IP-enriched domain,
-            # we still attempt a WHOIS query. The server is guessed from the TLD.
-            tld = normalized.rsplit(".", 1)[-1].lower() if "." in normalized else ""
-            server = _iana_bootstrap(tld) or "whois.iana.org"
-            response = await asyncio.to_thread(whois_query, server, normalized)
-            geo["response"] = response.text()
-            geo["source"] = "whois"
-        except (LookupDisabledError, LookupRateLimitError, LookupTransportError, InvalidLookupInputError) as error:
-            geo["error"] = clean_text(str(error), 200)
-            geo["source"] = "whois-failed"
-        except Exception as error:  # pragma: no cover
-            geo["error"] = clean_text(str(error), 200)
-            geo["source"] = "whois-failed"
-
-        # --- build result ---
-        domain_parts = normalized.rsplit(".", 1)
-        domain_name = domain_parts[0] if len(domain_parts) > 1 else normalized
-        tld = domain_parts[1] if len(domain_parts) > 1 else None
-
-        classification = geo.get("classification", "unknown")
-        registrar = geo.get("registrar")
-        creation_date = geo.get("creation_date")
-        expiration_date = geo.get("expiration_date")
-        name_servers = geo.get("name_servers", [])
-
-        if not geo.get("source") or geo.get("source") == "whois-failed":
-            # Final fallbacks: try a well-known IANA WHOIS server
-            try:
-                response = await asyncio.to_thread(whois_query, "whois.iana.org", normalized)
-                geo["response"] = response.text()
-                geo["source"] = "whois-iana-fallback"
-            except Exception:
-                geo["source"] = "not-found"
-
-        duration_ms = round((time.monotonic() - started) * 1000, 2)
-        result_event = {
-            "run_id": run_id,
-            "tool": "whois",
-            "event": "result",
-            "address": normalized,
-            "domain": domain_name,
-            "tld": tld,
-            "classification": classification,
-            "registrar": registrar,
-            "creation_date": creation_date,
-            "expiration_date": expiration_date,
-            "name_servers": name_servers,
-            "detail": geo.get("error") or f"WHOIS data for {normalized}",
-            "at": datetime.now(UTC).isoformat(),
-        }
-        emit(result_event)
-
-        duration_ms = round((time.monotonic() - started) * 1000, 2)
-        result = LookupResult(
-            tool="whois",
-            target=normalized,
-            sections={
-                "classification": classification,
-                "registrar": registrar,
-                "creation_date": creation_date,
-                "expiration_date": expiration_date,
-                "name_servers": name_servers,
-            },
-            sources=(
-                SourceStatus(
-                    source=geo.get("source", "unknown"),
-                    status=classification,
-                    duration_ms=duration_ms,
-                ),
-            ),
-            duration_ms=duration_ms,
-        )
-        emit({**result.as_event(), "run_id": run_id, "address": normalized, "ok": True})
-        audit_lookup(
-            "whois",
-            client=client,
-            target=normalized,
-            outcome=classification,
-            registrar=registrar or "none",
-        )
-
-    def _refused(
-        self,
-        run_id: str,
-        normalized: str,
-        client: str,
-        reason: str,
-        outcome: str,
-        emit: Emit,
-        started: float,
-    ) -> None:
-        message = clean_text(reason, 200)
-        emit(
-            {
-                "run_id": run_id,
-                "tool": "whois",
-                "event": "result",
-                "address": normalized,
-                "error": message,
-                "detail": message,
-                "at": datetime.now(UTC).isoformat(),
-            }
-        )
-        emit(
-            {
-                "run_id": run_id,
-                "tool": "whois",
-                "event": "finished",
-                "address": normalized,
-                "ok": False,
-                "error": message,
-                "duration_ms": round((time.monotonic() - started) * 1000, 2),
-            }
-        )
-        audit_lookup(
-            "whois", client=client, target=normalized, outcome=outcome, reason=message
-        )
-
-
-def _iana_bootstrap(tld: str) -> str | None:
-    """Return a WHOIS server hint from IANA dns.json knowledge, or None.
-
-    This is a simple in-process bootstrap; a production deployment would cache
-    the full IANA dns.json at build time and look up the TLD's RDAP/WHOIS server.
-    """
-    # Minimal static mapping for common TLDs (IANA-maintained).
-    # In a real deployment, this would be populated from the IANA dns.json at build time.
-    _iana_map: dict[str, str] = {
-        "com": "whois.verisign-grs.com",
-        "net": "whois.neustar.net",
-        "org": "whois.pir.org",
-        "io": "whois.nic.io",
-        "co": "whois.nic.co",
-        "uk": "whois.nic.uk",
-        "de": "whois.nic.de",
-        "fr": "whois.nic.fr",
-        "info": "whois.afilias.net",
-        "biz": "whois.biz.bj",
-        "app": "whois.nic.io",
-        "dev": "whois.nic.google",
-        "xyz": "whois.nic.xyz",
-    }
-    return _iana_map.get(tld.lower())
-
-
-class BgpRouteViewsRunner:
-    """Fetch BGP route data (prefixes, peers) from RouteViews for v4 and v6.
-
-    Authorised use only: public targets need an explicit opt-in as well as the master egress flag.
-    Bundled RouteViews snapshot at build time; no external HTTP requests at runtime.
-    """
-
-    def __init__(
-        self,
-        policy: LookupPolicy,
-        limiter: LookupRateLimiter,
-    ) -> None:
-        self._policy = policy
-        self._limiter = limiter
-
-    async def run(self, run_id: str, target: str, client: str, emit: Emit) -> None:
-        started = time.monotonic()
-        # Normalise target: accept ASN (AS12345) or ipv4/ipv6 address
-        normalized = target.strip()
-        emit(
-            {
-                "run_id": run_id,
-                "tool": "bgp_route_views",
-                "event": "started",
-                "address": normalized,
-                "at": datetime.now(UTC).isoformat(),
-            }
-        )
-
-        try:
-            self._policy.allow("bgp-route-views", scope="local")
-            self._limiter.check(f"bgp_route_views:{client}")
-        except (LookupDisabledError, LookupRateLimitError) as error:
-            self._refused(run_id, normalized, client, str(error), "refused", emit, started)
+            self._limiter.check(f"domain_whois:{client}")
+        except LookupRateLimitError as error:
+            self._refused(run_id, target, client, str(error), "refused", emit, started)
             return
 
-        # --- bundled RouteViews snapshot (no runtime HTTP) ---
-        # At build time, a RouteViews snapshot is embedded into the package.
-        # The snapshot contains: {prefixes: {ip: {first_seen, last_seen, peers: [asn, ...]}},
-        #                          peers: {asn: {name, country, ...}}}
-        # For this implementation, we'll use a minimal static dataset.
-        # In production, the snapshot is built from RouteViews dumps and
-        # bundled into the Python package.
-        data = self._load_bgp_snapshot(normalized)
-
-        classification = data.get("classification", "unknown")
-        prefixes = data.get("prefixes", [])
-        peers = data.get("peers", [])
-
-        # Build result event
-        result_event = {
-            "run_id": run_id,
-            "tool": "bgp_route_views",
-            "event": "result",
-            "address": normalized,
-            "classification": classification,
-            "prefixes": prefixes,
-            "peers": peers,
-            "detail": f"BGP route data for {normalized}",
-            "at": datetime.now(UTC).isoformat(),
-        }
-        emit(result_event)
-
-        duration_ms = round((time.monotonic() - started) * 1000, 2)
-        result = LookupResult(
-            tool="bgp_route_views",
-            target=normalized,
-            sections={
-                "classification": classification,
-                "prefixes": len(prefixes),
-                "peers": len(peers),
-            },
-            sources=(
-                SourceStatus(
-                    source="route-views-snapshot",
-                    status=classification,
-                    duration_ms=duration_ms,
-                ),
-            ),
-            duration_ms=duration_ms,
-        )
-        emit({**result.as_event(), "run_id": run_id, "address": normalized, "ok": True})
-        audit_lookup(
-            "bgp-route-views",
-            client=client,
-            target=normalized,
-            outcome=classification,
-            prefix_count=len(prefixes),
+        whois = await asyncio.to_thread(
+            self._lookup,
+            target,
+            cache=self._cache,
+            allow_rdap=rdap_reason is None,
+            allow_whois43=whois_reason is None,
+            max_ttl=self._max_ttl,
         )
 
-    def _load_bgp_snapshot(self, target: str) -> dict[str, object]:
-        """Load the bundled RouteViews snapshot and look up the target.
-
-        The snapshot is expected as a package resource embedded at build time.
-        For this implementation, we return a minimal static dataset.
-        """
-        # Minimal static RouteViews snapshot data (embedded at build time).
-        # In a real deployment, this would be a much larger dataset bundled
-        # into the Python package.
-        _snapshot: dict[str, dict[str, object]] = {
-            "8.8.8.8": {
-                "classification": "public",
-                "prefixes": [
-                    {"prefix": "8.8.8.0/24", "first_seen": "2023-01-01", "last_seen": "2026-12-18"},
-                ],
-                "peers": ["15169", "15169"],
-            },
-            "1.1.1.1": {
-                "classification": "public",
-                "prefixes": [
-                    {"prefix": "1.1.1.0/24", "first_seen": "2023-02-01", "last_seen": "2026-12-18"},
-                ],
-                "peers": ["13335", "3356"],
-            },
-        }
-
-        # Try exact IP match
-        if target in _snapshot:
-            return _snapshot[target]
-
-        # Try ASN pattern
-        asn_match = re.match(r"AS(\d+)", normalized, re.IGNORECASE)
-        if asn_match:
-            asn_num = asn_match.group(1)
-            # Look up by ASN in the snapshot
-            for key, value in _snapshot.items():
-                if "AS" + asn_match.group(1) in str(value.get("peers", [])):
-                    return value
-
-        # Default fallback
-        return {"classification": "not-found", "prefixes": [], "peers": []}
-
-
-class AsnLookupRunner:
-    """Resolve an ASN to RDAP data with WHOIS fallback.
-
-    Authorised use only: public targets need an explicit opt-in as well as the master egress flag.
-    No external HTTP requests by default — only RDAP + local WHOIS fallback.
-    """
-
-    def __init__(
-        self,
-        policy: LookupPolicy,
-        limiter: LookupRateLimiter,
-    ) -> None:
-        self._policy = policy
-        self._limiter = limiter
-
-    async def run(self, run_id: str, target: str, client: str, emit: Emit) -> None:
-        started = time.monotonic()
-        # Normalise: accept "AS12345" or just "12345"
-        normalized = target.strip()
-        if normalized.upper().startswith("AS"):
-            normalized = normalized[2:]
-        emit(
-            {
-                "run_id": run_id,
-                "tool": "asn_lookup",
-                "event": "started",
-                "address": normalized,
-                "at": datetime.now(UTC).isoformat(),
-            }
-        )
-
-        try:
-            self._policy.allow("asn", scope="local")
-            self._limiter.check(f"asn_lookup:{client}")
-        except (LookupDisabledError, LookupRateLimitError) as error:
-            self._refused(run_id, normalized, client, str(error), "refused", emit, started)
-            return
-
-        # --- RDAP lookup (no external HTTP by default) ---
-        # RDAP ASN data is obtained from a bundled/embedded RDAP registry
-        # at build time. No runtime HTTP calls.
-        rdap_data: dict[str, object] = {}
-        try:
-            # In a real deployment, this would query an embedded RDAP registry.
-            # For now, use a minimal static dataset.
-            rdap_data = self._rdap_static_lookup(normalized)
-        except Exception:  # pragma: no cover
-            rdap_data = {}
-
-        # --- WHOIS fallback (local, no external HTTP) ---
-        whois_data: dict[str, object] = {}
-        try:
-            from app.network.lookup.client import whois_query
-
-            # Try a well-known WHOIS server for the ASN
-            whois_response = await asyncio.to_thread(
-                whois_query, "whois.iana.org", f"AS{normalized}"
+        ok = whois.error is None
+        detail = (
+            whois.error
+            if whois.error is not None
+            else (
+                f"{whois.registrar or 'Registered'} ({whois.source}; bootstrap {whois.bootstrap})"
             )
-            whois_data["response"] = whois_response.text()
-            whois_data["source"] = "whois"
-        except (LookupDisabledError, LookupRateLimitError, LookupTransportError):
-            whois_data["source"] = "whois-failed"
-        except Exception:  # pragma: no cover
-            whois_data["source"] = "whois-failed"
-
-        # --- build result ---
-        classification = rdap_data.get("classification", whois_data.get("classification", "unknown"))
-        origin = rdap_data.get("origin") or whois_data.get("origin")
-        descr = rdap_data.get("descr") or whois_data.get("descr")
-        country = rdap_data.get("country") or whois_data.get("country")
-        holders = rdap_data.get("holders") or whois_data.get("holders", [])
-
-        # Prioritise RDAP data, fall back to WHOIS
-        if not rdap_data.get("origin") and whois_data.get("source", "") != "whois-failed":
-            classification = whois_data.get("classification", classification)
-            origin = whois_data.get("origin", origin)
-            descr = whois_data.get("descr", descr)
-            country = whois_data.get("country", country)
-            holders = whois_data.get("holders", holders)
-
-        duration_ms = round((time.monotonic() - started) * 1000, 2)
-        result_event = {
-            "run_id": run_id,
-            "tool": "asn_lookup",
-            "event": "result",
-            "address": normalized,
-            "classification": classification,
-            "origin": origin,
-            "descr": descr,
-            "country": country,
-            "holders": holders,
-            "detail": f"AS{normalized}: {descr or 'no description available'}",
-            "at": datetime.now(UTC).isoformat(),
-        }
-        emit(result_event)
-
-        duration_ms = round((time.monotonic() - started) * 1000, 2)
-        result = LookupResult(
-            tool="asn_lookup",
-            target=f"AS{normalized}",
-            sections={
-                "classification": classification,
-                "origin": origin,
-                "descr": descr,
-                "country": country,
-                "holders": holders,
-            },
-            sources=(
-                SourceStatus(
-                    source="rdap-whois",
-                    status=classification,
-                    duration_ms=duration_ms,
-                ),
-            ),
-            duration_ms=duration_ms,
         )
-        emit({**result.as_event(), "run_id": run_id, "address": normalized, "ok": True})
-        audit_lookup(
-            "asn_lookup",
-            client=client,
-            target=f"AS{normalized}",
-            outcome=classification,
-            origin=origin or "none",
-        )
-
-    def _rdap_static_lookup(self, asn: str) -> dict[str, object]:
-        """Minimal static RDAP ASN lookup (embedded at build time)."""
-        _rdap: dict[str, dict[str, object]] = {
-            "15169": {  # Google
-                "classification": "registered",
-                "origin": "AS15169",
-                "descr": "Google LLC",
-                "country": "US",
-                "holders": ["Google LLC (ARIN)"],
-            },
-            "3356": {  # Level3/Lumen
-                "classification": "registered",
-                "origin": "AS3356",
-                "descr": "Lumen Technologies",
-                "country": "US",
-                "holders": ["Lumen Technologies (ARIN)"],
-            },
-            "13335": {  # Cloudflare
-                "classification": "registered",
-                "origin": "AS13335",
-                "descr": "Cloudflare, Inc.",
-                "country": "US",
-                "holders": ["Cloudflare, Inc. (ARIN)"],
-            },
-        }
-        return _rdap.get(asn, {"classification": "not-found", "origin": None, "descr": None, "country": None, "holders": []})
-
-
-class HeNetGraphRunner:
-    """Provide validated HE.Net graph links and looking-glass references.
-
-    Authorised use only: public targets need an explicit opt-in as well as the master egress flag.
-    No external HTTP requests by default — only validated static links.
-    """
-
-    def __init__(
-        self,
-        policy: LookupPolicy,
-        limiter: LookupRateLimiter,
-    ) -> None:
-        self._policy = policy
-        self._limiter = limiter
-
-    async def run(self, run_id: str, target: str, client: str, emit: Emit) -> None:
-        started = time.monotonic()
-        # Normalise: accept IP, hostname, or ASN
-        normalized = target.strip()
         emit(
             {
                 "run_id": run_id,
-                "tool": "he_net_graph",
-                "event": "started",
-                "address": normalized,
+                "tool": "domain_whois",
+                "event": "result",
+                "address": target,
+                "domain": whois.domain,
+                "registrar": whois.registrar,
+                "creation_date": whois.creation_date,
+                "expiration_date": whois.expiration_date,
+                "updated_date": whois.updated_date,
+                "name_servers": list(whois.name_servers),
+                "statuses": list(whois.status),
+                "abuse_contact": whois.abuse_contact,
+                "registrant": whois.registrant,
+                "source": whois.source,
+                "bootstrap": whois.bootstrap,
+                "cached": whois.cached,
+                "error": whois.error,
+                "detail": detail,
                 "at": datetime.now(UTC).isoformat(),
             }
         )
 
-        try:
-            self._policy.allow("he-net-graph", scope="local")
-            self._limiter.check(f"he_net_graph:{client}")
-        except (LookupDisabledError, LookupRateLimitError) as error:
-            self._refused(run_id, normalized, client, str(error), "refused", emit, started)
-            return
-
-        # --- validated HE.Net links (static, no runtime HTTP) ---
-        # HE.Net looking-glass and graph URLs, validated at build time.
-        # These are safe, static URLs that don't require runtime network calls.
-        _he_net_links: dict[str, str] = {
-            "ipv4": "https://bgp.he.net/{ip}",
-            "ipv6": "https://bgp.he.net/{ip}/6",
-            "asn": "https://bgp.he.net/AS{asn}",
-            "prefix": "https://bgp.he.net/{prefix}",
-        }
-
-        # Determine link type from target
-        asn_match = re.match(r"AS(\d+)", normalized, re.IGNORECASE)
-        ipv4_match = re.match(r"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})", normalized)
-        ipv6_match = re.match(r"([0-9a-fA-F:]+)", normalized)
-
-        link_type = "asn"
-        target_for_link = normalized
-        if ipv4_match:
-            link_type = "ipv4"
-            target_for_link = ipv4_match.group(1)
-        elif ipv6_match:
-            link_type = "ipv6"
-            target_for_link = ipv6_match.group(1).rstrip(".")
-        elif asn_match:
-            link_type = "asn"
-            target_for_link = asn_match.group(1)
-
-        link_url = _he_net_links.get(link_type, _he_net_links["asn"]).format(
-            ip=target_for_link, asn=target_for_link, prefix=target_for_link
-        )
-
-        duration_ms = round((time.monotonic() - started) * 1000, 2)
-        result_event = {
-            "run_id": run_id,
-            "tool": "he_net_graph",
-            "event": "result",
-            "address": normalized,
-            "he_net_url": link_url,
-            "detail": f"HE.Net graph link: {link_url}",
-            "at": datetime.now(UTC).isoformat(),
-        }
-        emit(result_event)
-
         duration_ms = round((time.monotonic() - started) * 1000, 2)
         result = LookupResult(
-            tool="he_net_graph",
-            target=normalized,
+            tool="domain_whois",
+            target=target,
             sections={
-                "he_net_url": link_url,
-                "link_type": link_type,
+                "domain": whois.domain,
+                "registrar": whois.registrar,
+                "creation_date": whois.creation_date,
+                "expiration_date": whois.expiration_date,
+                "updated_date": whois.updated_date,
+                "name_servers": list(whois.name_servers),
+                "status": list(whois.status),
+                "abuse_contact": whois.abuse_contact,
+                "registrant": whois.registrant,
+                "bootstrap": whois.bootstrap,
             },
             sources=(
                 SourceStatus(
-                    source="he-net-validated",
-                    status="ok",
-                    duration_ms=duration_ms,
+                    source=whois.source,
+                    ok=ok,
+                    status="ok" if ok else "error",
+                    error=whois.error,
+                    duration_ms=whois.duration_ms,
+                    cached=whois.cached,
                 ),
             ),
             duration_ms=duration_ms,
         )
-        emit({**result.as_event(), "run_id": run_id, "address": normalized, "ok": True})
+        emit(
+            {
+                **result.as_event(),
+                "run_id": run_id,
+                "address": target,
+                "ok": ok,
+                "error": whois.error,
+            }
+        )
         audit_lookup(
-            "he-net-graph",
+            "domain_whois",
             client=client,
-            target=normalized,
-            outcome="ok",
-            url=link_url,
+            target=target,
+            outcome="cached" if whois.cached else ("ok" if ok else "error"),
+            source=whois.source,
         )
 
     def _refused(
         self,
         run_id: str,
-        normalized: str,
+        target: str,
         client: str,
         reason: str,
         outcome: str,
@@ -1394,9 +1088,10 @@ class HeNetGraphRunner:
         emit(
             {
                 "run_id": run_id,
-                "tool": "he_net_graph",
+                "tool": "domain_whois",
                 "event": "result",
-                "address": normalized,
+                "address": target,
+                "domain": target,
                 "error": message,
                 "detail": message,
                 "at": datetime.now(UTC).isoformat(),
@@ -1405,27 +1100,203 @@ class HeNetGraphRunner:
         emit(
             {
                 "run_id": run_id,
-                "tool": "he_net_graph",
+                "tool": "domain_whois",
                 "event": "finished",
-                "address": normalized,
+                "address": target,
+                "ok": False,
+                "error": message,
+                "duration_ms": round((time.monotonic() - started) * 1000, 2),
+            }
+        )
+        audit_lookup("domain_whois", client=client, target=target, outcome=outcome, reason=message)
+
+
+class BgpInfoRunner:
+    """Present the eight BGP views using RouteViews, RDAP and validated HE.net links."""
+
+    def __init__(
+        self,
+        policy: LookupPolicy,
+        limiter: LookupRateLimiter,
+        *,
+        query: Callable[..., BgpInfoResult] = query_bgp_info,
+        cache: TtlCache[object] | None = None,
+        max_ttl: int = 3600,
+    ) -> None:
+        self._policy = policy
+        self._limiter = limiter
+        self._query = query
+        self._cache = cache if cache is not None else TtlCache[object]()
+        self._max_ttl = max_ttl
+
+    def check_policy(self, view: BgpView) -> None:
+        if view in ("graph4", "graph6"):
+            return
+        if view in ("prefix4", "prefix6", "peer4", "peer6"):
+            self._policy.allow("bgp", scope="external")
+            return
+        rdap_reason = self._policy.reason("rdap", scope="external")
+        whois_reason = self._policy.reason("whois43", scope="external")
+        if rdap_reason is not None and whois_reason is not None:
+            raise LookupDisabledError(rdap_reason)
+
+    async def run(
+        self,
+        run_id: str,
+        asn_input: str,
+        view_input: str,
+        client: str,
+        emit: Emit,
+    ) -> None:
+        started = time.monotonic()
+        asn = validate_asn(asn_input)
+        view = validate_bgp_view(view_input)
+        target = f"AS{asn}"
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "bgp_info",
+                "event": "started",
+                "address": target,
+                "view": view,
+                "at": datetime.now(UTC).isoformat(),
+            }
+        )
+
+        rdap_reason: str | None = None
+        whois_reason: str | None = None
+        try:
+            if view in ("prefix4", "prefix6", "peer4", "peer6"):
+                self._policy.allow("bgp", scope="external")
+            elif view in ("info", "whois"):
+                rdap_reason = self._policy.reason("rdap", scope="external")
+                whois_reason = self._policy.reason("whois43", scope="external")
+                if rdap_reason is not None and whois_reason is not None:
+                    raise LookupDisabledError(rdap_reason)
+            self._limiter.check(f"bgp_info:{client}")
+        except (LookupDisabledError, LookupRateLimitError) as error:
+            self._refused(run_id, target, view, client, str(error), "refused", emit, started)
+            return
+
+        bgp = await asyncio.to_thread(
+            self._query,
+            asn,
+            view,
+            cache=self._cache,
+            allow_rdap=rdap_reason is None,
+            allow_whois43=whois_reason is None,
+            max_ttl=self._max_ttl,
+        )
+        ok = bgp.error is None
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "bgp_info",
+                "event": "result",
+                "address": target,
+                "asn": target,
+                "view": view,
+                "rows": list(bgp.rows),
+                "he_net_url": bgp.link_url,
+                "note": bgp.note,
+                "source": bgp.source,
+                "cached": bgp.cached,
+                "error": bgp.error,
+                "detail": bgp.error or bgp.note or f"{target} ({view})",
+                "at": datetime.now(UTC).isoformat(),
+            }
+        )
+
+        duration_ms = round((time.monotonic() - started) * 1000, 2)
+        result = LookupResult(
+            tool="bgp_info",
+            target=target,
+            sections={
+                "asn": target,
+                "view": view,
+                "rows": list(bgp.rows),
+                "he_net_url": bgp.link_url,
+                "note": bgp.note,
+            },
+            sources=(
+                SourceStatus(
+                    source=bgp.source,
+                    ok=ok,
+                    status="ok" if ok else "error",
+                    error=bgp.error,
+                    duration_ms=bgp.duration_ms,
+                    cached=bgp.cached,
+                ),
+            ),
+            duration_ms=duration_ms,
+        )
+        emit(
+            {
+                **result.as_event(),
+                "run_id": run_id,
+                "address": target,
+                "view": view,
+                "ok": ok,
+                "error": bgp.error,
+            }
+        )
+        audit_lookup(
+            "bgp_info",
+            client=client,
+            target=target,
+            outcome="cached" if bgp.cached else ("ok" if ok else "error"),
+            view=view,
+            source=bgp.source,
+        )
+
+    def _refused(
+        self,
+        run_id: str,
+        target: str,
+        view: BgpView,
+        client: str,
+        reason: str,
+        outcome: str,
+        emit: Emit,
+        started: float,
+    ) -> None:
+        message = clean_text(reason, 200)
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "bgp_info",
+                "event": "result",
+                "address": target,
+                "asn": target,
+                "view": view,
+                "error": message,
+                "detail": message,
+                "at": datetime.now(UTC).isoformat(),
+            }
+        )
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "bgp_info",
+                "event": "finished",
+                "address": target,
+                "view": view,
                 "ok": False,
                 "error": message,
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),
             }
         )
         audit_lookup(
-            "he-net-graph", client=client, target=normalized, outcome=outcome, reason=message
+            "bgp_info", client=client, target=target, outcome=outcome, view=view, reason=message
         )
 
 
 __all__ = [
+    "BgpInfoRunner",
+    "DomainWhoisRunner",
+    "IpLookupRunner",
     "MacLookupRunner",
     "MxLookupRunner",
     "PortScanRunner",
     "SntpLookupRunner",
-    "IpLookupRunner",
-    "WhoisRunner",
-    "BgpRouteViewsRunner",
-    "AsnLookupRunner",
-    "HeNetGraphRunner",
 ]

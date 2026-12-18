@@ -9,8 +9,36 @@ export type ToolName =
   | 'mx_lookup'
   | 'port_scan'
   | 'sntp_lookup'
+  | 'ip_lookup'
+  | 'domain_whois'
+  | 'bgp_info'
+
+export type BgpView =
+  'info' | 'graph4' | 'graph6' | 'prefix4' | 'prefix6' | 'peer4' | 'peer6' | 'whois'
 
 export type ToolEventName = 'started' | 'line' | 'hop' | 'result' | 'finished' | 'failed'
+
+export interface MxRecord {
+  readonly preference: number
+  readonly exchange: string
+  readonly ttl: number
+}
+
+export interface PortScanRow {
+  readonly port: number
+  readonly state: 'open' | 'closed' | 'filtered' | 'skipped'
+  readonly rtt_ms?: number | null
+  readonly detail?: string | null
+}
+
+export interface LookupSourceStatus {
+  readonly source: string
+  readonly ok: boolean
+  readonly status: string
+  readonly error?: string | null
+  readonly duration_ms?: number
+  readonly cached?: boolean
+}
 
 export interface ToolEvent {
   readonly type: 'tool'
@@ -61,15 +89,49 @@ export interface ToolEvent {
   readonly offset_ms?: number | null
   readonly delay_ms?: number | null
   readonly server_time?: string
-  readonly rows?: readonly (readonly [string, string])[]
+  readonly rows?: readonly (PortScanRow | Record<string, unknown>)[]
   readonly open?: number
   readonly closed?: number
   readonly filtered?: number
   readonly scanned?: number
+  readonly scope?: string
+  readonly country?: string | null
+  readonly region?: string | null
+  readonly city?: string | null
+  readonly isp?: string | null
+  readonly org?: string | null
+  readonly asn?: string | null
+  readonly handle?: string | null
+  readonly cidr?: string | null
+  readonly abuse_contact?: string | null
+  readonly registration_date?: string | null
+  readonly bootstrap?: string | null
+  readonly attribution?: string | null
+  readonly sources?: readonly LookupSourceStatus[]
+  readonly domain?: string | null
+  readonly registrar?: string | null
+  readonly registrant?: string | null
+  readonly creation_date?: string | null
+  readonly expiration_date?: string | null
+  readonly updated_date?: string | null
+  readonly name_servers?: readonly string[]
+  readonly source?: string | null
+  readonly view?: BgpView
+  readonly he_net_url?: string | null
+  readonly note?: string | null
+  readonly partial?: boolean
 }
 
-export interface MxRecord {
-  readonly preference: number
-  readonly exchange: string
-  readonly ttl: number
+export interface LookupSourcePolicyState {
+  readonly enabled: boolean
+  readonly reason: string | null
+}
+
+export interface LookupStatusResponse {
+  readonly external_lookups: boolean
+  readonly sources: Readonly<Record<string, LookupSourcePolicyState>>
+  readonly attribution: {
+    readonly oui: string
+    readonly geoip: string
+  }
 }

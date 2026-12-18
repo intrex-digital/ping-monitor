@@ -391,9 +391,8 @@ can inspect the outbox but external delivery is not automatic.
 
 ## Network lookup tools (ADR-039 to ADR-047)
 
-These decisions are recorded for the proposed lookup tools in `LOOKUP-TOOLS.md`. **Status: Proposed**
-(18 December 2026, documentation gate) until the owner approves implementation. They are not yet
-implemented.
+These decisions govern the network lookup tools in `LOOKUP-TOOLS.md`. **Status: Accepted**
+(18 December 2026) and implemented in v1.8.0.
 
 ## ADR-039: External lookups are opt-in, best-effort and bounded
 

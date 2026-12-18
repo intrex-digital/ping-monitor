@@ -1,49 +1,34 @@
-PingMonitor - Attribution and Third-Party Components
+PingMonitor - Attribution and Third-Party Data Sources
 
-== Bundled Geolocation Registry ==
-- Source: MaxMind GeoLite2 (bundled at build time)
-- License: Apache License 2.0 with GeoIP exception
-- Usage: Default geolocation source for IP Lookup (TASK-087)
-- Opt-out: Set PINGMONITOR_IP_GEODB=0 or ip_geodb=false in settings
+== IEEE OUI / MA-M / MA-S Registries ==
+- Source: IEEE Standards Association (https://standards-oui.ieee.org/)
+- Data: oui.txt (MA-L 24-bit), mam.txt (MA-M 28-bit), oui36.txt (MA-S 36-bit)
+- Usage: Bundled offline MAC Lookup (TASK-083, ADR-042), built by backend/scripts/build_oui_data.py
+- Metadata: backend/app/data/oui.meta.json (includes source URLs and SHA-256 checksums)
+- Opt-out: Set PINGMONITOR_OUI_DB= (empty) to disable MAC vendor lookup
 
-== IANA dns.json Bootstrap ==
-- Source: IANA Routing Address Distribution System (RADS)
-- Data: https://data.iana.org/RDAP/master/dns.json
-- License: Varies by TLD registry; bundled at build time
-- Usage: WHOIS bootstrap for TLD lookup (TASK-088)
-- Opt-out: Configure custom WHOIS servers via settings
+== IP Geolocation (Optional Offline Dataset) ==
+- Source: DB-IP Lite (https://db-ip.com)
+- License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+- Attribution: "IP Geolocation by DB-IP (https://db-ip.com, CC BY 4.0)"
+- Usage: Optional offline geolocation for IP Lookup (TASK-087, ADR-041), built by backend/scripts/build_geoip_data.py
+- Opt-out: Leave PINGMONITOR_GEOIP_DB unset / empty when no dataset is bundled
 
-== RouteViews BGP Snapshot ==
-- Source: RouteViews Project (route-views.org)
-- Data: Collected from RouteViews dumps, bundled at build time
-- License: Varies; RouteViews data usage policies apply
-- Usage: BGP route data for TASK-089 (prefix/peer v4/v6)
-- Opt-out: Disable via settings or master egress flag
+== IANA RDAP Bootstrap ==
+- Source: IANA Registration Data Access Protocol (RDAP) Bootstrap Registries
+- Data: https://data.iana.org/rdap/{dns,ipv4,ipv6,asn}.json
+- Usage: Opt-in RDAP discovery with built-in snapshot fallback and bounded port-43 WHOIS fallback
+- Opt-out: PINGMONITOR_EXTERNAL_LOOKUPS=0 and PINGMONITOR_RDAP_LOOKUPS=0 (default)
 
-== HE.Net Graph Links ==
-- Source: BGPlay API (https://bgp.he.net)
-- Data: Static, validated looking-glass and graph URLs
-- License: HE.Net terms of service apply
-- Usage: Graph link references for TASK-089
-- Opt-out: Disable via settings or master egress flag
+== RouteViews API ==
+- Source: University of Oregon RouteViews Project (https://api.routeviews.org)
+- Usage: Opt-in BGP prefix and peer lookups (v4/v6) for BGP Information (TASK-089, ADR-046)
+- Opt-out: PINGMONITOR_EXTERNAL_LOOKUPS=0 (default) or PINGMONITOR_BGP_SOURCE=off
 
-== RDAP ASN Registry ==
-- Source: Bundled RDAP registry (built at deployment time)
-- Data: ASN assignments, classifications, holder information
-- License: Varies by regional internet registry (ARIN, RIPE, APNIC, LACNIC, AFRINIC)
-- Usage: ASN lookup with WHOIS fallback (TASK-089)
-- Opt-out: Configure custom RDAP endpoints via settings
+== Hurricane Electric BGP Toolkit ==
+- Source: https://bgp.he.net
+- Usage: Validated external browser link-outs for Graph v4 / Graph v6 views (no scraping or embedded HTML)
 
-== Third-Party Dependencies (build-time only) ==
-- Python: pip packages listed in requirements.txt
-- Node/npm: Build dependencies for frontend
-- GeoIP2 and RDAP databases: Embedded at build time, no runtime dependencies
-
-== No Runtime Third-Party HTTP Dependencies ==
-- All lookups use bundled data or local fallbacks
-- No new third-party HTTP dependencies at runtime
-- Dependency-free at runtime as per project policy
-
-== Contact ==
-- For attribution questions, contact the project maintainers.
-- License details: See LICENSE file in the repository root.
+== Runtime Dependencies ==
+- All runtime Python and frontend dependencies are listed in backend/requirements.txt and frontend/package.json.
+- No new runtime third-party Python dependencies were added for the lookup tools.

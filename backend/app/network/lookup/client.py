@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -104,6 +104,7 @@ class _BoundedRedirect(urllib.request.HTTPRedirectHandler):
 def fetch_http(
     endpoint: str,
     *,
+    params: Mapping[str, str] | None = None,
     timeout: float = DEFAULT_TIMEOUT_S,
     max_bytes: int = MAX_RESPONSE_BYTES,
     require_public: bool = True,
@@ -111,9 +112,10 @@ def fetch_http(
 ) -> TextResponse:
     """Fetch a bounded HTTP/HTTPS body. No query string is kept in the response or errors."""
     safe = validate_endpoint(endpoint, require_public=require_public)
+    request_url = f"{safe}?{urllib.parse.urlencode(params)}" if params else safe
     started = time.monotonic()
     opener = urllib.request.build_opener(_BoundedRedirect(max_redirects, require_public))
-    request = urllib.request.Request(safe, headers={"User-Agent": USER_AGENT})
+    request = urllib.request.Request(request_url, headers={"User-Agent": USER_AGENT})
     try:
         with opener.open(request, timeout=timeout) as response:
             body = response.read(max_bytes + 1)
