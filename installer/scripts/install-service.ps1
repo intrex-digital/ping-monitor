@@ -67,17 +67,34 @@ function Wait-DashboardReady {
     # that is "Running" but cannot reach its database is not installed, it is just alive.
     param([int]$Port, [int]$Seconds = 60)
 
+    if (-not ('PingMonitorTlsBypass' -as [type])) {
+        Add-Type -TypeDefinition 'public static class PingMonitorTlsBypass { public static bool Accept(object sender, System.Security.Cryptography.X509Certificates.X509Certificate cert, System.Security.Cryptography.X509Certificates.X509Chain chain, System.Net.Security.SslPolicyErrors errors) { return true; } }'
+    }
+    $acceptCallback = [PingMonitorTlsBypass].GetMethod('Accept').CreateDelegate([System.Net.Security.RemoteCertificateValidationCallback])
+
     $previousCallback = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
     $previousProtocol = [System.Net.ServicePointManager]::SecurityProtocol
     try {
         [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
-        [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+        [System.Net.ServicePointManager]::ServerCertificateValidationCallback = $acceptCallback
 
         for ($i = 0; $i -lt $Seconds; $i++) {
             try {
-                $response = Invoke-WebRequest -Uri "https://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 3
-                $body = $response.Content | ConvertFrom-Json
-                if ($body.status -eq 'ready') { return $true }
+                $request = [System.Net.HttpWebRequest]::Create("https://127.0.0.1:$Port/healthz")
+                $request.Timeout = 3000
+                $request.ReadWriteTimeout = 3000
+                $response = $request.GetResponse()
+                try {
+                    $reader = [System.IO.StreamReader]::new($response.GetResponseStream())
+                    try {
+                        $body = $reader.ReadToEnd() | ConvertFrom-Json
+                        if ($body.status -eq 'ready') { return $true }
+                    } finally {
+                        $reader.Dispose()
+                    }
+                } finally {
+                    $response.Dispose()
+                }
             } catch {
                 # Not listening yet, or answering 503 while the engine starts; both mean "keep waiting".
             }
@@ -255,6 +272,7 @@ try {
     Write-Warning "Install failed: $($_.Exception.Message)"
     if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
         Write-Host 'Removing the partly installed service so this script can be run again.'
+        Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
         & $wrapperExe uninstall 2>&1 | Write-Host
     }
     throw

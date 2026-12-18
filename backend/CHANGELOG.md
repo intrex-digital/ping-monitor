@@ -2,6 +2,12 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.1] - 2026-12-18
+
+### Fixed
+- **Installer HTTPS `/healthz` Probe**: Replaced the PowerShell `{ $true }` scriptblock delegate in `Wait-DashboardReady` (`installer/scripts/install-service.ps1`) with a compiled C# `PingMonitorTlsBypass` callback and `HttpWebRequest` so .NET IO-thread TLS certificate validation never fails with `There is no Runspace available to run scripts in this thread` during installation or upgrade.
+- **Installer Service Rollback & Error Reporting**: Stopped `PingMonitor` cleanly before uninstalling on failed setup (`install-service.ps1`), and updated `installer/pingmonitor.iss` to fall back to `install-service.ps1.output.log` when `PingMonitorService.err.log` is unavailable or locked.
+
 ## [1.9.0] - 2026-12-18
 
 ### Added

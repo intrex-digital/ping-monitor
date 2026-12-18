@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PingMonitor"
-#define AppVersion "1.9.0"
+#define AppVersion "1.9.1"
 #define AppPublisher "PingMonitor"
 #define ServiceName "PingMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=1.9.0.0
+VersionInfoVersion=1.9.1.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -456,11 +456,19 @@ begin
       '-Port ' + ChosenPort + ' -HostAddress "' + ChosenAddress + '" -SkipShortcut',
       Code) or (Code <> 0) then
   begin
-    { WinSW writes one log per service, not a shared service.log. }
-    LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\PingMonitorService.err.log';
+    { Prefer the installer script output when available, falling back to WinSW logs. }
+    LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\install-service.ps1.output.log';
     Detail := LogTail(LogPath, 18);
-    if Detail = '(no log file was written)' then
-      Detail := LogTail(ExpandConstant('{commonappdata}') + '\PingMonitor\logs\PingMonitorService.wrapper.log', 18);
+    if (Detail = '(no log file was written)') or (Detail = '(the log file could not be read)') then
+    begin
+      LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\PingMonitorService.err.log';
+      Detail := LogTail(LogPath, 18);
+    end;
+    if (Detail = '(no log file was written)') or (Detail = '(the log file could not be read)') then
+    begin
+      LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\PingMonitorService.wrapper.log';
+      Detail := LogTail(LogPath, 18);
+    end;
     MsgBox('The service could not be installed, so monitoring will not start.' + LineBreak + LineBreak +
       Detail + LineBreak + LineBreak +
       'Full log: ' + LogPath,
