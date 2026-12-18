@@ -2,6 +2,12 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.4] - 2026-12-18
+
+### Added
+- **IPinfo.io Lite + Free JSON Geolocation & ASN (`ADR-051`)**: Enriched **IP Lookup** (`app/network/lookup/ipinfo.py`, `IpLookupRunner`) with concurrent calls to `https://ipinfo.io/{ip}/json` (city, region, postal, coordinates, timezone, hostname, anycast, org/ASN) and `https://api.ipinfo.io/lite/{ip}` (ASN, AS domain, organisation, full country name/code, continent) when a token is configured.
+- **DPAPI Token Storage & Settings UI**: Added machine-scope Windows DPAPI token persistence (`%ProgramData%\PingMonitor\config\ipinfo.json` or `PINGMONITOR_IPINFO_TOKEN`), `ipinfo_configured` / `ipinfo_token` in `/api/settings`, an **IPinfo.io API token** input with show/hide & remove controls under **Settings → Lookup tools**, and expanded IP Lookup result rows (`ToolResults.tsx`).
+
 ## [1.9.3] - 2026-12-18
 
 ### Fixed
