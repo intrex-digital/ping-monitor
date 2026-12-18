@@ -21,6 +21,7 @@ from app.network.dns import Resolution
 from app.network.fake import FakePinger
 from app.network.lookup.bgp import BgpInfoResult
 from app.network.lookup.geolocation import GeoIpRecord, GeoIpRegistry
+from app.network.lookup.ipinfo import IpInfoResult
 from app.network.lookup.rdap import DomainWhoisResult, RdapIpResult
 from app.services.lookup_tools import BgpInfoRunner, DomainWhoisRunner, IpLookupRunner
 from app.services.lookups import LookupPolicy, LookupRateLimiter
@@ -72,6 +73,9 @@ async def test_ip_lookup_returns_partial_result_when_rdap_fails_but_geoip_succee
     def failing_rdap(address: str, **_kwargs: Any) -> RdapIpResult:
         return RdapIpResult(address=address, error="RDAP reply was too large")
 
+    def failing_ipinfo(address: str, **_kwargs: Any) -> IpInfoResult:
+        return IpInfoResult(address=address, error="IPinfo offline")
+
     runner = IpLookupRunner(
         LookupPolicy(
             Settings.from_environment(
@@ -81,6 +85,7 @@ async def test_ip_lookup_returns_partial_result_when_rdap_fails_but_geoip_succee
         LookupRateLimiter(),
         geo_registry=geo,
         rdap_lookup=failing_rdap,
+        ipinfo_lookup=failing_ipinfo,
     )
     events: list[dict[str, Any]] = []
     await runner.run("run-1", "8.8.8.8", "1.2.3.4", events.append)
@@ -90,6 +95,49 @@ async def test_ip_lookup_returns_partial_result_when_rdap_fails_but_geoip_succee
     assert res["city"] == "Mountain View"
     assert fin["ok"] is True
     assert fin["partial"] is True
+
+
+async def test_ip_lookup_populates_asn_and_geolocation_from_ipinfo() -> None:
+    def fake_ipinfo(address: str, *, token: str | None = None, **_kwargs: Any) -> IpInfoResult:
+        assert token == "my-token"
+        return IpInfoResult(
+            address=address,
+            country="United States",
+            country_code="US",
+            continent="North America (NA)",
+            region="California",
+            city="Mountain View",
+            postal="94043",
+            coordinates="38.0088,-122.1175",
+            timezone="America/Los_Angeles",
+            hostname="dns.google",
+            anycast=True,
+            asn="AS15169",
+            org="Google LLC",
+            as_domain="google.com",
+            sources=("ipinfo_free", "ipinfo_lite"),
+        )
+
+    runner = IpLookupRunner(
+        LookupPolicy(Settings.from_environment({EXTERNAL_LOOKUPS_ENV: "1"})),
+        LookupRateLimiter(),
+        ipinfo_lookup=fake_ipinfo,
+        ipinfo_token="my-token",
+    )
+    events: list[dict[str, Any]] = []
+    await runner.run("run-ip", "8.8.8.8", "1.2.3.4", events.append)
+    res = _result_event(events)
+    fin = _finished_event(events)
+    assert res["asn"] == "AS15169"
+    assert res["org"] == "Google LLC"
+    assert res["as_domain"] == "google.com"
+    assert res["country"] == "United States"
+    assert res["country_code"] == "US"
+    assert res["city"] == "Mountain View"
+    assert res["region"] == "California"
+    assert res["coordinates"] == "38.0088,-122.1175"
+    assert "ipinfo.io" in res["attribution"]
+    assert fin["ok"] is True
 
 
 async def test_domain_whois_and_bgp_runners_stream_and_audit(

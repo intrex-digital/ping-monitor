@@ -68,6 +68,8 @@ export interface Settings {
   port_scan_remote?: boolean
   sntp_server?: string
   dns_resolver?: string
+  ipinfo_configured?: boolean
+  ipinfo_token?: string
 }
 
 export interface EngineStatus {

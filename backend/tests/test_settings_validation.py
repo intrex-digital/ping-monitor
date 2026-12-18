@@ -62,3 +62,8 @@ def test_lookup_settings_accept_valid_servers_and_refuse_urls() -> None:
         SettingsUpdate.model_validate(settings_payload(sntp_server="https://pool.ntp.org"))
     with pytest.raises(ValidationError):
         SettingsUpdate.model_validate(settings_payload(dns_resolver="bad server"))
+
+    tok = SettingsUpdate.model_validate(settings_payload(ipinfo_token=" sample-token "))
+    assert tok.ipinfo_token == "sample-token"
+    with pytest.raises(ValidationError):
+        SettingsUpdate.model_validate(settings_payload(ipinfo_token="bad token with spaces"))

@@ -98,13 +98,20 @@ class _BoundedRedirect(urllib.request.HTTPRedirectHandler):
             raise LookupResponseError("Too many redirects")
         validate_endpoint(newurl, require_public=self._require_public)
         self._remaining -= 1
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None:
+            old_host = urllib.parse.urlsplit(req.full_url).netloc.lower()
+            new_host = urllib.parse.urlsplit(newurl).netloc.lower()
+            if old_host != new_host:
+                redirected.remove_header("Authorization")
+        return redirected
 
 
 def fetch_http(
     endpoint: str,
     *,
     params: Mapping[str, str] | None = None,
+    headers: Mapping[str, str] | None = None,
     timeout: float = DEFAULT_TIMEOUT_S,
     max_bytes: int = MAX_RESPONSE_BYTES,
     require_public: bool = True,
@@ -115,7 +122,12 @@ def fetch_http(
     request_url = f"{safe}?{urllib.parse.urlencode(params)}" if params else safe
     started = time.monotonic()
     opener = urllib.request.build_opener(_BoundedRedirect(max_redirects, require_public))
-    request = urllib.request.Request(request_url, headers={"User-Agent": USER_AGENT})
+    request_headers = {"User-Agent": USER_AGENT}
+    if headers:
+        for key, value in headers.items():
+            if key and value:
+                request_headers[str(key)] = str(value)
+    request = urllib.request.Request(request_url, headers=request_headers)
     try:
         with opener.open(request, timeout=timeout) as response:
             body = response.read(max_bytes + 1)

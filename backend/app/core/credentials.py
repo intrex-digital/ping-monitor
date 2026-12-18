@@ -7,6 +7,7 @@ user-scoped key would be unreadable by the account that needs it.
 """
 
 import base64
+import contextlib
 import ctypes
 import json
 import os
@@ -15,6 +16,7 @@ from pathlib import Path
 
 CONFIG_DIR_ENV = "PINGMONITOR_CONFIG_DIR"
 CONFIG_FILE = "database.json"
+IPINFO_CONFIG_FILE = "ipinfo.json"
 
 #: Machine scope, so LocalService can read what the administrator wrote.
 CRYPTPROTECT_LOCAL_MACHINE = 0x4
@@ -150,6 +152,11 @@ def config_path(directory: Path | None = None) -> Path:
     return (directory if directory is not None else config_directory()) / CONFIG_FILE
 
 
+def ipinfo_path(directory: Path | None = None) -> Path:
+    """The DPAPI-protected IPinfo.io token file."""
+    return (directory if directory is not None else config_directory()) / IPINFO_CONFIG_FILE
+
+
 def write_database_url(url: str, *, directory: Path | None = None) -> Path:
     """Store the connection string, protected, and return the file it was written to."""
     path = config_path(directory)
@@ -183,14 +190,68 @@ def read_database_url(*, directory: Path | None = None) -> str | None:
     return unprotect(encoded)
 
 
+def write_ipinfo_token(token: str, *, directory: Path | None = None) -> Path:
+    """Store the IPinfo.io API token (DPAPI on Windows) and return its path."""
+    cleaned = token.strip()
+    if not cleaned:
+        raise CredentialError("the IPinfo.io token cannot be empty")
+    path = ipinfo_path(directory)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        document = {"token": protect(cleaned), "scope": "machine"}
+        path.write_text(json.dumps(document, indent=2), encoding="utf-8")
+    else:
+        document = {"token_plain": cleaned, "scope": "posix-file"}
+        path.write_text(json.dumps(document, indent=2), encoding="utf-8")
+        with contextlib.suppress(OSError):
+            path.chmod(0o600)
+    return path
+
+
+def read_ipinfo_token(*, directory: Path | None = None) -> str | None:
+    """Return the stored IPinfo.io API token, or None when absent."""
+    path = ipinfo_path(directory)
+    if not path.is_file():
+        return None
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise CredentialError(f"{path} could not be read: {error}") from error
+    if not isinstance(document, dict):
+        raise CredentialError(f"{path} does not contain a valid token object")
+    encoded = document.get("token")
+    if isinstance(encoded, str) and encoded:
+        if os.name != "nt":
+            raise CredentialError(f"{path} requires Windows DPAPI to decrypt")
+        return unprotect(encoded).strip() or None
+    plain = document.get("token_plain")
+    if os.name != "nt" and isinstance(plain, str) and plain.strip():
+        return plain.strip()
+    return None
+
+
+def clear_ipinfo_token(*, directory: Path | None = None) -> bool:
+    """Remove the stored IPinfo.io API token file if present."""
+    path = ipinfo_path(directory)
+    if not path.is_file():
+        return False
+    path.unlink()
+    return True
+
+
 __all__ = [
     "CONFIG_DIR_ENV",
     "CONFIG_FILE",
+    "IPINFO_CONFIG_FILE",
     "CredentialError",
+    "clear_ipinfo_token",
     "config_directory",
     "config_path",
+    "ipinfo_path",
     "protect",
     "read_database_url",
+    "read_ipinfo_token",
     "unprotect",
     "write_database_url",
+    "write_ipinfo_token",
 ]

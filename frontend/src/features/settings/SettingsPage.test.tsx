@@ -89,11 +89,13 @@ describe('SettingsPage', () => {
     const masterToggle = await screen.findByLabelText(/Enable external lookups/i)
     const rdapToggle = screen.getByLabelText(/Enable RDAP/i)
     const sntpInput = screen.getByLabelText(/SNTP time server/i)
+    const tokenInput = screen.getByLabelText('Token')
 
     expect(masterToggle).not.toBeChecked()
     await user.click(masterToggle)
     await user.click(rdapToggle)
     await user.type(sntpInput, 'pool.ntp.org')
+    await user.type(tokenInput, 'test-ipinfo-token')
     await user.click(screen.getByRole('button', { name: 'Save settings' }))
 
     await waitFor(() => expect(screen.getByText('Saved and applied.')).toBeInTheDocument())
@@ -105,6 +107,7 @@ describe('SettingsPage', () => {
     expect(sent.external_lookups).toBe(true)
     expect(sent.rdap_lookups).toBe(true)
     expect(sent.sntp_server).toBe('pool.ntp.org')
+    expect(sent.ipinfo_token).toBe('test-ipinfo-token')
   })
 
   it('filters sections with tabs, applies timing presets, and discards unsaved edits', async () => {

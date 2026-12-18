@@ -96,11 +96,19 @@ export interface ToolEvent {
   readonly scanned?: number
   readonly scope?: string
   readonly country?: string | null
+  readonly country_code?: string | null
+  readonly continent?: string | null
   readonly region?: string | null
   readonly city?: string | null
+  readonly postal?: string | null
+  readonly coordinates?: string | null
+  readonly timezone?: string | null
+  readonly hostname?: string | null
+  readonly anycast?: boolean | null
   readonly isp?: string | null
   readonly org?: string | null
   readonly asn?: string | null
+  readonly as_domain?: string | null
   readonly handle?: string | null
   readonly cidr?: string | null
   readonly abuse_contact?: string | null
@@ -125,6 +133,7 @@ export interface ToolEvent {
 export interface LookupSourcePolicyState {
   readonly enabled: boolean
   readonly reason: string | null
+  readonly token_configured?: boolean
 }
 
 export interface LookupStatusResponse {
@@ -133,5 +142,6 @@ export interface LookupStatusResponse {
   readonly attribution: {
     readonly oui: string
     readonly geoip: string
+    readonly ipinfo?: string
   }
 }

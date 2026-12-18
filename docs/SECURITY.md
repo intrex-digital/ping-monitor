@@ -71,7 +71,7 @@ Security is part of every task, not a step before release. Numbers marked *(prop
   irreversible legacy-table drop.
 - Generate a random database password and application key for each installation.
 - Encrypt stored secrets with Windows DPAPI **and** restrict the file to administrators and the service account. Encryption alone does not stop other local users.
-  *(Implemented: machine-scope DPAPI because the service runs as `LocalService`; the config folder is
+  *(Implemented: machine-scope DPAPI for the database connection string (`database.json`) and optional IPinfo.io API token (`ipinfo.json`) because the service runs as `LocalService`; the config folder is
   restricted with `icacls` to Administrators, SYSTEM and LocalService. The plaintext application
   password file that 1.0.x left behind is deleted on install.)*
 

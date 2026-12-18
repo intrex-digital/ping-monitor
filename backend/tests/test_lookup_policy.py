@@ -11,6 +11,7 @@ from app.core.config import (
     DEFAULT_LOOKUP_CACHE_TTL,
     EXTERNAL_LOOKUPS_ENV,
     GEOIP_DB_ENV,
+    IPINFO_TOKEN_ENV,
     LOOKUP_CACHE_TTL_ENV,
     OUI_DB_ENV,
     PORT_SCAN_REMOTE_ENV,
@@ -43,6 +44,7 @@ def test_lookup_flags_are_read_from_the_environment() -> None:
             EXTERNAL_LOOKUPS_ENV: "1",
             RDAP_LOOKUPS_ENV: "true",
             PORT_SCAN_REMOTE_ENV: "on",
+            IPINFO_TOKEN_ENV: " demo-tok ",
             SNTP_SERVER_ENV: " 192.168.1.1 ",
             GEOIP_DB_ENV: " C:\\data\\geo.mmdb ",
             OUI_DB_ENV: "C:\\data\\oui.txt",
@@ -53,6 +55,7 @@ def test_lookup_flags_are_read_from_the_environment() -> None:
     assert settings.external_lookups is True
     assert settings.rdap_lookups is True
     assert settings.port_scan_remote is True
+    assert settings.ipinfo_token == "demo-tok"
     assert settings.sntp_server == "192.168.1.1"
     assert settings.geoip_db is not None
     assert settings.oui_db is not None
@@ -94,7 +97,7 @@ def test_enabled_sources_are_allowed() -> None:
         }
     )
     policy = LookupPolicy(settings)
-    for source in ("rdap", "whois43", "bgp", "mx", "sntp", "port-scan", "oui"):
+    for source in ("rdap", "whois43", "ipinfo", "bgp", "mx", "sntp", "port-scan", "oui"):
         assert policy.available(source), source
         assert policy.reason(source) is None
 

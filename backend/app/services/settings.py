@@ -4,12 +4,19 @@ The values live in the settings table so they survive a restart, and a change is
 engine and lookup service immediately, which is what the Settings screen promises.
 """
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 from typing import Any, Final, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.config import get_settings
+from app.core.config import IPINFO_TOKEN_ENV, get_settings
+from app.core.credentials import (
+    CredentialError,
+    clear_ipinfo_token,
+    read_ipinfo_token,
+    write_ipinfo_token,
+)
 from app.core.database import session_scope
 from app.repositories import SettingRepository
 
@@ -44,6 +51,7 @@ class Settings:
     port_scan_remote: bool = False
     sntp_server: str = ""
     dns_resolver: str = ""
+    ipinfo_configured: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -103,6 +111,15 @@ def _env_defaults() -> dict[str, Any]:
     }
 
 
+def _has_ipinfo_token() -> bool:
+    if (os.environ.get(IPINFO_TOKEN_ENV) or "").strip():
+        return True
+    try:
+        return bool(read_ipinfo_token())
+    except CredentialError:
+        return False
+
+
 def _settings_from(values: dict[str, Any]) -> Settings:
     return Settings(
         interval_seconds=float(values["interval_seconds"]),
@@ -138,10 +155,25 @@ class SettingsService:
         async with session_scope(self._session_factory) as session:
             stored = await SettingRepository(session).all()
 
-        return _settings_from({**DEFAULTS, **_env_defaults(), **stored})
+        return replace(
+            _settings_from({**DEFAULTS, **_env_defaults(), **stored}),
+            ipinfo_configured=_has_ipinfo_token(),
+        )
 
-    async def update(self, changes: Settings) -> Settings:
+    async def update(
+        self,
+        changes: Settings,
+        *,
+        ipinfo_token: str | None = None,
+    ) -> Settings:
         """Store the settings and apply them to the running engine and lookup tools."""
+        if ipinfo_token is not None:
+            if ipinfo_token.strip():
+                write_ipinfo_token(ipinfo_token)
+            else:
+                clear_ipinfo_token()
+            get_settings.cache_clear()
+
         async with session_scope(self._session_factory) as session:
             repository = SettingRepository(session)
             for key, value in changes.as_dict().items():
@@ -164,7 +196,7 @@ class SettingsService:
                 dns_resolver=changes.dns_resolver,
             )
 
-        return changes
+        return replace(changes, ipinfo_configured=_has_ipinfo_token())
 
 
 __all__ = ["DEFAULTS", "LookupSettingsApplier", "Settings", "SettingsApplier", "SettingsService"]

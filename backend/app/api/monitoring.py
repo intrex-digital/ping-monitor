@@ -99,10 +99,14 @@ class SettingsRead(BaseModel):
     port_scan_remote: bool = False
     sntp_server: str = ""
     dns_resolver: str = ""
+    ipinfo_configured: bool = False
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "SettingsRead":
-        return cls(**settings.as_dict())
+        return cls(
+            **settings.as_dict(),
+            ipinfo_configured=bool(getattr(settings, "ipinfo_configured", False)),
+        )
 
 
 class SettingsUpdate(BaseModel):
@@ -120,6 +124,19 @@ class SettingsUpdate(BaseModel):
     port_scan_remote: bool | None = None
     sntp_server: str | None = Field(default=None, max_length=253)
     dns_resolver: str | None = Field(default=None, max_length=253)
+    ipinfo_token: str | None = Field(default=None, max_length=128)
+
+    @field_validator("ipinfo_token")
+    @classmethod
+    def _validate_ipinfo_token(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            return ""
+        if any(ch.isspace() or ord(ch) < 32 for ch in trimmed):
+            raise ValueError("Enter a valid API token without spaces or control characters")
+        return trimmed
 
     @field_validator("sntp_server", "dns_resolver")
     @classmethod
@@ -258,47 +275,51 @@ async def update_settings(
 ) -> SettingsRead:
     """Store the settings and apply them to the running engine and lookup tools at once."""
     current = await service.read()
-    updated = await service.update(
-        Settings(
-            interval_seconds=payload.interval_seconds,
-            retry_seconds=payload.retry_seconds,
-            timeout_ms=payload.timeout_ms,
-            failure_threshold=payload.failure_threshold,
-            warning_latency_ms=payload.warning_latency_ms,
-            warning_loss_percent=payload.warning_loss_percent,
-            external_lookups=(
-                bool(getattr(current, "external_lookups", False))
-                if payload.external_lookups is None
-                else payload.external_lookups
-            ),
-            rdap_lookups=(
-                bool(getattr(current, "rdap_lookups", False))
-                if payload.rdap_lookups is None
-                else payload.rdap_lookups
-            ),
-            port_scan_remote=(
-                bool(getattr(current, "port_scan_remote", False))
-                if payload.port_scan_remote is None
-                else payload.port_scan_remote
-            ),
-            sntp_server=(
-                str(getattr(current, "sntp_server", ""))
-                if payload.sntp_server is None
-                else payload.sntp_server
-            ),
-            dns_resolver=(
-                str(getattr(current, "dns_resolver", ""))
-                if payload.dns_resolver is None
-                else payload.dns_resolver
-            ),
-        )
+    next_settings = Settings(
+        interval_seconds=payload.interval_seconds,
+        retry_seconds=payload.retry_seconds,
+        timeout_ms=payload.timeout_ms,
+        failure_threshold=payload.failure_threshold,
+        warning_latency_ms=payload.warning_latency_ms,
+        warning_loss_percent=payload.warning_loss_percent,
+        external_lookups=(
+            bool(getattr(current, "external_lookups", False))
+            if payload.external_lookups is None
+            else payload.external_lookups
+        ),
+        rdap_lookups=(
+            bool(getattr(current, "rdap_lookups", False))
+            if payload.rdap_lookups is None
+            else payload.rdap_lookups
+        ),
+        port_scan_remote=(
+            bool(getattr(current, "port_scan_remote", False))
+            if payload.port_scan_remote is None
+            else payload.port_scan_remote
+        ),
+        sntp_server=(
+            str(getattr(current, "sntp_server", ""))
+            if payload.sntp_server is None
+            else payload.sntp_server
+        ),
+        dns_resolver=(
+            str(getattr(current, "dns_resolver", ""))
+            if payload.dns_resolver is None
+            else payload.dns_resolver
+        ),
     )
+    if payload.ipinfo_token is not None:
+        updated = await service.update(next_settings, ipinfo_token=payload.ipinfo_token)
+    else:
+        updated = await service.update(next_settings)
     audit(
         "settings.updated",
         client=client_key(request),
         external_lookups=updated.external_lookups,
         rdap_lookups=updated.rdap_lookups,
         port_scan_remote=updated.port_scan_remote,
+        ipinfo_token_updated=bool(payload.ipinfo_token),
+        ipinfo_token_cleared=payload.ipinfo_token == "",
     )
     return SettingsRead.from_settings(updated)
 

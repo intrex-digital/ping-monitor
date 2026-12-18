@@ -292,6 +292,10 @@ export function SettingsPage() {
     return () => clearTimeout(timer)
   }, [saved])
 
+  const [ipinfoTokenInput, setIpinfoTokenInput] = useState('')
+  const [clearIpinfoToken, setClearIpinfoToken] = useState(false)
+  const [showIpinfoToken, setShowIpinfoToken] = useState(false)
+
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -299,8 +303,10 @@ export function SettingsPage() {
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null)
   const [passwordError, setPasswordError] = useState<string | null>(null)
 
+  const tokenPendingChange = ipinfoTokenInput.trim().length > 0 || clearIpinfoToken
   const isDirty =
-    effective !== null && settings.data !== undefined && !settingsEqual(effective, settings.data)
+    tokenPendingChange ||
+    (effective !== null && settings.data !== undefined && !settingsEqual(effective, settings.data))
 
   const matchingPreset =
     effective === null
@@ -325,15 +331,23 @@ export function SettingsPage() {
     setSaved(false)
 
     try {
-      const updated = await save.mutateAsync({
+      const payload: Settings = {
         ...effective,
         external_lookups: Boolean(effective.external_lookups),
         rdap_lookups: Boolean(effective.rdap_lookups),
         port_scan_remote: Boolean(effective.port_scan_remote),
         sntp_server: effective.sntp_server ?? '',
         dns_resolver: effective.dns_resolver ?? '',
-      })
+      }
+      if (ipinfoTokenInput.trim().length > 0) {
+        payload.ipinfo_token = ipinfoTokenInput.trim()
+      } else if (clearIpinfoToken) {
+        payload.ipinfo_token = ''
+      }
+      const updated = await save.mutateAsync(payload)
       setDraft(updated)
+      setIpinfoTokenInput('')
+      setClearIpinfoToken(false)
       setSaved(true)
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not save the settings.')
@@ -342,6 +356,8 @@ export function SettingsPage() {
 
   function handleDiscard() {
     setDraft(null)
+    setIpinfoTokenInput('')
+    setClearIpinfoToken(false)
     setError(null)
     setSaved(false)
   }
@@ -706,6 +722,80 @@ export function SettingsPage() {
                           setSaved(false)
                         }}
                       />
+                    </div>
+
+                    <div className="rounded-control border border-border bg-background/50 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-body font-medium text-ink">IPinfo.io API token</p>
+                          <p className="text-label text-muted">
+                            Enables IPinfo Lite (unlimited ASN, AS domain, country &amp; continent)
+                            alongside IPinfo Free JSON (city, region, coordinates &amp; timezone) in
+                            IP Lookup. Stored encrypted with Windows DPAPI.
+                          </p>
+                        </div>
+                        <Badge
+                          tone={
+                            clearIpinfoToken
+                              ? 'warning'
+                              : effective.ipinfo_configured
+                                ? 'up'
+                                : 'neutral'
+                          }
+                        >
+                          {clearIpinfoToken
+                            ? 'Will remove on save'
+                            : effective.ipinfo_configured
+                              ? 'Token configured'
+                              : 'Not configured'}
+                        </Badge>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap items-end gap-2">
+                        <div className="min-w-60 flex-1">
+                          <Input
+                            label="Token"
+                            type={showIpinfoToken ? 'text' : 'password'}
+                            autoComplete="off"
+                            placeholder={
+                              effective.ipinfo_configured
+                                ? 'Enter new token to replace saved token'
+                                : 'Enter IPinfo.io token'
+                            }
+                            value={ipinfoTokenInput}
+                            onChange={(event) => {
+                              setIpinfoTokenInput(event.target.value)
+                              setClearIpinfoToken(false)
+                              setSaved(false)
+                            }}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className="inline-flex h-9 items-center justify-center rounded-control border border-border bg-surface px-2.5 text-ink hover:bg-background"
+                          aria-label={showIpinfoToken ? 'Hide IPinfo token' : 'Show IPinfo token'}
+                          onClick={() => setShowIpinfoToken((prev) => !prev)}
+                        >
+                          {showIpinfoToken ? (
+                            <EyeOff aria-hidden="true" className="size-4" />
+                          ) : (
+                            <Eye aria-hidden="true" className="size-4" />
+                          )}
+                        </button>
+                        {effective.ipinfo_configured && !clearIpinfoToken ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                              setClearIpinfoToken(true)
+                              setIpinfoTokenInput('')
+                              setSaved(false)
+                            }}
+                          >
+                            Remove saved token
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                   </Card>
                 ) : null}

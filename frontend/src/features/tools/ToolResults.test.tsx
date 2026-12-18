@@ -173,20 +173,33 @@ describe('ToolResults', () => {
           event: 'result',
           address: '8.8.8.8',
           scope: 'public',
-          country: 'US',
+          hostname: 'dns.google',
+          country: 'United States',
+          country_code: 'US',
+          continent: 'North America (NA)',
+          region: 'California',
           city: 'Mountain View',
+          postal: '94043',
+          coordinates: '38.0088,-122.1175',
+          timezone: 'America/Los_Angeles',
           org: 'Google LLC',
           asn: 'AS15169',
-          attribution: 'IP Geolocation by DB-IP (https://db-ip.com, CC BY 4.0)',
-          sources: [{ source: 'rdap', ok: true, status: 'ok' }],
+          as_domain: 'google.com',
+          anycast: true,
+          attribution: 'IP data by IPinfo (https://ipinfo.io)',
+          sources: [{ source: 'ipinfo_free+ipinfo_lite', ok: true, status: 'ok' }],
         })}
       />,
     )
 
     expect(screen.getByText('8.8.8.8')).toBeInTheDocument()
-    expect(screen.getByText('US, Mountain View')).toBeInTheDocument()
+    expect(screen.getByText('dns.google')).toBeInTheDocument()
+    expect(
+      screen.getByText('Mountain View, California, United States (US), 94043'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('AS15169 (google.com)')).toBeInTheDocument()
     expect(screen.getByText('Google LLC')).toBeInTheDocument()
-    expect(screen.getByText(/DB-IP/)).toBeInTheDocument()
+    expect(screen.getByText(/IPinfo/)).toBeInTheDocument()
   })
 
   it('renders domain WHOIS with explicit redacted registrant', () => {

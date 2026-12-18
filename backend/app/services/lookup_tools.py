@@ -30,6 +30,7 @@ from app.network.lookup.errors import (
     LookupTransportError,
 )
 from app.network.lookup.geolocation import GeoIpLookup, GeoIpRegistry
+from app.network.lookup.ipinfo import IPINFO_ATTRIBUTION, IpInfoResult, lookup_ipinfo
 from app.network.lookup.oui import OuiRegistry, OuiRegistryError, is_locally_administered
 from app.network.lookup.rdap import (
     DomainWhoisResult,
@@ -193,7 +194,7 @@ class MacLookupRunner:
 
 
 class IpLookupRunner:
-    """Resolve an IP or hostname to local classification, RDAP registration and offline GeoIP."""
+    """Resolve an IP/host to classification, IPinfo geo/ASN, RDAP and offline GeoIP."""
 
     def __init__(
         self,
@@ -203,6 +204,8 @@ class IpLookupRunner:
         geo_registry: GeoIpRegistry | None = None,
         resolver: Resolver | None = None,
         rdap_lookup: Callable[..., RdapIpResult] = lookup_ip_rdap,
+        ipinfo_lookup: Callable[..., IpInfoResult] = lookup_ipinfo,
+        ipinfo_token: str | None = None,
         cache: TtlCache[object] | None = None,
         max_ttl: int = 3600,
     ) -> None:
@@ -211,6 +214,8 @@ class IpLookupRunner:
         self._geo_registry = geo_registry if geo_registry is not None else GeoIpRegistry()
         self._resolver = resolver if resolver is not None else DnsCache()
         self._rdap_lookup = rdap_lookup
+        self._ipinfo_lookup = ipinfo_lookup
+        self._ipinfo_token = ipinfo_token
         self._cache = cache if cache is not None else TtlCache[object]()
         self._max_ttl = max_ttl
 
@@ -220,10 +225,16 @@ class IpLookupRunner:
         if is_ip and classify_address(normalised) != "public":
             return
         geo_reason = self._policy.reason("geoip", scope="local")
+        ipinfo_reason = self._policy.reason("ipinfo", scope="external")
         rdap_reason = self._policy.reason("rdap", scope="external")
         whois_reason = self._policy.reason("whois43", scope="external")
-        if geo_reason is not None and rdap_reason is not None and whois_reason is not None:
-            raise LookupDisabledError(rdap_reason)
+        if (
+            geo_reason is not None
+            and ipinfo_reason is not None
+            and rdap_reason is not None
+            and whois_reason is not None
+        ):
+            raise LookupDisabledError(ipinfo_reason or rdap_reason)
 
     async def run(self, run_id: str, target: str, client: str, emit: Emit) -> None:
         started = time.monotonic()
@@ -293,11 +304,19 @@ class IpLookupRunner:
             return
 
         geo_reason = self._policy.reason("geoip", scope="local")
+        ipinfo_reason = self._policy.reason("ipinfo", scope="external")
         rdap_reason = self._policy.reason("rdap", scope="external")
         whois_reason = self._policy.reason("whois43", scope="external")
 
-        if geo_reason is not None and rdap_reason is not None and whois_reason is not None:
-            self._refused(run_id, address, client, rdap_reason, "refused", emit, started)
+        if (
+            geo_reason is not None
+            and ipinfo_reason is not None
+            and rdap_reason is not None
+            and whois_reason is not None
+        ):
+            self._refused(
+                run_id, address, client, ipinfo_reason or rdap_reason, "refused", emit, started
+            )
             return
 
         sources: list[SourceStatus] = []
@@ -318,9 +337,21 @@ class IpLookupRunner:
                 SourceStatus(source="geoip", ok=False, status="unavailable", error=geo_reason)
             )
 
-        rdap: RdapIpResult | None = None
-        if rdap_reason is None or whois_reason is None:
-            rdap = await asyncio.to_thread(
+        async def _run_ipinfo() -> IpInfoResult | None:
+            if ipinfo_reason is not None:
+                return None
+            return await asyncio.to_thread(
+                self._ipinfo_lookup,
+                address,
+                token=self._ipinfo_token,
+                cache=self._cache,
+                max_ttl=self._max_ttl,
+            )
+
+        async def _run_rdap() -> RdapIpResult | None:
+            if rdap_reason is not None and whois_reason is not None:
+                return None
+            return await asyncio.to_thread(
                 self._rdap_lookup,
                 address,
                 cache=self._cache,
@@ -328,6 +359,27 @@ class IpLookupRunner:
                 allow_whois43=whois_reason is None,
                 max_ttl=self._max_ttl,
             )
+
+        ipinfo, rdap = await asyncio.gather(_run_ipinfo(), _run_rdap())
+
+        if ipinfo is not None:
+            source_label = "+".join(ipinfo.sources) if ipinfo.sources else "ipinfo"
+            sources.append(
+                SourceStatus(
+                    source=source_label,
+                    ok=ipinfo.error is None,
+                    status="ok" if ipinfo.error is None else "error",
+                    error=ipinfo.error,
+                    duration_ms=ipinfo.duration_ms,
+                    cached=ipinfo.cached,
+                )
+            )
+        else:
+            sources.append(
+                SourceStatus(source="ipinfo", ok=False, status="disabled", error=ipinfo_reason)
+            )
+
+        if rdap is not None:
             sources.append(
                 SourceStatus(
                     source=rdap.source,
@@ -344,14 +396,46 @@ class IpLookupRunner:
             )
 
         any_ok = any(status.ok for status in sources)
-        country = (rdap.country if rdap and rdap.country else None) or (
-            geo.country if geo else None
+        country = (
+            (ipinfo.country if ipinfo and ipinfo.country else None)
+            or (rdap.country if rdap and rdap.country else None)
+            or (geo.country if geo else None)
         )
-        city = geo.city if geo else None
-        region = geo.region if geo else None
-        org = (rdap.org if rdap and rdap.org else None) or (geo.isp if geo else None)
-        asn = (rdap.asn if rdap and rdap.asn else None) or (geo.asn if geo else None)
-        attribution = geo.attribution if geo else self._geo_registry.attribution
+        country_code = (ipinfo.country_code if ipinfo and ipinfo.country_code else None) or (
+            rdap.country if rdap and rdap.country else None
+        )
+        continent = ipinfo.continent if ipinfo else None
+        region = (ipinfo.region if ipinfo and ipinfo.region else None) or (
+            geo.region if geo else None
+        )
+        city = (ipinfo.city if ipinfo and ipinfo.city else None) or (geo.city if geo else None)
+        postal = ipinfo.postal if ipinfo else None
+        coordinates = ipinfo.coordinates if ipinfo else None
+        timezone = ipinfo.timezone if ipinfo else None
+        hostname = ipinfo.hostname if ipinfo else None
+        anycast = ipinfo.anycast if ipinfo else None
+        org = (
+            (ipinfo.org if ipinfo and ipinfo.org else None)
+            or (rdap.org if rdap and rdap.org else None)
+            or (geo.isp if geo else None)
+        )
+        asn = (
+            (ipinfo.asn if ipinfo and ipinfo.asn else None)
+            or (rdap.asn if rdap and rdap.asn else None)
+            or (geo.asn if geo else None)
+        )
+        as_domain = ipinfo.as_domain if ipinfo else None
+
+        attributions: list[str] = []
+        if ipinfo is not None and ipinfo.error is None:
+            attributions.append(IPINFO_ATTRIBUTION)
+        if geo is not None and geo.available:
+            attributions.append(geo.attribution)
+        attribution = (
+            " | ".join(attributions)
+            if attributions
+            else (geo.attribution if geo else self._geo_registry.attribution)
+        )
         errors = [f"{s.source}: {s.error}" for s in sources if not s.ok and s.error]
 
         detail_parts = [part for part in (country, region, city, org, asn) if part]
@@ -372,11 +456,19 @@ class IpLookupRunner:
                 "scope": scope,
                 "classification": scope,
                 "country": country,
+                "country_code": country_code,
+                "continent": continent,
                 "region": region,
                 "city": city,
+                "postal": postal,
+                "coordinates": coordinates,
+                "timezone": timezone,
+                "hostname": hostname,
+                "anycast": anycast,
                 "isp": org,
                 "org": org,
                 "asn": asn,
+                "as_domain": as_domain,
                 "handle": None if rdap is None else rdap.handle,
                 "cidr": None if rdap is None else rdap.cidr,
                 "abuse_contact": None if rdap is None else rdap.abuse_contact,
@@ -398,10 +490,18 @@ class IpLookupRunner:
                 "scope": scope,
                 "query": normalised,
                 "country": country,
+                "country_code": country_code,
+                "continent": continent,
                 "region": region,
                 "city": city,
+                "postal": postal,
+                "coordinates": coordinates,
+                "timezone": timezone,
+                "hostname": hostname,
+                "anycast": anycast,
                 "org": org,
                 "asn": asn,
+                "as_domain": as_domain,
                 "cidr": None if rdap is None else rdap.cidr,
                 "handle": None if rdap is None else rdap.handle,
                 "abuse_contact": None if rdap is None else rdap.abuse_contact,

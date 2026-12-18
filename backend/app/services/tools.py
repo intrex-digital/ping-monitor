@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import ipaddress
 import logging
+import os
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -16,8 +17,9 @@ from datetime import UTC, datetime
 from itertools import pairwise
 from typing import Any, Protocol
 
+from app.core.config import IPINFO_TOKEN_ENV, get_settings
 from app.core.config import Settings as AppSettings
-from app.core.config import get_settings
+from app.core.credentials import CredentialError, read_ipinfo_token
 from app.network.base import DEFAULT_TIMEOUT_MS, Pinger
 from app.network.dns import DnsCache
 from app.network.dns_lookup import NameLookup, lookup_name
@@ -30,6 +32,7 @@ from app.network.ip_status import (
 from app.network.lookup.bgp import validate_bgp_view
 from app.network.lookup.cache import TtlCache
 from app.network.lookup.geolocation import GEOIP_ATTRIBUTION, GeoIpRegistry
+from app.network.lookup.ipinfo import IPINFO_ATTRIBUTION
 from app.network.lookup.oui import OuiRegistry
 from app.network.lookup.validation import (
     PORT_PRESETS,
@@ -296,6 +299,18 @@ class ToolService:
     def _settings(self) -> AppSettings:
         return self._runtime_settings if self._runtime_settings is not None else get_settings()
 
+    def _resolve_ipinfo_token(self) -> str | None:
+        env_token = (os.environ.get(IPINFO_TOKEN_ENV) or "").strip()
+        if env_token:
+            return env_token
+        try:
+            stored = read_ipinfo_token()
+            if stored:
+                return stored
+        except CredentialError:
+            pass
+        return get_settings().ipinfo_token
+
     def apply_lookup_settings(
         self,
         *,
@@ -314,6 +329,7 @@ class ToolService:
             port_scan_remote=port_scan_remote,
             sntp_server=sntp_server.strip() or None,
             dns_resolver=dns_resolver.strip() or None,
+            ipinfo_token=self._resolve_ipinfo_token(),
         )
         self._runtime_settings = updated
         if not self._explicit_policy:
@@ -386,6 +402,7 @@ class ToolService:
                 self._lookup_limiter or LookupRateLimiter(),
                 geo_registry=self._geo_registry or GeoIpRegistry(settings.geoip_db),
                 resolver=self._resolver,
+                ipinfo_token=settings.ipinfo_token,
                 cache=self._lookup_cache,
                 max_ttl=settings.lookup_cache_ttl,
             )
@@ -469,12 +486,18 @@ class ToolService:
         sntp_scope = self._sntp_runner()._scope()
         rdap_reason = policy.reason("rdap", scope="external")
         whois_reason = policy.reason("whois43", scope="external")
+        ipinfo_reason = policy.reason("ipinfo", scope="external")
         geo_reason = policy.reason("geoip", scope="local")
         ip_reason: str | None
-        if geo_reason is None or rdap_reason is None or whois_reason is None:
+        if (
+            geo_reason is None
+            or ipinfo_reason is None
+            or rdap_reason is None
+            or whois_reason is None
+        ):
             ip_reason = None
         else:
-            ip_reason = rdap_reason
+            ip_reason = ipinfo_reason or rdap_reason
         domain_reason = None if (rdap_reason is None or whois_reason is None) else rdap_reason
         bgp_reason = policy.reason("bgp", scope="external")
         return {
@@ -504,6 +527,11 @@ class ToolService:
                     "enabled": ip_reason is None,
                     "reason": ip_reason,
                 },
+                "ipinfo": {
+                    "enabled": ipinfo_reason is None,
+                    "reason": ipinfo_reason,
+                    "token_configured": bool(settings.ipinfo_token),
+                },
                 "geoip": {
                     "enabled": geo_reason is None,
                     "reason": geo_reason,
@@ -524,6 +552,7 @@ class ToolService:
             "attribution": {
                 "oui": "IEEE OUI / MA-M / MA-S Registries",
                 "geoip": GEOIP_ATTRIBUTION,
+                "ipinfo": IPINFO_ATTRIBUTION,
             },
         }
 

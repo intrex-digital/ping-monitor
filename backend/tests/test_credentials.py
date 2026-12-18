@@ -12,11 +12,14 @@ from app.core.config import get_settings
 from app.core.credentials import (
     CONFIG_DIR_ENV,
     CredentialError,
+    clear_ipinfo_token,
     config_directory,
     protect,
     read_database_url,
+    read_ipinfo_token,
     unprotect,
     write_database_url,
+    write_ipinfo_token,
 )
 
 # DPAPI lives in crypt32.dll. The rest of the suite is portable, so these tests skip elsewhere
@@ -135,3 +138,13 @@ def test_the_environment_wins_over_the_stored_string(
         assert get_settings().database_url == "postgresql+asyncpg://env/db"
     finally:
         get_settings.cache_clear()
+
+
+def test_ipinfo_token_round_trip_and_clear(directory: Path) -> None:
+    assert read_ipinfo_token(directory=directory) is None
+    path = write_ipinfo_token("sample-ipinfo-token", directory=directory)
+    assert path.is_file()
+    assert "sample-ipinfo-token" not in path.read_text(encoding="utf-8")
+    assert read_ipinfo_token(directory=directory) == "sample-ipinfo-token"
+    assert clear_ipinfo_token(directory=directory) is True
+    assert read_ipinfo_token(directory=directory) is None

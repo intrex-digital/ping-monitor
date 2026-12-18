@@ -325,14 +325,26 @@ function IpLookupTable({ event }: { event: ToolEvent | undefined }) {
           .map((item) => `${item.source}: ${item.status}${item.error ? ` (${item.error})` : ''}`)
           .join(' | ')
       : '-'
-  const location = [event?.country, event?.region, event?.city].filter(Boolean).join(', ') || '-'
+  const countryLabel =
+    event?.country && event?.country_code && event.country !== event.country_code
+      ? `${event.country} (${event.country_code})`
+      : event?.country || event?.country_code || null
+  const location =
+    [event?.city, event?.region, countryLabel, event?.postal].filter(Boolean).join(', ') || '-'
+  const asnLabel =
+    event?.asn && event?.as_domain ? `${event.asn} (${event.as_domain})` : (event?.asn ?? '-')
   const rows: readonly (readonly [string, string])[] = [
     ['Address', event?.address ?? '-'],
     ['Query', event?.query ?? '-'],
     ['Scope', event?.scope ?? event?.classification ?? '-'],
+    ['Hostname', event?.hostname ?? '-'],
     ['Location', location],
-    ['ASN', event?.asn ?? '-'],
+    ['Continent', event?.continent ?? '-'],
+    ['Coordinates', event?.coordinates ?? '-'],
+    ['Timezone', event?.timezone ?? '-'],
+    ['ASN', asnLabel],
     ['Organisation / ISP', event?.org ?? event?.isp ?? '-'],
+    ['Anycast', event?.anycast === true ? 'Yes' : event?.anycast === false ? 'No' : '-'],
     ['Network / CIDR', event?.cidr ?? '-'],
     ['Handle', event?.handle ?? '-'],
     ['Abuse contact', event?.abuse_contact ?? '-'],
@@ -347,7 +359,15 @@ function IpLookupTable({ event }: { event: ToolEvent | undefined }) {
       {rows.map(([label, value]) => (
         <tr key={label}>
           <Cell>{label}</Cell>
-          <Cell mono={label === 'Address' || label === 'Network / CIDR' || label === 'Handle'}>
+          <Cell
+            mono={
+              label === 'Address' ||
+              label === 'Hostname' ||
+              label === 'Coordinates' ||
+              label === 'Network / CIDR' ||
+              label === 'Handle'
+            }
+          >
             {value}
           </Cell>
         </tr>

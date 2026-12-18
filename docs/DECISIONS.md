@@ -553,3 +553,19 @@ port with `profile=any` (`Domain`, `Private`, `Public`).
 **Consequences:** Devices on the same network can reach the HTTPS dashboard immediately after
 installation without disabling Windows Firewall, while only the configured web port is exposed and
 loopback-only installs remain closed.
+
+## ADR-051: IPinfo.io Lite + Free JSON enrichment for IP Lookup with DPAPI token storage
+**Status:** Accepted (18 December 2026)
+**Context:** Offline `geoip.tsv` is absent in minimal installs and RDAP allocations frequently omit
+city/region or granular ASN names. Operators need reliable ASN, AS domain, country, continent, city,
+region, coordinates and timezone results in IP Lookup without compromising air-gapped defaults or
+committing API tokens in plain text.
+**Decision:** Add `app/network/lookup/ipinfo.py` querying `https://ipinfo.io/{ip}/json` (Free plan)
+and, when an API token is configured, `https://api.ipinfo.io/lite/{ip}` (IPinfo Lite via Bearer
+token) under the `ipinfo` source gated by `PINGMONITOR_EXTERNAL_LOOKUPS`. Store operator-supplied
+tokens encrypted with Windows machine-scope DPAPI in `%ProgramData%\PingMonitor\config\ipinfo.json`
+(or `PINGMONITOR_IPINFO_TOKEN`), merge IPinfo fields into `IpLookupRunner` alongside RDAP and local
+GeoIP, and never send private/loopback/reserved addresses off the machine.
+**Consequences:** Public IP lookups display complete geolocation and ASN metadata when external
+lookups are enabled, partial failures degrade cleanly to whichever source succeeded, and API tokens
+are never exposed back in `GET /api/settings` or audit logs.

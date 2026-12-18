@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
-from app.core.credentials import read_database_url
+from app.core.credentials import CredentialError, read_database_url, read_ipinfo_token
 
 DATABASE_URL_ENV = "PINGMONITOR_DATABASE_URL"
 STATIC_DIR_ENV = "PINGMONITOR_STATIC_DIR"
@@ -33,6 +33,7 @@ DNS_RESOLVER_ENV = "PINGMONITOR_DNS_RESOLVER"
 SNTP_SERVER_ENV = "PINGMONITOR_SNTP_SERVER"
 BGP_SOURCE_ENV = "PINGMONITOR_BGP_SOURCE"
 PORT_SCAN_REMOTE_ENV = "PINGMONITOR_PORT_SCAN_REMOTE"
+IPINFO_TOKEN_ENV = "PINGMONITOR_IPINFO_TOKEN"
 LOOKUP_CACHE_TTL_ENV = "PINGMONITOR_LOOKUP_CACHE_TTL"
 
 DEFAULT_BGP_SOURCE = "routeviews"
@@ -110,6 +111,7 @@ class Settings:
     #: `routeviews` (structured) or `off`. Never `scrape` — ADR-046.
     bgp_source: str = DEFAULT_BGP_SOURCE
     port_scan_remote: bool = False
+    ipinfo_token: str | None = None
     lookup_cache_ttl: int = DEFAULT_LOOKUP_CACHE_TTL
 
     @classmethod
@@ -135,6 +137,7 @@ class Settings:
             sntp_server=_optional_text(source.get(SNTP_SERVER_ENV)),
             bgp_source=_bgp_source(source.get(BGP_SOURCE_ENV)),
             port_scan_remote=_flag(source.get(PORT_SCAN_REMOTE_ENV)),
+            ipinfo_token=_optional_text(source.get(IPINFO_TOKEN_ENV)),
             lookup_cache_ttl=_bounded_int(
                 source.get(LOOKUP_CACHE_TTL_ENV), DEFAULT_LOOKUP_CACHE_TTL, 0, MAX_LOOKUP_CACHE_TTL
             ),
@@ -231,5 +234,13 @@ def get_settings() -> Settings:
         stored = read_database_url()
         if stored is not None:
             settings = replace(settings, database_url=stored)
+
+    if os.environ.get(IPINFO_TOKEN_ENV) is None:
+        try:
+            stored_ipinfo = read_ipinfo_token()
+        except CredentialError:
+            stored_ipinfo = None
+        if stored_ipinfo is not None:
+            settings = replace(settings, ipinfo_token=stored_ipinfo)
 
     return settings

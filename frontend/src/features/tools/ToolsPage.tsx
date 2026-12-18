@@ -437,6 +437,9 @@ export function ToolsPage() {
           </div>
           <p className="mt-1 text-label text-muted">
             Attribution: {lookupStatus.data.attribution.oui} | {lookupStatus.data.attribution.geoip}
+            {lookupStatus.data.attribution.ipinfo
+              ? ` | ${lookupStatus.data.attribution.ipinfo}`
+              : ''}
           </p>
         </Card>
       ) : null}
@@ -590,8 +593,8 @@ export function ToolsPage() {
             <SourceStatusBadge state={sources?.ip_lookup} />
           </div>
           <p className="mb-3 text-label text-muted">
-            Combines local scope classification, RDAP/port-43 registration and offline geolocation.
-            Private addresses never leave this machine.
+            Combines local scope classification, IPinfo.io Lite &amp; Free geolocation/ASN,
+            RDAP/port-43 registration and offline GeoIP. Private addresses never leave this machine.
           </p>
           {sources?.ip_lookup && !sources.ip_lookup.enabled && sources.ip_lookup.reason ? (
             <p className="mb-2 text-label text-status-warning">{sources.ip_lookup.reason}</p>
