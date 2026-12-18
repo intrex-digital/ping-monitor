@@ -90,6 +90,15 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 timeout_ms=stored.timeout_ms,
                 failure_threshold=stored.failure_threshold,
             )
+            tool_service: ToolService | None = getattr(application.state, "tools", None)
+            if tool_service is not None:
+                tool_service.apply_lookup_settings(
+                    external_lookups=stored.external_lookups,
+                    rdap_lookups=stored.rdap_lookups,
+                    port_scan_remote=stored.port_scan_remote,
+                    sntp_server=stored.sntp_server,
+                    dns_resolver=stored.dns_resolver,
+                )
 
     try:
         yield
@@ -141,9 +150,10 @@ def create_app(
     application.state.throttle = throttle if throttle is not None else LoginThrottle()
     application.state.runner = resolved_runner
     application.state.live = hub
-    application.state.tools = (
+    resolved_tools = (
         tools if tools is not None else ToolService(IcmpPinger(), hub=hub, resolver=DnsCache())
     )
+    application.state.tools = resolved_tools
     application.state.hosts = (
         host_service
         if host_service is not None
@@ -165,7 +175,7 @@ def create_app(
     application.state.settings = (
         settings_service
         if settings_service is not None
-        else SettingsService(session_factory, runner=resolved_runner)
+        else SettingsService(session_factory, runner=resolved_runner, tools=resolved_tools)
     )
     application.state.targets = (
         target_service if target_service is not None else TargetService(session_factory)

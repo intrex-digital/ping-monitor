@@ -1,7 +1,7 @@
-"""The adjustable settings, and applying them to the running engine.
+"""The adjustable settings, and applying them to the running engine and lookup tools.
 
 The values live in the settings table so they survive a restart, and a change is pushed into the
-engine immediately, which is what the Settings screen promises.
+engine and lookup service immediately, which is what the Settings screen promises.
 """
 
 from dataclasses import dataclass
@@ -9,6 +9,7 @@ from typing import Any, Final, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import get_settings
 from app.core.database import session_scope
 from app.repositories import SettingRepository
 
@@ -20,6 +21,11 @@ DEFAULTS: Final[dict[str, Any]] = {
     "failure_threshold": 3,
     "warning_latency_ms": 150,
     "warning_loss_percent": 2.0,
+    "external_lookups": False,
+    "rdap_lookups": False,
+    "port_scan_remote": False,
+    "sntp_server": "",
+    "dns_resolver": "",
 }
 
 
@@ -33,6 +39,11 @@ class Settings:
     failure_threshold: int
     warning_latency_ms: int
     warning_loss_percent: float
+    external_lookups: bool = False
+    rdap_lookups: bool = False
+    port_scan_remote: bool = False
+    sntp_server: str = ""
+    dns_resolver: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -42,6 +53,11 @@ class Settings:
             "failure_threshold": self.failure_threshold,
             "warning_latency_ms": self.warning_latency_ms,
             "warning_loss_percent": self.warning_loss_percent,
+            "external_lookups": self.external_lookups,
+            "rdap_lookups": self.rdap_lookups,
+            "port_scan_remote": self.port_scan_remote,
+            "sntp_server": self.sntp_server,
+            "dns_resolver": self.dns_resolver,
         }
 
 
@@ -60,6 +76,33 @@ class SettingsApplier(Protocol):
         ...
 
 
+class LookupSettingsApplier(Protocol):
+    """What the settings service needs from the lookup tool service."""
+
+    def apply_lookup_settings(
+        self,
+        *,
+        external_lookups: bool,
+        rdap_lookups: bool,
+        port_scan_remote: bool,
+        sntp_server: str,
+        dns_resolver: str,
+    ) -> None:
+        """Take effect immediately without restarting the service."""
+        ...
+
+
+def _env_defaults() -> dict[str, Any]:
+    env = get_settings()
+    return {
+        "external_lookups": env.external_lookups,
+        "rdap_lookups": env.rdap_lookups,
+        "port_scan_remote": env.port_scan_remote,
+        "sntp_server": env.sntp_server or "",
+        "dns_resolver": env.dns_resolver or "",
+    }
+
+
 def _settings_from(values: dict[str, Any]) -> Settings:
     return Settings(
         interval_seconds=float(values["interval_seconds"]),
@@ -68,6 +111,11 @@ def _settings_from(values: dict[str, Any]) -> Settings:
         failure_threshold=int(values["failure_threshold"]),
         warning_latency_ms=int(values["warning_latency_ms"]),
         warning_loss_percent=float(values["warning_loss_percent"]),
+        external_lookups=bool(values.get("external_lookups", False)),
+        rdap_lookups=bool(values.get("rdap_lookups", False)),
+        port_scan_remote=bool(values.get("port_scan_remote", False)),
+        sntp_server=str(values.get("sntp_server") or "").strip(),
+        dns_resolver=str(values.get("dns_resolver") or "").strip(),
     )
 
 
@@ -79,19 +127,21 @@ class SettingsService:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         runner: SettingsApplier | None = None,
+        tools: LookupSettingsApplier | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._runner = runner
+        self._tools = tools
 
     async def read(self) -> Settings:
-        """The stored settings, with the defaults filling any gap."""
+        """The stored settings, with environment and product defaults filling any gap."""
         async with session_scope(self._session_factory) as session:
             stored = await SettingRepository(session).all()
 
-        return _settings_from({**DEFAULTS, **stored})
+        return _settings_from({**DEFAULTS, **_env_defaults(), **stored})
 
     async def update(self, changes: Settings) -> Settings:
-        """Store the settings and apply them to the running engine."""
+        """Store the settings and apply them to the running engine and lookup tools."""
         async with session_scope(self._session_factory) as session:
             repository = SettingRepository(session)
             for key, value in changes.as_dict().items():
@@ -105,7 +155,16 @@ class SettingsService:
                 failure_threshold=changes.failure_threshold,
             )
 
+        if self._tools is not None:
+            self._tools.apply_lookup_settings(
+                external_lookups=changes.external_lookups,
+                rdap_lookups=changes.rdap_lookups,
+                port_scan_remote=changes.port_scan_remote,
+                sntp_server=changes.sntp_server,
+                dns_resolver=changes.dns_resolver,
+            )
+
         return changes
 
 
-__all__ = ["DEFAULTS", "Settings", "SettingsApplier", "SettingsService"]
+__all__ = ["DEFAULTS", "LookupSettingsApplier", "Settings", "SettingsApplier", "SettingsService"]

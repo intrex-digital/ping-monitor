@@ -4,11 +4,13 @@ Routes translate HTTP to the services and back; the arithmetic lives in `service
 the persistence in `services/settings.py`.
 """
 
+import ipaddress
+import re
 from datetime import datetime
 from typing import cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.api.deps import client_key, get_current_user
 from app.core.audit import audit
@@ -81,6 +83,11 @@ class SettingsRead(BaseModel):
     failure_threshold: int
     warning_latency_ms: int
     warning_loss_percent: float
+    external_lookups: bool = False
+    rdap_lookups: bool = False
+    port_scan_remote: bool = False
+    sntp_server: str = ""
+    dns_resolver: str = ""
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "SettingsRead":
@@ -88,7 +95,7 @@ class SettingsRead(BaseModel):
 
 
 class SettingsUpdate(BaseModel):
-    """A change to the settings. Every field must be present, so a form is never half applied."""
+    """A change to the settings. Monitoring fields are required; lookup fields are optional."""
 
     # SECURITY.md sets a one-second floor so the dashboard cannot be used to flood a network.
     interval_seconds: float = Field(ge=1, le=3600)
@@ -97,6 +104,44 @@ class SettingsUpdate(BaseModel):
     failure_threshold: int = Field(ge=1, le=100)
     warning_latency_ms: int = Field(ge=1, le=60000)
     warning_loss_percent: float = Field(ge=0, le=100)
+    external_lookups: bool | None = None
+    rdap_lookups: bool | None = None
+    port_scan_remote: bool | None = None
+    sntp_server: str | None = Field(default=None, max_length=253)
+    dns_resolver: str | None = Field(default=None, max_length=253)
+
+    @field_validator("sntp_server", "dns_resolver")
+    @classmethod
+    def _validate_optional_server(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            return ""
+        try:
+            return str(ipaddress.ip_address(trimmed))
+        except ValueError:
+            pass
+        if any(ch.isspace() for ch in trimmed) or any(
+            ch in trimmed for ch in ("@", "/", "\\", ":", "?", "#", "*")
+        ):
+            raise ValueError("Enter a valid IP address or hostname")
+        try:
+            ascii_host = trimmed.rstrip(".").encode("idna").decode("ascii").lower()
+        except UnicodeError as error:
+            raise ValueError("Enter a valid IP address or hostname") from error
+        labels = ascii_host.split(".")
+        label_re = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+        if (
+            not ascii_host
+            or len(ascii_host) > 253
+            or any(
+                not label or len(label) > 63 or label_re.fullmatch(label) is None
+                for label in labels
+            )
+        ):
+            raise ValueError("Enter a valid IP address or hostname")
+        return ascii_host
 
 
 class PasswordUpdate(BaseModel):
@@ -179,9 +224,11 @@ async def read_settings(service: SettingsService = Depends(get_settings_service)
 @router.put("/settings", response_model=SettingsRead, summary="Change the settings")
 async def update_settings(
     payload: SettingsUpdate,
+    request: Request,
     service: SettingsService = Depends(get_settings_service),
 ) -> SettingsRead:
-    """Store the settings and apply them to the running engine at once."""
+    """Store the settings and apply them to the running engine and lookup tools at once."""
+    current = await service.read()
     updated = await service.update(
         Settings(
             interval_seconds=payload.interval_seconds,
@@ -190,7 +237,39 @@ async def update_settings(
             failure_threshold=payload.failure_threshold,
             warning_latency_ms=payload.warning_latency_ms,
             warning_loss_percent=payload.warning_loss_percent,
+            external_lookups=(
+                bool(getattr(current, "external_lookups", False))
+                if payload.external_lookups is None
+                else payload.external_lookups
+            ),
+            rdap_lookups=(
+                bool(getattr(current, "rdap_lookups", False))
+                if payload.rdap_lookups is None
+                else payload.rdap_lookups
+            ),
+            port_scan_remote=(
+                bool(getattr(current, "port_scan_remote", False))
+                if payload.port_scan_remote is None
+                else payload.port_scan_remote
+            ),
+            sntp_server=(
+                str(getattr(current, "sntp_server", ""))
+                if payload.sntp_server is None
+                else payload.sntp_server
+            ),
+            dns_resolver=(
+                str(getattr(current, "dns_resolver", ""))
+                if payload.dns_resolver is None
+                else payload.dns_resolver
+            ),
         )
+    )
+    audit(
+        "settings.updated",
+        client=client_key(request),
+        external_lookups=updated.external_lookups,
+        rdap_lookups=updated.rdap_lookups,
+        port_scan_remote=updated.port_scan_remote,
     )
     return SettingsRead.from_settings(updated)
 

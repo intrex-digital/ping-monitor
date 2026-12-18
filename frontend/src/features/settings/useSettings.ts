@@ -21,6 +21,7 @@ export function useSaveSettings() {
     mutationFn: saveSettings,
     onSuccess: (saved) => {
       queryClient.setQueryData(SETTINGS_QUERY_KEY, saved)
+      void queryClient.invalidateQueries({ queryKey: ['tools-lookup-status'] })
     },
   })
 }

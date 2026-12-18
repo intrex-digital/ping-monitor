@@ -11,11 +11,12 @@ import logging
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from itertools import pairwise
 from typing import Any, Protocol
 
+from app.core.config import Settings as AppSettings
 from app.core.config import get_settings
 from app.network.base import DEFAULT_TIMEOUT_MS, Pinger
 from app.network.dns import DnsCache
@@ -244,6 +245,8 @@ class ToolService:
         self._max_concurrent = max_concurrent
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._lookup_policy = lookup_policy
+        self._explicit_policy = lookup_policy is not None
+        self._runtime_settings: AppSettings | None = None
         self._lookup_limiter = lookup_limiter
         self._lookup_cache: TtlCache[object] = TtlCache[object]()
         self._oui_registry = oui_registry
@@ -290,10 +293,43 @@ class ToolService:
         target = validate_target(address)
         return self._start("nslookup", self.run_nslookup, target)
 
+    def _settings(self) -> AppSettings:
+        return self._runtime_settings if self._runtime_settings is not None else get_settings()
+
+    def apply_lookup_settings(
+        self,
+        *,
+        external_lookups: bool,
+        rdap_lookups: bool,
+        port_scan_remote: bool,
+        sntp_server: str,
+        dns_resolver: str,
+    ) -> None:
+        """Apply operator lookup settings immediately without restarting the service."""
+        base = get_settings()
+        updated = replace(
+            base,
+            external_lookups=external_lookups,
+            rdap_lookups=rdap_lookups,
+            port_scan_remote=port_scan_remote,
+            sntp_server=sntp_server.strip() or None,
+            dns_resolver=dns_resolver.strip() or None,
+        )
+        self._runtime_settings = updated
+        if not self._explicit_policy:
+            self._lookup_policy = LookupPolicy(updated)
+        self._mac_lookup = None
+        self._mx_lookup = None
+        self._sntp_lookup = None
+        self._port_scan = None
+        self._ip_lookup = None
+        self._domain_whois = None
+        self._bgp_info = None
+
     def _lookup_runner(self) -> MacLookupRunner:
         """Build the lookup runner on first use, from the application settings."""
         if self._mac_lookup is None:
-            settings = get_settings()
+            settings = self._settings()
             self._mac_lookup = MacLookupRunner(
                 self._lookup_policy or LookupPolicy(settings),
                 self._lookup_limiter or LookupRateLimiter(),
@@ -310,7 +346,7 @@ class ToolService:
 
     def _mx_runner(self) -> MxLookupRunner:
         if self._mx_lookup is None:
-            settings = get_settings()
+            settings = self._settings()
             self._mx_lookup = MxLookupRunner(
                 self._lookup_policy or LookupPolicy(settings),
                 self._lookup_limiter or LookupRateLimiter(),
@@ -328,7 +364,7 @@ class ToolService:
 
     def _sntp_runner(self) -> SntpLookupRunner:
         if self._sntp_lookup is None:
-            settings = get_settings()
+            settings = self._settings()
             self._sntp_lookup = SntpLookupRunner(
                 self._lookup_policy or LookupPolicy(settings),
                 self._lookup_limiter or LookupRateLimiter(),
@@ -344,7 +380,7 @@ class ToolService:
 
     def _ip_lookup_runner(self) -> IpLookupRunner:
         if self._ip_lookup is None:
-            settings = get_settings()
+            settings = self._settings()
             self._ip_lookup = IpLookupRunner(
                 self._lookup_policy or LookupPolicy(settings),
                 self._lookup_limiter or LookupRateLimiter(),
@@ -364,7 +400,7 @@ class ToolService:
 
     def _domain_whois_runner(self) -> DomainWhoisRunner:
         if self._domain_whois is None:
-            settings = get_settings()
+            settings = self._settings()
             self._domain_whois = DomainWhoisRunner(
                 self._lookup_policy or LookupPolicy(settings),
                 self._lookup_limiter or LookupRateLimiter(),
@@ -382,7 +418,7 @@ class ToolService:
 
     def _bgp_info_runner(self) -> BgpInfoRunner:
         if self._bgp_info is None:
-            settings = get_settings()
+            settings = self._settings()
             self._bgp_info = BgpInfoRunner(
                 self._lookup_policy or LookupPolicy(settings),
                 self._lookup_limiter or LookupRateLimiter(),
@@ -401,7 +437,7 @@ class ToolService:
 
     def _port_scan_runner(self) -> PortScanRunner:
         if self._port_scan is None:
-            settings = get_settings()
+            settings = self._settings()
             self._port_scan = PortScanRunner(
                 self._lookup_policy or LookupPolicy(settings),
                 self._lookup_limiter or LookupRateLimiter(),
@@ -427,7 +463,7 @@ class ToolService:
 
     def lookup_status(self) -> dict[str, object]:
         """Return explicit enabled/disabled status and attribution for every lookup tool."""
-        settings = get_settings()
+        settings = self._settings()
         policy = self._lookup_policy or LookupPolicy(settings)
         mx_scope = self._mx_runner()._scope()
         sntp_scope = self._sntp_runner()._scope()

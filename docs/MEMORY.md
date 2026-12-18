@@ -3,7 +3,7 @@
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 18 December 2026
-**Version:** 1.8.0
+**Version:** 1.8.1
 
 ## Current Status
 
@@ -17,13 +17,14 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.8.0` is prepared with `PingMonitor-Setup.exe`
-(79,243,216 bytes, SHA-256
-`F9B8C68AABF2D29F46E767B3230D8B6F3EAD6168DB148F7471B3326A9DB025C7`). It delivers Phase 15
-(`TASK-081`…`TASK-090`) network lookup tools — MAC Lookup, MX Lookup, SNTP Lookup, Port Scanner,
-IP Lookup, Domain Whois, and eight-view BGP Information — with `PINGMONITOR_EXTERNAL_LOOKUPS=0` as
-the air-gapped default. The installed product may still be older until upgraded. The 24-hour soak/v2
-cutover remain pending. Earlier releases are superseded.
+**Release state:** `v1.8.1` is prepared with `PingMonitor-Setup.exe`
+(79,252,199 bytes, SHA-256
+`827BDF8A8B08CF492311DBA63AADA142193C76BDEA881117BA39411882C56D96`). It adds UI controls on
+**Settings** (`/settings`) for external lookups, RDAP/Whois, remote port scans, SNTP server and
+custom MX resolver (persisted to PostgreSQL and applied live to `ToolService`), building on `v1.8.0`
+Phase 15 network lookup tools (`PINGMONITOR_EXTERNAL_LOOKUPS=0` air-gapped default preserved).
+The installed product may still be older until upgraded. The 24-hour soak/v2 cutover remain pending.
+Earlier releases are superseded.
 
 ### Network lookup tools: Phase 15 complete (`v1.8.0`)
 

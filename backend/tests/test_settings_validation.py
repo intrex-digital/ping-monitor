@@ -40,3 +40,25 @@ def test_a_retry_below_one_second_is_refused(retry: float) -> None:
 def test_an_interval_above_an_hour_is_refused() -> None:
     with pytest.raises(ValidationError):
         SettingsUpdate.model_validate(settings_payload(interval_seconds=3601))
+
+
+def test_lookup_settings_accept_valid_servers_and_refuse_urls() -> None:
+    model = SettingsUpdate.model_validate(
+        settings_payload(
+            external_lookups=True,
+            rdap_lookups=True,
+            port_scan_remote=True,
+            sntp_server=" pool.ntp.org ",
+            dns_resolver=" 192.168.1.1 ",
+        )
+    )
+    assert model.external_lookups is True
+    assert model.rdap_lookups is True
+    assert model.port_scan_remote is True
+    assert model.sntp_server == "pool.ntp.org"
+    assert model.dns_resolver == "192.168.1.1"
+
+    with pytest.raises(ValidationError):
+        SettingsUpdate.model_validate(settings_payload(sntp_server="https://pool.ntp.org"))
+    with pytest.raises(ValidationError):
+        SettingsUpdate.model_validate(settings_payload(dns_resolver="bad server"))

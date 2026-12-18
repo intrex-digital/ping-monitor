@@ -2,6 +2,12 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.8.1] - 2026-12-18
+
+### Added
+- **Lookup Settings UI & Persistence**: Added `external_lookups`, `rdap_lookups`, `port_scan_remote`, `sntp_server`, and `dns_resolver` to `GET`/`PUT /api/settings`, `SettingsService`, `ToolService.apply_lookup_settings()`, and the **Settings** page (`SettingsPage.tsx`) so operators can enable external lookups and configure SNTP/DNS servers directly from the dashboard while preserving air-gapped defaults (`false`).
+- **Tools Page Shortcut**: Added an **Enable in Settings** link in `ToolsPage.tsx` when external lookups are disabled.
+
 ## [1.8.0] - 2026-12-18
 
 ### Added

@@ -253,3 +253,77 @@ def test_fifth_concurrent_lookup_returns_429_with_retry_after() -> None:
         second = client.post("/api/tools/domain-whois", json={"domain": "example.org"})
         assert second.status_code == 429
         assert second.headers.get("Retry-After") == "5"
+
+
+def test_updating_settings_enables_external_lookups_immediately() -> None:
+    from app.services.settings import Settings as RuntimeSettings
+
+    tools = ToolService(FakePinger())
+
+    class InMemorySettingsService:
+        def __init__(self) -> None:
+            self.current = RuntimeSettings(
+                interval_seconds=5.0,
+                retry_seconds=2.0,
+                timeout_ms=1000,
+                failure_threshold=3,
+                warning_latency_ms=150,
+                warning_loss_percent=2.0,
+            )
+
+        async def read(self) -> RuntimeSettings:
+            return self.current
+
+        async def update(self, changes: RuntimeSettings) -> RuntimeSettings:
+            self.current = changes
+            tools.apply_lookup_settings(
+                external_lookups=changes.external_lookups,
+                rdap_lookups=changes.rdap_lookups,
+                port_scan_remote=changes.port_scan_remote,
+                sntp_server=changes.sntp_server,
+                dns_resolver=changes.dns_resolver,
+            )
+            return changes
+
+    app = create_app(
+        authenticator=FakeAuthenticator(),
+        tools=tools,
+        settings_service=InMemorySettingsService(),  # type: ignore[arg-type]
+    )
+    client = TestClient(app)
+    client.post("/api/auth/login", json={"password": PASSWORD})
+
+    before = client.get("/api/tools/status").json()
+    assert before["external_lookups"] is False
+    assert before["sources"]["domain_whois"]["enabled"] is False
+
+    updated = client.put(
+        "/api/settings",
+        json={
+            "interval_seconds": 5,
+            "retry_seconds": 2,
+            "timeout_ms": 1000,
+            "failure_threshold": 3,
+            "warning_latency_ms": 150,
+            "warning_loss_percent": 2,
+            "external_lookups": True,
+            "rdap_lookups": True,
+            "port_scan_remote": True,
+            "sntp_server": "pool.ntp.org",
+            "dns_resolver": "192.168.1.1",
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["external_lookups"] is True
+
+    after = client.get("/api/tools/status").json()
+    assert after["external_lookups"] is True
+    for name in (
+        "ip_lookup",
+        "domain_whois",
+        "bgp_info",
+        "mx_lookup",
+        "sntp_lookup",
+        "port_scan_remote",
+    ):
+        assert after["sources"][name]["enabled"] is True, name

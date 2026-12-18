@@ -10,7 +10,15 @@ import type { Settings } from '@/types/monitoring'
 
 import { useChangePassword, useSaveSettings, useSettings } from './useSettings'
 
-const FIELDS: { key: keyof Settings; label: string; hint: string; step: string }[] = [
+type NumericSettingKey =
+  | 'interval_seconds'
+  | 'retry_seconds'
+  | 'timeout_ms'
+  | 'failure_threshold'
+  | 'warning_latency_ms'
+  | 'warning_loss_percent'
+
+const FIELDS: { key: NumericSettingKey; label: string; hint: string; step: string }[] = [
   {
     key: 'interval_seconds',
     label: 'Interval (seconds)',
@@ -87,7 +95,14 @@ export function SettingsPage() {
     setSaved(false)
 
     try {
-      await save.mutateAsync(effective)
+      await save.mutateAsync({
+        ...effective,
+        external_lookups: Boolean(effective.external_lookups),
+        rdap_lookups: Boolean(effective.rdap_lookups),
+        port_scan_remote: Boolean(effective.port_scan_remote),
+        sntp_server: effective.sntp_server ?? '',
+        dns_resolver: effective.dns_resolver ?? '',
+      })
       setSaved(true)
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not save the settings.')
@@ -122,19 +137,103 @@ export function SettingsPage() {
           {effective === null ? (
             <p className="text-body text-muted">Loading...</p>
           ) : (
-            FIELDS.map((field) => (
-              <Input
-                key={field.key}
-                label={field.label}
-                hint={field.hint}
-                type="number"
-                step={field.step}
-                value={String(effective[field.key])}
-                onChange={(event) =>
-                  setDraft({ ...effective, [field.key]: Number(event.target.value) })
-                }
-              />
-            ))
+            <>
+              {FIELDS.map((field) => (
+                <Input
+                  key={field.key}
+                  label={field.label}
+                  hint={field.hint}
+                  type="number"
+                  step={field.step}
+                  value={String(effective[field.key])}
+                  onChange={(event) =>
+                    setDraft({ ...effective, [field.key]: Number(event.target.value) })
+                  }
+                />
+              ))}
+
+              <div className="mt-2 border-t border-border pt-3">
+                <p className="text-section-title">Network lookup tools</p>
+                <p className="mt-1 text-label text-muted">
+                  External lookups are off by default for air-gapped installs. Enabling them sends
+                  the queried target and this host&apos;s IP to third-party registries.
+                </p>
+
+                <div className="mt-3 flex flex-col gap-2.5">
+                  <label className="flex items-start gap-2 text-body text-ink">
+                    <input
+                      type="checkbox"
+                      className="mt-1 h-4 w-4 accent-primary"
+                      checked={Boolean(effective.external_lookups)}
+                      onChange={(event) =>
+                        setDraft({ ...effective, external_lookups: event.target.checked })
+                      }
+                    />
+                    <span>
+                      <span className="font-medium">Enable external lookups</span>
+                      <span className="block text-label text-muted">
+                        Master switch for outbound MX, SNTP, RouteViews BGP and remote lookups.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2 text-body text-ink">
+                    <input
+                      type="checkbox"
+                      className="mt-1 h-4 w-4 accent-primary"
+                      checked={Boolean(effective.rdap_lookups)}
+                      onChange={(event) =>
+                        setDraft({ ...effective, rdap_lookups: event.target.checked })
+                      }
+                    />
+                    <span>
+                      <span className="font-medium">Enable RDAP &amp; Domain Whois</span>
+                      <span className="block text-label text-muted">
+                        Allows registration lookups for IP Lookup, Domain Whois and BGP ASN
+                        Info/Whois.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2 text-body text-ink">
+                    <input
+                      type="checkbox"
+                      className="mt-1 h-4 w-4 accent-primary"
+                      checked={Boolean(effective.port_scan_remote)}
+                      onChange={(event) =>
+                        setDraft({ ...effective, port_scan_remote: event.target.checked })
+                      }
+                    />
+                    <span>
+                      <span className="font-medium">Allow remote port scans</span>
+                      <span className="block text-label text-muted">
+                        Authorised hosts only. Permits Port Scanner to target public IP addresses.
+                      </span>
+                    </span>
+                  </label>
+
+                  <Input
+                    label="SNTP time server"
+                    hint="Hostname or IP of the NTP server for SNTP checks (for example pool.ntp.org or an internal DC)"
+                    placeholder="pool.ntp.org"
+                    value={effective.sntp_server ?? ''}
+                    onChange={(event) =>
+                      setDraft({ ...effective, sntp_server: event.target.value })
+                    }
+                  />
+
+                  <Input
+                    label="MX DNS resolver"
+                    hint="Optional DNS server IP/hostname for MX lookups; leave blank to use the system resolver"
+                    placeholder="System resolver"
+                    value={effective.dns_resolver ?? ''}
+                    onChange={(event) =>
+                      setDraft({ ...effective, dns_resolver: event.target.value })
+                    }
+                  />
+                </div>
+              </div>
+            </>
           )}
 
           <div className="flex items-center gap-3">

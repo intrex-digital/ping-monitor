@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 
 import { Badge, Button, Card, Input } from '@/components'
 import { useLiveStatus } from '@/features/live/useLiveStatus'
@@ -421,7 +422,12 @@ export function ToolsPage() {
               {lookupStatus.data.external_lookups ? (
                 <Badge tone="up">Enabled</Badge>
               ) : (
-                <Badge tone="warning">Disabled (air-gapped default)</Badge>
+                <>
+                  <Badge tone="warning">Disabled (air-gapped default)</Badge>{' '}
+                  <Link to="/settings" className="ml-1 text-primary underline">
+                    Enable in Settings
+                  </Link>
+                </>
               )}
             </p>
             <p className="text-label text-muted">
