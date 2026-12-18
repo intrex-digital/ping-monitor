@@ -73,6 +73,13 @@ Give one easy-to-install tool that continuously shows which hosts are up, how we
 - Port setting: default **59698**, or a user-defined port.
 - Monitoring starts automatically with Windows and runs in the background, without anyone signing in.
 
+### 9. Network lookup tools (proposed)
+- Run on-demand IP Lookup (registration data and geolocation), Port Scanner, MAC Lookup, MX Lookup,
+  SNTP Lookup, Domain Whois and BGP Information from the Tools page.
+- Search and filter their results like the existing tools.
+- Offline-capable lookups work on an air-gapped install; lookups that send data off the machine are
+  opt-in and clearly labelled as external.
+
 ## MVP
 
 - Windows installer with automatic database setup
@@ -173,8 +180,9 @@ Goals:
 - Automatically capture an MTR snapshot when a Down or quality incident opens, and annotate route
   change / MTU blackhole evidence.
 
-Non-goals: packet capture, BGP looking-glass integration, IPv6, and running the web/API process with
-raw-socket privileges.
+Non-goals: packet capture, IPv6, and running the web/API process with raw-socket privileges. BGP
+looking-glass data was a non-goal here; it is proposed as a separate lookup feature below
+(superseded by ADR-046) and is not part of the path-diagnostics engine.
 
 ## Incident Lifecycle Direction (Proposed)
 
@@ -187,6 +195,45 @@ The canonical lifecycle is in `INCIDENT-LIFECYCLE.md` and ADR-035…038.
 - Acknowledge pauses durable tier escalation (0/10/25 min critical, 0/15/30 warning).
 - Notifications are written to an auditable outbox with target, vantage, trigger values, links and
   quick actions; transport adapters are staged separately.
+
+## Network Lookup Tools Direction (Proposed)
+
+The research, data sources, quality-attribute scenarios, API contract, security controls and task plan
+are in `LOOKUP-TOOLS.md` and ADR-039…047. This is a documentation-first proposal: no tools, schema or
+installer data have changed yet, and the decisions await the owner's approval.
+
+### Functional requirements
+
+1. Every lookup runs on demand from the Tools page, requires a session, is bounded and is audited.
+2. IP Lookup returns registration data, geolocation and ASN/org with named sources; a partial answer is
+   still a result, with the failed source marked.
+3. Port Scanner uses bounded TCP-connect probes, defaults to local networks, never uses raw sockets and
+   reports open, closed or filtered ports.
+4. MAC Lookup resolves the longest IEEE OUI prefix, including MA-L/MA-M/MA-S, and labels locally
+   administered addresses.
+5. MX Lookup returns priority, exchange and TTL per record through a small in-process DNS client, not a
+   shell command.
+6. SNTP Lookup reads offset, delay and stratum with a single UDP request and never changes the system clock.
+7. Domain Whois returns registrar, dates, nameservers, status and abuse contact via RDAP with a bounded
+   port-43 fallback.
+8. BGP Information presents ASN Information, Graph v4/v6, Prefix v4/v6, Peer v4/v6 and Whois, using
+   structured RouteViews/RDAP data and validated external links for the HE.net graphs.
+9. External egress is disabled by default (`PINGMONITOR_EXTERNAL_LOOKUPS=0`); the UI states which tools
+   are enabled and why a disabled tool cannot run. Offline-capable tools remain available.
+
+### Measurable targets
+
+- Any single lookup returns within 8 seconds, or a marked partial result; a failed third party never
+  stops monitoring or another tool.
+- A fifth concurrent tool run receives `429` with `Retry-After`, as for the existing tools.
+- Invalid or oversized input is refused with `422` before any network call.
+- A machine with no internet still installs, monitors and runs the offline-capable lookups.
+
+### Non-goals
+
+Packet capture, raw-socket SYN scans, UDP service scans, scraping/rendering HE.net HTML in the app,
+automatic scanning of monitored hosts, alerts derived from lookups, new database tables and changing the
+system clock.
 
 ## Success Criteria
 

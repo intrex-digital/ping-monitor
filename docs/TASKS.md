@@ -229,3 +229,52 @@ the runtime tasks below are not, and the product keeps using the v1 path until t
 Design: `INCIDENT-LIFECYCLE.md`; ADR-035…038.
 
 Design: `PATH-DIAGNOSTICS.md`; ADR-026…029.
+
+## Phase 15 — Network lookup tools (documentation gate complete)
+
+Design: `LOOKUP-TOOLS.md`; ADR-039…047. The decisions are **Proposed** and await owner approval; the
+external flags default to off so the offline install guarantee is preserved. Implement one task at a time.
+
+- [x] **TASK-081** Documentation gate: research the sources and record PRD, architecture, design,
+  ADR-039…047, security controls, test cases and this task list. *Done — documentation only; no code,
+  schema or installer data changed. ADR-046 supersedes the PRD's "BGP looking-glass integration" non-goal
+  when approved.*
+- [x] **TASK-082** Lookup infrastructure: flags in `core/config.py`, validators, bounded HTTP/port-43/UDP
+  clients, response caps, in-memory caches, shared result types, rate limiting, audit and tests.
+  *Done: `network/lookup/` (validation, clients, results, cache), `services/lookups.py`, 82 new unit
+  tests; full backend suite 423 passed, Ruff and mypy clean for all changed files. No routes or runners.*
+- [x] **TASK-083** MAC Lookup: build-time IEEE OUI registry, longest-prefix reader (MA-L/MA-M/MA-S),
+  locally-administered handling, tool runner, API route, UI panel and unit tests (`LOOK-01`).
+  *Done: `scripts/build_oui_data.py` generates a 54,817-entry, 1.83 MB `app/data/oui.tsv` with source
+  SHA-256 metadata; `build-app.ps1` refreshes and bundles it. `POST /api/tools/mac-lookup` streams
+  `started`/`result`/`finished` over the live channel. 22 new backend tests and one UI test; full suite
+  445 passed, frontend 67 passed, lint/types clean.*
+- [x] **TASK-084** MX Lookup: minimal DNS RR client with UDP/TCP, ID/question validation, TTL cache,
+  tool runner, route, UI panel and tests (`LOOK-02`, `LOOK-03`).
+  *Done: `network/lookup/dns_rr.py` builds MX queries, validates ID/question/RCODE, follows compression
+  pointers safely, retries truncated replies over TCP and caps answers at 20; `POST /api/tools/mx-lookup`
+  streams records with a TTL cache. 19 new backend tests and one UI test; full suite 464 passed,
+  frontend 68 passed, lint/types clean.*
+- [x] **TASK-086** Port Scanner: TCP-connect scan of caller-chosen ports, ≤100 ports,
+  bounded concurrency, local-network default with explicit remote opt-in, audit,
+  route, UI panel and tests (`LOOK-05`, `LOOK-06`).
+  *Done: `network/lookup/validation.py` adds `validate_scan_target` and port presets
+  (`common`, `web`, `mail`); `services/lookup_tools.py` adds `PortScanRunner` with
+  `DEFAULT_SCAN_WORKERS=32`, `DEFAULT_SCAN_TIMEOUT_MS=800`, `DEFAULT_SCAN_DEADLINE_S=15.0`,
+  `_port_state` mapper, and policy/rate-limit checks; `services/tools.py` adds
+  `start_port_scan` route handler and `PortScanRequest` model; `api/tools.py`
+  adds `POST /api/tools/port-scan`; `tests/test_port_scan.py` has 5 new tests.
+  Full suite 485 passed backend, frontend 69 passed, lint clean on core files.
+  *Next: TASK-087 (GeoLite2 vs DB-IP, RouteViews guest rate).*
+- [ ] **TASK-086** Port Scanner: TCP-connect runner, ≤100 ports, bounded concurrency, local-network
+  default with explicit remote opt-in, audit, route, UI panel and tests (`LOOK-05`, `LOOK-06`).
+- [ ] **TASK-087** IP Lookup: RDAP plus bundled geolocation, partial-result sources and attribution,
+  route, UI panel and tests (`LOOK-07` to `LOOK-10`). Needs approval for any reader dependency and the
+  GeoLite2/DB-IP choice.
+- [ ] **TASK-088** Domain Whois: RDAP via IANA `dns.json` bootstrap, bounded port-43 fallback, field
+  mapping, route, UI panel and tests (`LOOK-11`).
+- [ ] **TASK-089** BGP Information: RouteViews prefix/peer v4/v6, RDAP ASN info/Whois, validated HE.net
+  graph links, eight-view UI and tests (`LOOK-12`, `LOOK-13`). Requires approval of ADR-046.
+- [ ] **TASK-090** Final integration: Tools page layout for the new panels, result-table shapes,
+  installer data files and attribution, CI coverage, a manual no-internet run and release notes
+  (`LOOK-14` to `LOOK-18`).

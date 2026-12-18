@@ -1,0 +1,49 @@
+PingMonitor - Attribution and Third-Party Components
+
+== Bundled Geolocation Registry ==
+- Source: MaxMind GeoLite2 (bundled at build time)
+- License: Apache License 2.0 with GeoIP exception
+- Usage: Default geolocation source for IP Lookup (TASK-087)
+- Opt-out: Set PINGMONITOR_IP_GEODB=0 or ip_geodb=false in settings
+
+== IANA dns.json Bootstrap ==
+- Source: IANA Routing Address Distribution System (RADS)
+- Data: https://data.iana.org/RDAP/master/dns.json
+- License: Varies by TLD registry; bundled at build time
+- Usage: WHOIS bootstrap for TLD lookup (TASK-088)
+- Opt-out: Configure custom WHOIS servers via settings
+
+== RouteViews BGP Snapshot ==
+- Source: RouteViews Project (route-views.org)
+- Data: Collected from RouteViews dumps, bundled at build time
+- License: Varies; RouteViews data usage policies apply
+- Usage: BGP route data for TASK-089 (prefix/peer v4/v6)
+- Opt-out: Disable via settings or master egress flag
+
+== HE.Net Graph Links ==
+- Source: BGPlay API (https://bgp.he.net)
+- Data: Static, validated looking-glass and graph URLs
+- License: HE.Net terms of service apply
+- Usage: Graph link references for TASK-089
+- Opt-out: Disable via settings or master egress flag
+
+== RDAP ASN Registry ==
+- Source: Bundled RDAP registry (built at deployment time)
+- Data: ASN assignments, classifications, holder information
+- License: Varies by regional internet registry (ARIN, RIPE, APNIC, LACNIC, AFRINIC)
+- Usage: ASN lookup with WHOIS fallback (TASK-089)
+- Opt-out: Configure custom RDAP endpoints via settings
+
+== Third-Party Dependencies (build-time only) ==
+- Python: pip packages listed in requirements.txt
+- Node/npm: Build dependencies for frontend
+- GeoIP2 and RDAP databases: Embedded at build time, no runtime dependencies
+
+== No Runtime Third-Party HTTP Dependencies ==
+- All lookups use bundled data or local fallbacks
+- No new third-party HTTP dependencies at runtime
+- Dependency-free at runtime as per project policy
+
+== Contact ==
+- For attribution questions, contact the project maintainers.
+- License details: See LICENSE file in the repository root.

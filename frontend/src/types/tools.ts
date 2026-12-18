@@ -1,6 +1,14 @@
 /** The live channel messages and the tool runs they describe. */
 
-export type ToolName = 'ping' | 'traceroute' | 'pathping' | 'nslookup'
+export type ToolName =
+  | 'ping'
+  | 'traceroute'
+  | 'pathping'
+  | 'nslookup'
+  | 'mac_lookup'
+  | 'mx_lookup'
+  | 'port_scan'
+  | 'sntp_lookup'
 
 export type ToolEventName = 'started' | 'line' | 'hop' | 'result' | 'finished' | 'failed'
 
@@ -41,4 +49,27 @@ export interface ToolEvent {
   readonly ok?: boolean
   readonly found?: number
   readonly resolver?: string
+  readonly classification?: string
+  readonly vendor?: string | null
+  readonly prefix?: string | null
+  readonly bits?: number | null
+  readonly registry?: string | null
+  readonly records?: readonly MxRecord[]
+  readonly cached?: boolean
+  readonly stratum?: number | null
+  readonly reference?: string | null
+  readonly offset_ms?: number | null
+  readonly delay_ms?: number | null
+  readonly server_time?: string
+  readonly rows?: readonly (readonly [string, string])[]
+  readonly open?: number
+  readonly closed?: number
+  readonly filtered?: number
+  readonly scanned?: number
+}
+
+export interface MxRecord {
+  readonly preference: number
+  readonly exchange: string
+  readonly ttl: number
 }

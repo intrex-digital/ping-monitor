@@ -227,3 +227,38 @@ Acceptance cases from `PATH-DIAGNOSTICS.md`:
 - `INC-06` Clear criteria resolve with recovery metrics; flapping escalates without churn.
 - `INC-07` Critical payload contains target, vantage, trigger values, links and actions.
 - `INC-08` Outbox rows are deduplicated and transport failure cannot change incident state.
+
+## 11. Network Lookup Tools (planned)
+
+Acceptance cases from `LOOKUP-TOOLS.md`; none is run yet because the tools are not implemented.
+
+- `LOOK-01` MAC Lookup resolves 24-, 28- and 36-bit IEEE prefixes by longest match; a locally administered
+  address is labelled, an unknown one returns `not found` without error.
+- `LOOK-02` MX Lookup returns priority, exchange and TTL from a mocked DNS reply; a truncated UDP reply is
+  retried over TCP; a mismatched ID/question is discarded.
+- `LOOK-03` MX results honour TTL caching; a resolver failure reports `error` and `lookup_ms` without
+  hanging, like the nslookup tool.
+- `LOOK-04` SNTP calculation matches the RFC offset/delay formula against a fixed packet; the test asserts
+  no clock-setting API is called, and a silent server times out within 3 s.
+- `LOOK-05` Port Scanner classifies open (connect), closed (RST) and filtered (timeout) with bounded
+  concurrency; a scan finishes inside the deadline.
+- `LOOK-06` A public target is refused with `422` while `PINGMONITOR_PORT_SCAN_REMOTE=0`; no packet is
+  sent, and enabling the flag is audited.
+- `LOOK-07` RDAP lookup uses IANA bootstrap, falls back to the bundled snapshot when IANA is down, and to
+  a bounded port-43 query when RDAP is unavailable.
+- `LOOK-08` An oversized or redirect-looping RDAP response is discarded as a source error; a partial IP
+  Lookup result still returns geolocation and ASN sections.
+- `LOOK-09` A private/loopback address is classified locally and never sent to an external provider.
+- `LOOK-10` Geolocation attribution is shown; absent database yields a reason, not an exception.
+- `LOOK-11` Domain Whois parses registrar, dates, nameservers, status and abuse from a mocked RDAP reply;
+  redacted registrant fields are labelled redacted.
+- `LOOK-12` BGP Prefix/Peer v4/v6 use RouteViews JSON with `af=4|6`; a 429 causes at most one bounded retry.
+- `LOOK-13` BGP ASN Information and Whois come from RDAP; Graph v4/v6 produce validated HE.net links and
+  no scraped HTML is returned by the API.
+- `LOOK-14` Every disabled flag path returns an explicit `422` with a readable reason.
+- `LOOK-15` Invalid or oversized input (URL, shell metacharacters, 254-char domain, bad MAC, ASN out of
+  range, >100 ports) is refused before any network call.
+- `LOOK-16` A fifth concurrent lookup gets `429` with `Retry-After`; throttling does not affect ping runs.
+- `LOOK-17` Every run writes an audit record with tool, target, outcome and client key, and no secret.
+- `LOOK-18` With all external flags off and no internet, installation, monitoring and offline-capable
+  lookups still work, and the UI explains which tools are disabled. (Manual, clean VM.)

@@ -147,8 +147,31 @@ All buttons have hover, focus, disabled and loading states.
 | Console (`/console`) | Search, Add/Import/Export/Reset All, live grid, Edit/Delete/Reset, host detail dialog |
 | Logs (`/logs`) | Up/down events with filters |
 | Settings (`/settings`) | Monitoring and Password side by side |
-| Tools (`/tools`) | Ping, Traceroute, Pathping, NSLookup, MTR, PMTUD, TCP timing |
+| Tools (`/tools`) | Ping, Traceroute, Pathping, NSLookup, MTR, PMTUD, TCP timing; proposed lookup panels below |
 | Docs (`/docs`) | Bilingual technical and operations manual |
+
+### Proposed lookup panels
+
+`LOOKUP-TOOLS.md` specifies seven additional tools on the same `/tools` page; they are not implemented
+yet. Each is a tab or folded section with a single input, a **Run** button and a structured result table
+reusing `ToolResults`, with loading, empty, partial and error states like the existing tools.
+
+| Panel | Result presentation |
+|---|---|
+| IP Lookup | Grouped sections: classification, registration, geolocation, ASN, sources; each source shows a status |
+| Port Scanner | One row per port: port, state (open/closed/filtered), RTT where available; summary counts |
+| MAC Lookup | Input, normalised address, vendor, match length; `locally administered`/`not found` as text |
+| MX Lookup | One row per record: priority, exchange, TTL; resolver and duration in the header |
+| SNTP Lookup | Key/value cards: server time, offset, delay, jitter, stratum; an explicit read-only note |
+| Domain Whois | Key/value sections: registrar, dates, nameservers, status, abuse; redacted values labelled |
+| BGP Information | Eight views selected by a control: ASN info, Graph v4/v6, Prefix v4/v6, Peer v4/v6, Whois |
+
+- A disabled external tool is shown as unavailable with the reason and how to enable it, never as an
+  empty result. Partial results label the failed source rather than hiding it.
+- Show the data-source attribution (geolocation, OUI) in the panel footer and link it to the Docs page.
+- Graph views are clearly marked as opening **bgp.he.net** in a new tab on user action; no external
+  image, font or script is loaded automatically.
+- Keep the same teal accent, status colours and table/card rules as the rest of the Tools page.
 
 ## UX Requirements
 

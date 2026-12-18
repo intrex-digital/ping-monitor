@@ -1,0 +1,24 @@
+{
+  "generated_at": "2026-12-18T04:34:30.270676+00:00",
+  "entries": 54817,
+  "sources": [
+    {
+      "registry": "MA-L",
+      "url": "https://standards-oui.ieee.org/oui/oui.txt",
+      "sha256": "6fb6ab3074b4efd3c3fcc4d168d53228fbf3d8b3a8f8d585064071ab94b7a5e9",
+      "bytes": 6692943
+    },
+    {
+      "registry": "MA-M",
+      "url": "https://standards-oui.ieee.org/oui28/mam.txt",
+      "sha256": "8715f01e71a98f2a3af01f621a41c3500141257e086fffb332af91b7729e9f6b",
+      "bytes": 1291893
+    },
+    {
+      "registry": "MA-S",
+      "url": "https://standards-oui.ieee.org/oui36/oui36.txt",
+      "sha256": "e806e6dcd5c63e6bb7a9a4bf5395c39d620872508190378e5be5a9f3f3c38416",
+      "bytes": 1206906
+    }
+  ]
+}

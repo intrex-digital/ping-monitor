@@ -386,3 +386,126 @@ payload. Incident state changes never depend on transport success. Stage 1 expos
 delivery adapters are added later.
 **Consequences:** No page can be silently lost without an outbox row. Until adapters exist, operators
 can inspect the outbox but external delivery is not automatic.
+
+---
+
+## Network lookup tools (ADR-039 to ADR-047)
+
+These decisions are recorded for the proposed lookup tools in `LOOKUP-TOOLS.md`. **Status: Proposed**
+(18 December 2026, documentation gate) until the owner approves implementation. They are not yet
+implemented.
+
+## ADR-039: External lookups are opt-in, best-effort and bounded
+
+**Status:** Proposed (18 December 2026) — design gate
+**Context:** Three of the seven proposed tools send data to third parties. The product is documented to
+install and monitor with no internet (`TEST_PLAN.md` INS-02), runs as `LocalService` on a trusted LAN,
+and `SECURITY.md` limits what may reach the network. A third-party outage must never stop pinging.
+**Decision:** `PINGMONITOR_EXTERNAL_LOOKUPS=0` is the master default; per-source flags control RDAP,
+geolocation, OUI, SNTP, BGP and remote port scans. External tools return an explicit `422` when disabled.
+Every request has a 5 s timeout, an 8 s composite budget, a 64 KiB response cap and a rate limit, and
+returns a partial result with per-source errors rather than failing the whole tool. The installer adds no
+outbound firewall rules implicitly.
+**Consequences:** A fresh install shows "disabled" for external tools, which the UI must explain. An
+air-gapped install stays fully valid, and a slow or down provider cannot cascade into monitoring.
+
+## ADR-040: Registration data uses RDAP with a bounded port-43 fallback
+
+**Status:** Proposed (18 December 2026) — design gate
+**Context:** WHOIS (port 43) has no standard discovery or response format. RDAP is structured JSON over
+HTTPS and IANA publishes bootstrap files for domains, IPs and ASNs, but some registries and ccTLDs still
+have no RDAP service, and a few bootstrap URLs are plain HTTP.
+**Decision:** Use IANA bootstrap discovery, guarded by a bundled snapshot and a daily refresh cap, then
+query RDAP first. If RDAP is unavailable or disabled, fall back to one bounded port-43 query in the shape
+already used by `network/path_enrich.py`. Redirects are capped and re-validated; registrant fields that
+are redacted are shown as redacted, never inferred.
+**Consequences:** Most lookups get structured data; coverage is not universal. A registry outage yields a
+marked partial result, and the bundled snapshot needs an explicit update task.
+
+## ADR-041: Geolocation is bundled offline data with attribution
+
+**Status:** Proposed (18 December 2026) — design gate
+**Context:** Online geolocation APIs need egress, keys and rate limits, and disclose the queried address.
+MaxMind GeoLite2 is free but needs an account, a licence key at download and CC BY-SA 4.0 attribution;
+DB-IP City Lite offers a keyless CC BY-SA 4.0 alternative. The installed product has no guaranteed internet.
+**Decision:** Resolve geolocation from a bundled City/ASN database fetched and SHA-256-verified at build
+time, with attribution shown in the UI and release notes. Any online geolocation API is an optional,
+explicitly keyed fallback, never the default. Private, loopback, link-local and reserved addresses are
+classified locally and are never sent to a provider. A new Python reader dependency requires separate
+approval before implementation.
+**Consequences:** The installer grows by tens of MB and the data needs an update path; location accuracy
+is that of the chosen free dataset, not a paid feed. No address from a private network leaves the machine.
+
+## ADR-042: MAC Lookup uses bundled IEEE OUI data with longest-prefix matching
+
+**Status:** Proposed (18 December 2026) — design gate
+**Context:** Vendors are assigned MA-L (24-bit), MA-M (28-bit) and MA-S (36-bit) prefixes. Looking up only
+the first three bytes gives wrong answers for smaller blocks, and locally administered addresses have no
+registered vendor.
+**Decision:** Parse the public IEEE OUI registries at build time into a read-only lookup file and resolve
+by longest prefix match. Label locally administered and unknown addresses explicitly. IP-to-MAC from the
+Windows ARP cache is a separate later feature, not part of this decision.
+**Consequences:** No network call or dependency is needed at runtime; the registry needs periodic refresh
+and the data file ships inside the installer.
+
+## ADR-043: MX Lookup uses a minimal in-process DNS client
+
+**Status:** Proposed (18 December 2026) — design gate
+**Context:** The system-resolver helper used by the `nslookup` tool only returns A records. Running
+`nslookup.exe` would break the no-shell rule, and adding `dnspython` would need approval.
+**Decision:** Build a bounded DNS RR client: QTYPE MX over UDP with TCP fallback on truncation, random ID,
+question/ID validation, a 20-record cap, TTL-based caching and a 3 s timeout. Use the system resolver by
+default, overridable by `PINGMONITOR_DNS_RESOLVER`.
+**Consequences:** No new dependency and no shell; the client must be tested against malformed and truncated
+replies, and cannot support every resolver feature of a full library.
+
+## ADR-044: SNTP Lookup is a one-shot read-only query
+
+**Status:** Proposed (18 December 2026) — design gate
+**Context:** Operators need to check time synchronisation, but a tool that sets the clock would be a
+dangerous privilege for a LAN dashboard. Public NTP pools conflict with the air-gap guarantee.
+**Decision:** Send a single 48-byte SNTPv4 request (RFC 4330/5905) to an operator-configured server on
+UDP/123, report offset, delay, jitter and stratum, and never call any system clock-setting API. An empty
+`PINGMONITOR_SNTP_SERVER` disables the tool; an internal server is the expected configuration.
+**Consequences:** The tool is diagnostic only; it cannot repair a clock. Firewall egress and server choice
+are the operator's responsibility.
+
+## ADR-045: Port Scanner is TCP-connect only, local by default and audited
+
+**Status:** Proposed (18 December 2026) — design gate
+**Context:** Active scanning is a safety and authorisation concern. Raw sockets are excluded by ADR-005
+and the path-diagnostics non-goals, and unprivileged TCP connect already exists in `network/tcp.py`.
+**Decision:** Scan a bounded preset or explicit port list (≤100) with TCP connect, short timeout, bounded
+concurrency and a 15 s deadline. Targets are restricted to loopback, RFC1918 and link-local unless
+`PINGMONITOR_PORT_SCAN_REMOTE=1`. No SYN, UDP, banner grabbing or service-version detection. Every run is
+audited with target, ports and client key, and the UI states that scanning is for authorised hosts only.
+**Consequences:** The tool cannot perform stealth scans and cannot be pointed at the internet by accident;
+it still needs care because it generates real connections, and the preset list needs operator review.
+
+## ADR-046: BGP data is structured; HE.net graphs are links, not scraped content
+
+**Status:** Proposed (18 December 2026) — design gate. Supersedes the PRD Path Diagnostics non-goal
+"BGP looking-glass integration" when approved.
+**Context:** `bgp.he.net/AS{asn}` offers the requested ASN info, graph, prefix, peer and Whois tabs, but
+has no official API, renders much of the data client-side, and would require brittle HTML scraping and
+sanitising untrusted markup. The RouteViews API provides structured JSON prefixes, peers and RPKI with a
+1 req/s guest limit, but no ASN name/country, graphs or WHOIS; RDAP supplies those registration fields.
+**Decision:** Source Prefix v4/v6 and Peer v4/v6 from RouteViews, ASN Information and Whois from RDAP, and
+present Graph v4/v6 as validated links that open HE.net in the browser on user action. Never scrape or
+embed HE.net HTML/assets, and never point the app at a scraping adapter by default.
+**Consequences:** The tool has a stable, structured contract and degrades offline; graphs require an
+explicit external visit and internet access. If in-app graphs are required later, that is a new ADR with
+its own scraping/maintenance cost. This reverses a recorded PRD non-goal and needs owner approval.
+
+## ADR-047: Lookup results reuse the live tool channel with no new tables
+
+**Status:** Proposed (18 December 2026) — design gate
+**Context:** The existing tools already solve bounded execution, session protection, audit, `429` back
+pressure and searchable result tables. Adding a second result path would duplicate that logic and the
+live channel already reaches exactly the session-protected pages that may run tools.
+**Decision:** Implement the seven lookups as more runners in `services/tools.py` with `202 {run_id}`,
+`started`/`result`/`finished` events on `WS /api/live`, a complete structured result in the `finished`
+event, and no database writes. Only derived caches (bootstrap, RDAP, DNS TTL) are kept in memory.
+**Consequences:** The UI and back-pressure behaviour stay consistent, and no migration is needed. A client
+that reconnects mid-run relies on the final event rather than a durable result store; a later phase may add
+a bounded result cache if that proves necessary.

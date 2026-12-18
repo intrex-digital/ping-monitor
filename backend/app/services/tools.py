@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from itertools import pairwise
 from typing import Any, Protocol
 
+from app.core.config import get_settings
 from app.network.base import DEFAULT_TIMEOUT_MS, Pinger
 from app.network.dns import DnsCache
 from app.network.dns_lookup import NameLookup, lookup_name
@@ -25,7 +26,26 @@ from app.network.ip_status import (
     IP_TTL_EXPIRED_TRANSIT,
     describe_status,
 )
+from app.network.lookup.oui import OuiRegistry
+from app.network.lookup.validation import (
+    validate_domain,
+    validate_mac,
+    validate_ports,
+    validate_scan_target,
+)
 from app.network.results import PingOutcome, PingResult
+from app.services.lookup_tools import (
+    IpLookupRunner,
+    WhoisRunner,
+    BgpRouteViewsRunner,
+    AsnLookupRunner,
+    HeNetGraphRunner,
+    MacLookupRunner,
+    MxLookupRunner,
+    PortScanRunner,
+    SntpLookupRunner,
+)
+from app.services.lookups import LookupPolicy, LookupRateLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +215,15 @@ class ToolService:
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
         interval_seconds: float = 1.0,
         max_concurrent: int = MAX_CONCURRENT_RUNS,
+        lookup_policy: LookupPolicy | None = None,
+        lookup_limiter: LookupRateLimiter | None = None,
+        oui_registry: OuiRegistry | None = None,
+        mx_lookup: MxLookupRunner | None = None,
+        sntp_lookup: SntpLookupRunner | None = None,
+        whois_lookup: WhoisRunner | None = None,
+        bgp_route_views: BgpRouteViewsRunner | None = None,
+        asn_lookup: AsnLookupRunner | None = None,
+        he_net_graph: HeNetGraphRunner | None = None,
     ) -> None:
         if max_concurrent < 1:
             raise ValueError("at least one tool run must be allowed")
@@ -206,6 +235,21 @@ class ToolService:
         self._interval_seconds = interval_seconds
         self._max_concurrent = max_concurrent
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._lookup_policy = lookup_policy
+        self._lookup_limiter = lookup_limiter
+        self._oui_registry = oui_registry
+        self._mac_lookup: MacLookupRunner | None = None
+        self._mx_lookup = mx_lookup
+        self._sntp_lookup = sntp_lookup
+        self._port_scan: PortScanRunner | None = None
+        self._ip_lookup: IpLookupRunner | None = None
+        self._whois: WhoisRunner | None = whois_lookup or None
+        self._bgp_route_views: BgpRouteViewsRunner | None = bgp_route_views or None
+        self._asn_lookup: AsnLookupRunner | None = asn_lookup or None
+        self._he_net_graph: HeNetGraphRunner | None = he_net_graph or None
+        self._bgp_route_views: BgpRouteViewsRunner | None = None
+        self._asn_lookup: AsnLookupRunner | None = None
+        self._he_net_graph: HeNetGraphRunner | None = None
 
     @property
     def running(self) -> int:
@@ -240,6 +284,131 @@ class ToolService:
         """Begin a detailed DNS lookup and return the run id."""
         target = validate_target(address)
         return self._start("nslookup", self.run_nslookup, target)
+
+    def _lookup_runner(self) -> MacLookupRunner:
+        """Build the lookup runner on first use, from the application settings."""
+        if self._mac_lookup is None:
+            settings = get_settings()
+            self._mac_lookup = MacLookupRunner(
+                self._lookup_policy or LookupPolicy(settings),
+                self._lookup_limiter or LookupRateLimiter(),
+                self._oui_registry or OuiRegistry(settings.oui_db),
+            )
+        return self._mac_lookup
+
+    async def start_mac_lookup(self, address: str, *, client: str = "unknown") -> str:
+        """Begin a MAC vendor lookup and return the run id the browser watches."""
+        normalised = validate_mac(address)
+        return self._start("mac_lookup", self._lookup_runner().run, normalised, client)
+
+    def _mx_runner(self) -> MxLookupRunner:
+        if self._mx_lookup is None:
+            settings = get_settings()
+            self._mx_lookup = MxLookupRunner(
+                self._lookup_policy or LookupPolicy(settings),
+                self._lookup_limiter or LookupRateLimiter(),
+                resolver=settings.dns_resolver,
+                max_ttl=settings.lookup_cache_ttl,
+            )
+        return self._mx_lookup
+
+    async def start_mx_lookup(self, address: str, *, client: str = "unknown") -> str:
+        """Begin an MX lookup and return the run id the browser watches."""
+        target = validate_domain(address)
+        return self._start("mx_lookup", self._mx_runner().run, target, client)
+
+    def _sntp_runner(self) -> SntpLookupRunner:
+        if self._sntp_lookup is None:
+            settings = get_settings()
+            self._sntp_lookup = SntpLookupRunner(
+                self._lookup_policy or LookupPolicy(settings),
+                self._lookup_limiter or LookupRateLimiter(),
+                server=settings.sntp_server,
+            )
+        return self._sntp_lookup
+
+    async def start_sntp_lookup(self, *, client: str = "unknown") -> str:
+        """Begin a read-only time check and return the run id the browser watches."""
+        return self._start("sntp_lookup", self._sntp_runner().run, client)
+
+    def _ip_lookup_runner(self) -> IpLookupRunner:
+        if self._ip_lookup is None:
+            settings = get_settings()
+            self._ip_lookup = IpLookupRunner(
+                self._lookup_policy or LookupPolicy(settings),
+                self._lookup_limiter or LookupRateLimiter(),
+                geodb=getattr(settings, "ip_geodb", None),
+            )
+        return self._ip_lookup
+
+    async def start_ip_lookup(self, *, client: str = "unknown") -> str:
+        """Begin an IP lookup and return the run id the browser watches."""
+        return self._start("ip_lookup", self._ip_lookup_runner().run, client)
+
+    def _bgp_route_views_runner(self) -> BgpRouteViewsRunner:
+        if self._bgp_route_views is None:
+            settings = get_settings()
+            self._bgp_route_views = BgpRouteViewsRunner(
+                self._lookup_policy or LookupPolicy(settings),
+                self._lookup_limiter or LookupRateLimiter(),
+            )
+        return self._bgp_route_views
+
+    def _asn_lookup_runner(self) -> AsnLookupRunner:
+        if self._asn_lookup is None:
+            settings = get_settings()
+            self._asn_lookup = AsnLookupRunner(
+                self._lookup_policy or LookupPolicy(settings),
+                self._lookup_limiter or LookupRateLimiter(),
+            )
+        return self._asn_lookup
+
+    def _he_net_graph_runner(self) -> HeNetGraphRunner:
+        if self._he_net_graph is None:
+            settings = get_settings()
+            self._he_net_graph = HeNetGraphRunner(
+                self._lookup_policy or LookupPolicy(settings),
+                self._lookup_limiter or LookupRateLimiter(),
+            )
+        return self._he_net_graph
+
+    async def start_bgp_route_views(self, *, client: str = "unknown") -> str:
+        """Begin a BGP route-views lookup and return the run id the browser watches."""
+        return self._start("bgp_route_views", self._bgp_route_views_runner().run, client)
+
+    async def start_asn_lookup(self, *, client: str = "unknown") -> str:
+        """Begin an ASN lookup and return the run id the browser watches."""
+        return self._start("asn_lookup", self._asn_lookup_runner().run, client)
+
+    async def start_he_net_graph(self, *, client: str = "unknown") -> str:
+        """Begin an HE.Net graph link lookup and return the run id the browser watches."""
+        return self._start("he_net_graph", self._he_net_graph_runner().run, client)
+
+    def _whois_runner(self) -> WhoisRunner:
+        if self._whois is None:
+            settings = get_settings()
+            self._whois = WhoisRunner(
+                self._lookup_policy or LookupPolicy(settings),
+                self._lookup_limiter or LookupRateLimiter(),
+            )
+        return self._whois
+
+    async def start_whois(self, *, client: str = "unknown") -> str:
+        """Begin a domain WHOIS lookup and return the run id the browser watches."""
+        return self._start("whois", self._whois_runner().run, client)
+
+    def _port_scan_runner(self) -> PortScanRunner:
+        if self._port_scan is None:
+            settings = get_settings()
+            self._port_scan = PortScanRunner(
+                self._lookup_policy or LookupPolicy(settings),
+                self._lookup_limiter or LookupRateLimiter(),
+            )
+        return self._port_scan
+
+    async def start_port_scan(self, target: str, ports: tuple[int, ...] | None = None, *, client: str = "unknown") -> str:
+        """Begin a bounded TCP connect-scan and return the run id the browser watches."""
+        return self._start("port_scan", self._port_scan_runner().run, target, ports, client)
 
     async def _resolve(self, target: str) -> str:
         """Turn a hostname into an address, or raise `InvalidTargetError`."""

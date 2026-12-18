@@ -129,6 +129,29 @@ not part of 1.1.x.
 - Results stream to the browser over the live channel, where they can be searched and filtered.
 - Neither tool runs shell commands.
 
+### Proposed network lookup tools
+
+`LOOKUP-TOOLS.md` and ADR-039…047 define seven additional on-demand tools; they are documentation-only
+and no runtime code, schema or installer data has changed yet. They extend the same `services/tools.py`
+run model (bounded concurrency, `202 {run_id}`, live `tool` events, audit) rather than adding a second
+asynchronous path:
+
+| Tool | Data source | Offline capable |
+|---|---|---|
+| IP Lookup (Whois + geolocation) | RDAP/port-43 + bundled geolocation file | Registration no; geolocation yes |
+| Port Scanner | TCP connect through `network/tcp.py` | Yes (local networks) |
+| MAC Lookup | Bundled IEEE OUI registry, longest-prefix match | Yes |
+| MX Lookup | Minimal DNS RR client against the system resolver | Only with a local resolver |
+| SNTP Lookup | One-shot UDP query to an operator-configured NTP server | Only with an internal server |
+| Domain Whois | RDAP via IANA bootstrap, port-43 fallback | No |
+| BGP Information | RouteViews JSON + RDAP; HE.net graphs by validated link-out | No (link needs internet) |
+
+All network code stays in `network/`, new flags are read only in `core/config.py`, and no tool writes to
+PostgreSQL. Outbound traffic is disabled by default (`PINGMONITOR_EXTERNAL_LOOKUPS=0`) so the documented
+offline install remains valid; the UI states which tools are enabled. Results are ephemeral, like the
+existing tools, and no migration is required. The installer will bundle pinned OUI and geolocation files
+when those tasks are implemented, with attribution.
+
 ## Database
 
 | Table | Contents | Retention |
@@ -200,6 +223,7 @@ in the design document.
 | `GET /api/hosts/{id}/statistics` | TX, RX, loss, latency and chart points for a range |
 | `GET /api/events` | Up/down log with host, state and date filters |
 | `POST /api/tools/ping`, `/traceroute` | Start a network tool (1 to 20 packets, 30 hops) |
+| `POST /api/tools/{ip-lookup,port-scan,mac-lookup,mx-lookup,sntp-lookup,domain-whois,bgp-info}` | Proposed lookup tools: `202 {run_id}`, results streamed on the live channel |
 | `GET, PUT /api/settings` | Read and change the monitor settings (interval at least 1 s) |
 | `POST /api/settings/password` | Change the administrator password |
 | `WS /api/live` | Live status and tool output |
@@ -276,7 +300,7 @@ pingmonitor/
 |  |  |- services/       # business logic
 |  |  |- repositories/   # database queries
 |  |  |- monitor/        # scheduler, probe worker, leases, state tracker, writer
-|  |  |- network/        # ICMP, TCP, UDP, DNS, traceroute
+|  |  |- network/        # ICMP, TCP, UDP, DNS, traceroute; proposed lookup/ clients and data readers
 |  |  |- models/         # database models
 |  |  |- schemas/        # request and response types
 |  |  |- core/           # config, security, logging, HTTP guard, audit

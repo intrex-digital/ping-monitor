@@ -2,7 +2,7 @@
 
 The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
-**Last updated:** 13 December 2026
+**Last updated:** 18 December 2026
 **Version:** 1.7.6
 
 ## Current Status
@@ -24,6 +24,46 @@ network tools, and the 24-hour/7-day charts showed only the newest few minutes. 
 constants with readable labels and renders every tool result as a table. The installed product may
 still be older until upgraded. The 24-hour soak/v2 cutover remain pending. Earlier releases are
 superseded.
+
+### Network lookup tools: documentation gate done, no code
+
+TASK-085 is complete: `network/lookup/sntp.py` sends one bounded 48-byte SNTP request to the operator's
+configured server, validates mode/version/leap/stratum and the echoed transmit timestamp, and computes
+offset and delay from the four NTP timestamps. It is read-only — a test asserts that no clock-setting
+API appears in the module. `POST /api/tools/sntp-lookup` streams the result and a read-only SNTP panel
+sits on `/tools`. 21 new backend tests and one frontend test pass; full suite 485 passed, frontend 69
+passed, lint and types clean. A local server keeps the query off the internet; otherwise the master
+`PINGMONITOR_EXTERNAL_LOOKUPS=1` flag is needed.
+
+TASK-084 is complete: `network/lookup/dns_rr.py` builds MX queries itself (no `nslookup.exe`), validates
+ID/question/RCODE, follows DNS name compression with a jump cap, retries truncated UDP replies over TCP
+and caps answers at 20. `services/lookup_tools.py` adds `MxLookupRunner` with a TTL cache keyed by
+domain and resolver; `POST /api/tools/mx-lookup` streams records, resolver, timing and errors, with an
+MX panel on `/tools`. 19 new backend tests and one frontend test pass; full suite 464 passed, frontend
+68 passed, lint and types clean. An operator-configured local resolver keeps the lookup off the
+internet; otherwise it needs `PINGMONITOR_EXTERNAL_LOOKUPS=1`.
+
+TASK-083 is complete: `scripts/build_oui_data.py` fetches the three IEEE registries at build time and
+writes `backend/app/data/oui.tsv` (54,817 assignments, 1.83 MB) plus source URLs and SHA-256 in
+`oui.meta.json`. `build-app.ps1` refreshes the bundle and adds `app/data` to PyInstaller; an offline
+build keeps the checked-in file. `network/lookup/oui.py` does longest-prefix matching across MA-L/MA-M/
+MA-S and labels locally administered addresses. `POST /api/tools/mac-lookup` streams results over the
+live channel, with a MAC Lookup panel on `/tools`. 22 new backend tests and one frontend test pass;
+full suite 445 passed, frontend 67 passed, lint and types clean.
+
+TASK-082 is complete: `backend/app/network/lookup/` holds validators, bounded HTTP/port-43/UDP clients
+with response caps, shared result types and a process-local TTL cache; `backend/app/services/lookups.py`
+holds the source policy, rate limiter and audit helper; flags are in `core/config.py`. 82 new unit tests
+pass; the full suite is 423 passed / 112 skipped, and Ruff and mypy are clean on the changed files.
+No API routes, tool runners or application wiring were added — those are TASK-083…090.
+
+TASK-081 is complete: `LOOKUP-TOOLS.md` records deep research on RDAP/WHOIS, geolocation sources, IEEE
+OUI registries, DNS MX, SNTP, TCP port scanning and the HE.net/RouteViews BGP data landscape. ADR-039…047
+are recorded as **Proposed**. PRD, ARCHITECTURE, DESIGN, SECURITY, TEST_PLAN and TASKS were updated in
+the same change. No code, schema or installer data changed; external lookups default to off
+(`PINGMONITOR_EXTERNAL_LOOKUPS=0`) so the no-internet install remains valid. ADR-046 reverses the PRD's
+"BGP looking-glass integration" non-goal and awaits owner approval, as does the GeoLite2/DB-IP choice and
+any new Python reader dependency. Phase 15 tasks TASK-082…090 are queued in dependency order.
 
 ### Path diagnostics: ICMP MTR, PMTUD and TCP timing implemented
 
@@ -356,8 +396,11 @@ Decisions worth knowing:
 
 ## Current Task
 
-None in progress. The 1.1.0 hardening pass is complete; the remaining release gates are the clean-VM
-run, the 24-hour soak and a browser-driven end-to-end suite.
+TASK-086 (Port Scanner) is complete and uncommitted; the next task is TASK-087 (GeoLite2 vs DB-IP, RouteViews guest rate, Port Scanner local-default).
+
+TASK-085 (SNTP Lookup) is complete and uncommitted; the next task is TASK-086 (Port Scanner).
+The 1.1.0 hardening pass is complete; the remaining release gates are the clean-VM run, the 24-hour soak
+and a browser-driven end-to-end suite.
 
 ## Development Notes
 
@@ -417,8 +460,14 @@ run, the 24-hour soak and a browser-driven end-to-end suite.
 
 ## Next Step
 
-Run the `docs/RELEASING.md` checklist on a clean Windows VM: install, sign in, add a host from another
-machine, reboot, upgrade from 1.0.2, then uninstall both ways. Then run the 24-hour soak.
+First, get owner approval on the Phase 15 proposal: ADR-046's reversal of the BGP looking-glass non-goal,
+external lookups being off by default, the geolocation source choice, bundled data/dependency approval,
+the Port Scanner's local-only default and the RouteViews guest rate. Then implement one task at a time
+from TASK-082 (shared lookup infrastructure) before any individual tool.
+
+The existing release gates are unchanged: run the `docs/RELEASING.md` checklist on a clean Windows VM —
+install, sign in, add a host from another machine, reboot, upgrade from 1.0.2, then uninstall both ways.
+Then run the 24-hour soak and the v2 backfill/shadow/cutover sequence.
 
 For version 2, run `PingMonitor.exe --migrate` then `PingMonitor.exe --backfill-v2` against a copy of a
 1.1.x database and confirm the checksum report. Then run the 24-hour 500-target soak with

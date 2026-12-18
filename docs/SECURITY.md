@@ -109,6 +109,32 @@ is longer than its column is rejected with a reason rather than truncated or cra
 - Enforce a minimum ping interval of 1 second. *(Implemented: the settings model rejects a lower
   interval or retry with `422`.)*
 
+### Proposed network lookup tools
+
+`LOOKUP-TOOLS.md` and ADR-039…047 specify these controls; they are not yet implemented.
+
+- **Egress is off by default.** `PINGMONITOR_EXTERNAL_LOOKUPS=0` and per-source flags must be enabled by
+  the operator. A disabled external tool returns an explicit `422`, never a silent empty result.
+- **Privacy:** IP, domain, Whois and BGP lookups disclose the queried value and the monitor's source IP
+  to third parties. The Tools UI and this document say so; an air-gapped install must leave the flags off.
+- **Input validation before I/O:** strict IP, FQDN (punycode only, ≤253 chars, no scheme/path/userinfo),
+  MAC and ASN parsing; bounded explicit port lists. No URL is ever built from unchecked input.
+- **SSRF containment:** resolve a hostname once, classify private/loopback/link-local/reserved addresses
+  locally, never send them to an external WHOIS/geolocation/BGP service, cap and re-validate redirects.
+- **No shell and no HTML injection:** never run `nslookup.exe`, `ping.exe` or `w32tm`; render external data
+  as text in tables only; keep the ban on `dangerouslySetInnerHTML`. BGP graphs are explicit user
+  link-outs, not scraped or embedded assets.
+- **Resource bounds:** 5 s per external request, 8 s composite budget, 64 KiB response cap, 20 MX
+  records, 100 ports, four concurrent runs and a per-tool rate limit with `429`/`Retry-After`.
+- **Authorised scanning:** Port Scanner is TCP-connect only, restricted to loopback/RFC1918/link-local
+  unless `PINGMONITOR_PORT_SCAN_REMOTE=1`, and intended only for hosts the operator is responsible for.
+  No SYN, UDP, banner grabbing or service detection.
+- **Read-only time:** SNTP Lookup never sets the system clock.
+- **Audit:** record tool, target, outcome and client key for every run; never record passwords, tokens or
+  credential-bearing URLs.
+- **Installer:** do not add outbound firewall rules implicitly. Bundled OUI/geolocation data is fetched
+  and SHA-256-verified at build time with attribution and a licence notice, never downloaded at runtime.
+
 ## Windows Host
 
 - Services run as `LocalService` and `NetworkService`, never `LocalSystem`.

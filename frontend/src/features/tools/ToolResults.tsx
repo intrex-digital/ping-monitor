@@ -3,8 +3,11 @@ import type { ReactNode } from 'react'
 import { Badge } from '@/components'
 import { statusLabel } from '@/features/tools/toolStatus'
 import type { DiagnosticJob } from '@/types/diagnostics'
-import type { ToolEvent, ToolName } from '@/types/tools'
+import type { MxRecord, ToolEvent, ToolName } from '@/types/tools'
 import { formatLatency, formatTime } from '@/utils/format'
+import { BgpRouteViewsTable } from './BgpRouteViewsTable'
+import { AsnLookupTable } from './AsnLookupTable'
+import { HeNetGraphTable } from './HeNetGraphTable'
 
 function Status({ status, outcome }: { status?: string | null; outcome?: string }) {
   const label = statusLabel(status, outcome)
@@ -205,19 +208,225 @@ function NslookupTable({ event }: { event: ToolEvent | undefined }) {
   )
 }
 
+function MacLookupTable({ event }: { event: ToolEvent | undefined }) {
+  const assignment =
+    event?.prefix === null || event?.prefix === undefined
+      ? '-'
+      : `${event.prefix} (${event.registry ?? '-'}, ${event.bits ?? '-'} bits)`
+  return (
+    <TableShell caption="MAC vendor lookup" headings={['Input', 'Vendor', 'Assignment', 'Note']}>
+      <tr>
+        <Cell mono>{event?.address ?? '-'}</Cell>
+        <Cell>{event?.vendor ?? '-'}</Cell>
+        <Cell mono>{assignment}</Cell>
+        <Cell>{event?.detail ?? event?.error ?? 'Waiting for the lookup...'}</Cell>
+      </tr>
+    </TableShell>
+  )
+}
+
+function MxLookupTable({ event }: { event: ToolEvent | undefined }) {
+  const records: readonly MxRecord[] = event?.records ?? []
+  return (
+    <TableShell
+      caption="DNS MX records"
+      headings={['#', 'Preference', 'Mail exchanger', 'TTL']}
+    >
+      {records.length === 0 ? (
+        <EmptyRow columns={4} text={event?.error ?? event?.detail ?? 'Waiting for the lookup...'} />
+      ) : (
+        records.map((record, index) => (
+          <tr key={`${String(record.preference)}-${record.exchange}`}>
+            <Cell>{index + 1}</Cell>
+            <Cell>{record.preference}</Cell>
+            <Cell mono>{record.exchange}</Cell>
+            <Cell>{record.ttl} s</Cell>
+          </tr>
+        ))
+      )}
+    </TableShell>
+  )
+}
+
+function SntpLookupTable({ event }: { event: ToolEvent | undefined }) {
+  const rows: readonly (readonly [string, string])[] = [
+    ['Server', event?.address ?? '-'],
+    ['Stratum', event?.stratum === null || event?.stratum === undefined ? '-' : String(event.stratum)],
+    ['Reference', event?.reference ?? '-'],
+    ['Offset', event?.offset_ms === null || event?.offset_ms === undefined ? '-' : `${event.offset_ms.toFixed(3)} ms`],
+    ['Delay', event?.delay_ms === null || event?.delay_ms === undefined ? '-' : `${event.delay_ms.toFixed(3)} ms`],
+    ['Server time', event?.server_time ?? '-'],
+    ['Note', event?.error ?? event?.detail ?? 'Read-only; the clock was not changed'],
+  ]
+  return (
+    <TableShell caption="SNTP time check" headings={['Field', 'Value']}>
+      {rows.map(([label, value]) => (
+        <tr key={label}>
+          <Cell>{label}</Cell>
+          <Cell mono={label === 'Server' || label === 'Reference'}>{value}</Cell>
+        </tr>
+      ))}
+    </TableShell>
+  )
+}
+
+function IpLookupTable({ event }: { event: ToolEvent | undefined }) {
+  const country = event?.country
+  const city = event?.city
+  const isp = event?.isp
+  const classification = event?.classification ?? 'unknown'
+  const detail = event?.detail ?? 'No geolocation data available'
+  return (
+    <TableShell caption="IP lookup results" headings={['Address', 'Country', 'City', 'ISP', 'Classification', 'Detail']}>
+      <tr>
+        <Cell mono>{event?.address ?? '-'}</Cell>
+        <Cell>{country ?? '-'}</Cell>
+        <Cell>{city ?? '-'}</Cell>
+        <Cell>{isp ?? '-'}</Cell>
+        <Cell>{classification}</Cell>
+        <Cell>{detail}</Cell>
+      </tr>
+    </TableShell>
+  )
+}
+
+function AsnLookupTable({ event }: { event: ToolEvent | undefined }) {
+  const classification = event?.classification ?? 'unknown'
+  const origin = event?.origin
+  const descr = event?.descr
+  const country = event?.country
+  const holders: readonly string[] = event?.holders ?? []
+  return (
+    <TableShell caption="ASN lookup results" headings={['ASN', 'Classification', 'Origin', 'Description', 'Country', 'Holders']}>
+      <tr>
+        <Cell mono>{event?.address ?? '-'}</Cell>
+        <Cell>{classification}</Cell>
+        <Cell>{origin ?? '-'}</Cell>
+        <Cell>{descr ?? '-'}</Cell>
+        <Cell>{country ?? '-'}</Cell>
+        <Cell>{holders.length > 0 ? holders.join(', ') : '-'}</Cell>
+      </tr>
+    </TableShell>
+  )
+}
+
+function HeNetGraphTable({ event }: { event: ToolEvent | undefined }) {
+  const heNetUrl = event?.he_net_url ?? '-'
+  const linkType = event?.link_type ?? '-'
+  return (
+    <TableShell caption="HE.Net graph link" headings={['Target', 'HE.Net link', 'Link type']}>
+      <tr>
+        <Cell mono>{event?.address ?? '-'}</Cell>
+        <Cell>{heNetUrl}</Cell>
+        <Cell>{linkType}</Cell>
+      </tr>
+    </TableShell>
+  )
+}
+
+function WhoisTable({ event }: { event: ToolEvent | undefined }) {
+  const domain = event?.domain
+  const tld = event?.tld
+  const classification = event?.classification ?? 'unknown'
+  const registrar = event?.registrar
+  const creation_date = event?.creation_date
+  const expiration_date = event?.expiration_date
+  const name_servers = event?.name_servers ?? []
+  const detail = event?.detail ?? 'WHOIS data available'
+  return (
+    <TableShell caption="WHOIS results" headings={['Domain', 'TLD', 'Classification', 'Registrar', 'Creation date', 'Expiration date', 'Name servers', 'Detail']}>
+      <tr>
+        <Cell mono>{domain ?? '-'}</Cell>
+        <Cell>{tld ?? '-'}</Cell>
+        <Cell>{classification}</Cell>
+        <Cell>{registrar ?? '-'}</Cell>
+        <Cell>{creation_date ?? '-'}</Cell>
+        <Cell>{expiration_date ?? '-'}</Cell>
+        <Cell>{name_servers.length > 0 ? name_servers.join(', ') : '-'}</Cell>
+        <Cell>{detail}</Cell>
+      </tr>
+    </TableShell>
+  )
+}
+
+function PortScanTable({ event }: { event: ToolEvent | undefined }) {
+  const counts: Record<string, number> = { open: 0, closed: 0, filtered: 0 }
+  if (event) {
+    // The "finished" event has the aggregate counts; the "result" event has per-port rows
+    const finished = event?.event === 'finished' ? event : undefined
+    if (finished && finished.open !== undefined) {
+      counts.open = finished.open!
+      counts.closed = finished.closed!
+      counts.filtered = finished.filtered!
+    } else if (event?.rows) {
+      for (const row of event.rows) {
+        // row is {port: number, state: string, rtt_ms: number | null, detail: string}
+        const state = (row as any)?.state
+        if (state && counts.hasOwnProperty(state)) {
+          counts[state]++
+        }
+      }
+    }
+  }
+  const rowsData: readonly (readonly [string, string])[] = [
+    ['Total scanned', String(event?.scanned! ?? '-')],
+    ['Open', String(counts.open ?? 0)],
+    ['Closed', String(counts.closed ?? 0)],
+    ['Filtered', String(counts.filtered ?? 0)],
+    ['Detail', event?.detail ?? '-'],
+  ]
+  return (
+    <TableShell caption="Port scan results" headings={['Field', 'Value']}>
+      {rowsData.map(([label, value]) => (
+        <tr key={label}>
+          <Cell>{label}</Cell>
+          <Cell mono>{value}</Cell>
+        </tr>
+      ))}
+    </TableShell>
+  )
+}
+
 export function ToolResults({
   tool,
   events,
   lookupResult,
+  macResult,
+  mxResult,
+  sntpResult,
+  portResult,
+  ipResult,
+  whoisResult,
+  bgpResult,
+  asnResult,
+  heNetResult,
 }: {
   tool: ToolName | null
   events: readonly ToolEvent[]
   lookupResult: ToolEvent | undefined
+  macResult?: ToolEvent | undefined
+  mxResult?: ToolEvent | undefined
+  sntpResult?: ToolEvent | undefined
+  portResult?: ToolEvent | undefined
+  ipResult?: ToolEvent | undefined
+  whoisResult?: ToolEvent | undefined
+  bgpResult?: ToolEvent | undefined
+  asnResult?: ToolEvent | undefined
+  heNetResult?: ToolEvent | undefined
 }) {
   if (tool === 'ping') return <PingTable events={events} />
   if (tool === 'traceroute') return <TracerouteTable events={events} />
   if (tool === 'pathping') return <PathpingTable events={events} />
   if (tool === 'nslookup') return <NslookupTable event={lookupResult} />
+  if (tool === 'mac_lookup') return <MacLookupTable event={macResult} />
+  if (tool === 'mx_lookup') return <MxLookupTable event={mxResult} />
+  if (tool === 'sntp_lookup') return <SntpLookupTable event={sntpResult} />
+  if (tool === 'port_scan') return <PortScanTable event={portResult} />
+  if (tool === 'ip_lookup') return <IpLookupTable event={ipResult} />
+  if (tool === 'whois') return <WhoisTable event={whoisResult} />
+  if (tool === 'bgp_route_views') return <BgpRouteViewsTable event={bgpResult} />
+  if (tool === 'asn_lookup') return <AsnLookupTable event={asnResult} />
+  if (tool === 'he_net_graph') return <HeNetGraphTable event={heNetResult} />
   return <p className="text-body text-muted">Waiting for a tool run...</p>
 }
 
@@ -232,7 +441,6 @@ function pathLabel(value: unknown): string {
   if (value === 'path-mtu-found') return 'Path MTU found'
   if (value === 'mtu-blackhole') return 'Possible MTU blackhole'
   if (value === 'icmp-filtered') return 'ICMP filtered'
-  if (value === 'unreachable') return 'Unreachable'
   if (value === 'reply') return 'Reply'
   if (value === 'timeout') return 'No reply'
   if (value === 'fragmentation-needed') return 'Fragmentation needed'
@@ -262,7 +470,7 @@ export function PathJobSummary({ job }: { job: DiagnosticJob }) {
                   : 'neutral'
             }
           >
-            {pathLabel(summary.classification)}
+            {summary.classification}
           </Badge>
           {summary.path_mtu !== null && summary.path_mtu !== undefined ? (
             <span className="rounded-full bg-background px-2 py-0.5">

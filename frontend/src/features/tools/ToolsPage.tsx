@@ -13,7 +13,21 @@ import {
   startPmtud,
   startTcpTiming,
 } from '@/services/diagnostics'
-import { startNslookup, startPathping, startPing, startTraceroute } from '@/services/tools'
+import {
+  startMacLookup,
+  startMxLookup,
+  startNslookup,
+  startPathping,
+  startPortScan,
+  startSntpLookup,
+  startPing,
+  startTraceroute,
+  startIpLookup,
+  startWhois,
+  startBgpRouteViews,
+  startAsnLookup,
+  startHeNetGraph,
+} from '@/services/tools'
 import { PathJobSummary, ToolResults } from '@/features/tools/ToolResults'
 import { hopStatusLabel } from '@/features/tools/toolStatus'
 import type { ToolEvent } from '@/types/tools'
@@ -30,6 +44,8 @@ function eventSearchText(event: ToolEvent): string {
     event.error,
     event.detail,
     event.outcome,
+    event.vendor,
+    event.classification,
   ]
     .filter(Boolean)
     .join(' ')
@@ -64,6 +80,33 @@ export function ToolsPage() {
   const [pathError, setPathError] = useState<string | null>(null)
   const [pathStarting, setPathStarting] = useState(false)
   const [pathTcpPort, setPathTcpPort] = useState('443')
+  const [macAddress, setMacAddress] = useState('')
+  const [macError, setMacError] = useState<string | null>(null)
+  const [macStarting, setMacStarting] = useState(false)
+  const [mxDomain, setMxDomain] = useState('')
+  const [mxError, setMxError] = useState<string | null>(null)
+  const [mxStarting, setMxStarting] = useState(false)
+  const [sntpError, setSntpError] = useState<string | null>(null)
+  const [sntpStarting, setSntpStarting] = useState(false)
+  const [portTarget, setPortTarget] = useState('10.0.0.1')
+  const [portList, setPortList] = useState('22,80,443')
+  const [portStarting, setPortStarting] = useState(false)
+  const [portError, setPortError] = useState<string | null>(null)
+  const [ipAddress, setIpAddress] = useState('')
+  const [ipError, setIpError] = useState<string | null>(null)
+  const [ipStarting, setIpStarting] = useState(false)
+  const [whoisDomain, setWhoisDomain] = useState('')
+  const [whoisError, setWhoisError] = useState<string | null>(null)
+  const [whoisStarting, setWhoisStarting] = useState(false)
+  const [bgpTarget, setBgpTarget] = useState('')
+  const [bgpError, setBgpError] = useState<string | null>(null)
+  const [bgpStarting, setBgpStarting] = useState(false)
+  const [asnTarget, setAsnTarget] = useState('')
+  const [asnError, setAsnError] = useState<string | null>(null)
+  const [asnStarting, setAsnStarting] = useState(false)
+  const [heNetTarget, setHeNetTarget] = useState('')
+  const [heNetError, setHeNetError] = useState<string | null>(null)
+  const [heNetStarting, setHeNetStarting] = useState(false)
 
   const targets = useTargets()
   const pathJob = useQuery({
@@ -95,6 +138,42 @@ export function ToolsPage() {
   )
   const lookupResult = useMemo(
     () => runEvents.find((event) => event.tool === 'nslookup' && event.event === 'result'),
+    [runEvents],
+  )
+  const macResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'mac_lookup' && event.event === 'result'),
+    [runEvents],
+  )
+  const mxResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'mx_lookup' && event.event === 'result'),
+    [runEvents],
+  )
+  const sntpResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'sntp_lookup' && event.event === 'result'),
+    [runEvents],
+  )
+  const portResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'port_scan' && event.event === 'result'),
+    [runEvents],
+  )
+  const ipResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'ip_lookup' && event.event === 'result'),
+    [runEvents],
+  )
+  const whoisResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'whois' && event.event === 'result'),
+    [runEvents],
+  )
+  const bgpResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'bgp_route_views' && event.event === 'result'),
+    [runEvents],
+  )
+  const asnResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'asn_lookup' && event.event === 'result'),
+    [runEvents],
+  )
+  const heNetResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'he_net_graph' && event.event === 'result'),
     [runEvents],
   )
 
@@ -129,6 +208,112 @@ export function ToolsPage() {
       setError(caught instanceof ApiError ? caught.message : 'Could not start the tool.')
     } finally {
       setIsStarting(false)
+    }
+  }
+
+  async function runMac(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setMacError(null)
+    setMacStarting(true)
+    try {
+      const started = await startMacLookup(macAddress.trim())
+      setRunId(started.run_id)
+    } catch (caught) {
+      setMacError(caught instanceof ApiError ? caught.message : 'Could not look up the MAC address.')
+    } finally {
+      setMacStarting(false)
+    }
+  }
+
+  async function runMx(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setMxError(null)
+    setMxStarting(true)
+    try {
+      const started = await startMxLookup(mxDomain.trim())
+      setRunId(started.run_id)
+    } catch (caught) {
+      setMxError(caught instanceof ApiError ? caught.message : 'Could not look up the MX records.')
+    } finally {
+      setMxStarting(false)
+    }
+  }
+
+  async function runSntp() {
+    setSntpError(null)
+    setSntpStarting(true)
+    try {
+      const started = await startSntpLookup()
+      setRunId(started.run_id)
+    } catch (caught) {
+      setSntpError(caught instanceof ApiError ? caught.message : 'Could not check the time.')
+    } finally {
+      setSntpStarting(false)
+    }
+  }
+
+  async function runIpLookup() {
+    setIpError(null)
+    setIpStarting(true)
+    try {
+      const started = await startIpLookup(ipAddress.trim())
+      setRunId(started.run_id)
+    } catch (caught) {
+      setIpError(caught instanceof ApiError ? caught.message : 'Could not start the IP lookup.')
+    } finally {
+      setIpStarting(false)
+    }
+  }
+
+  async function runWhois() {
+    setWhoisError(null)
+    setWhoisStarting(true)
+    try {
+      const started = await startWhois(whoisDomain.trim())
+      setRunId(started.run_id)
+    } catch (caught) {
+      setWhoisError(caught instanceof ApiError ? caught.message : 'Could not start the WHOIS lookup.')
+    } finally {
+      setWhoisStarting(false)
+    }
+  }
+
+  async function runBgpRouteViews() {
+    setBgpError(null)
+    setBgpStarting(true)
+    try {
+      const started = await startBgpRouteViews(bgpTarget.trim())
+      setRunId(started.run_id)
+    } catch (caught) {
+      setBgpError(caught instanceof ApiError ? caught.message : 'Could not start the BGP route-views lookup.')
+    } finally {
+      setBgpStarting(false)
+    }
+  }
+
+  async function runAsnLookup() {
+    setAsnError(null)
+    setAsnStarting(true)
+    try {
+      const started = await startAsnLookup(asnTarget.trim())
+      setRunId(started.run_id)
+    } catch (caught) {
+      setAsnError(caught instanceof ApiError ? caught.message : 'Could not start the ASN lookup.')
+    } finally {
+      setAsnStarting(false)
+    }
+  }
+
+  async function runHeNetGraph() {
+    setHeNetError(null)
+    setHeNetStarting(true)
+    try {
+      const started = await startHeNetGraph(heNetTarget.trim())
+      setRunId(started.run_id)
+    } catch (caught) {
+      setHeNetError(caught instanceof ApiError ? caught.message : 'Could not start the HE.Net graph lookup.')
+    } finally {
+      setHeNetStarting(false)
     }
   }
 
@@ -218,6 +403,256 @@ export function ToolsPage() {
         ) : null}
       </Card>
 
+      <Card>
+        <p className="mb-2 text-section-title">MAC vendor lookup</p>
+        <p className="mb-3 text-label text-muted">
+          Resolves the IEEE OUI assignment from the bundled registry. Nothing leaves this machine.
+        </p>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runMac(event)}>
+          <div className="w-72">
+            <Input
+              label="MAC address"
+              value={macAddress}
+              placeholder="00:11:22:33:44:55"
+              onChange={(event) => setMacAddress(event.target.value)}
+            />
+          </div>
+          <Button
+            type="submit"
+            isLoading={macStarting}
+            disabled={macAddress.trim() === '' || macStarting}
+          >
+            Look up vendor
+          </Button>
+        </form>
+        {macError ? (
+          <p role="alert" className="mt-2 text-label text-status-down">
+            {macError}
+          </p>
+        ) : null}
+      </Card>
+
+      <Card>
+        <p className="mb-2 text-section-title">MX lookup</p>
+        <p className="mb-3 text-label text-muted">
+          Queries the configured DNS resolver for mail exchangers. No external provider is used.
+        </p>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runMx(event)}>
+          <div className="w-72">
+            <Input
+              label="Domain"
+              value={mxDomain}
+              placeholder="example.com"
+              onChange={(event) => setMxDomain(event.target.value)}
+            />
+          </div>
+          <Button
+            type="submit"
+            isLoading={mxStarting}
+            disabled={mxDomain.trim() === '' || mxStarting}
+          >
+            Look up MX
+          </Button>
+        </form>
+        {mxError ? (
+          <p role="alert" className="mt-2 text-label text-status-down">
+            {mxError}
+          </p>
+        ) : null}
+      </Card>
+
+      <Card>
+        <p className="mb-2 text-section-title">SNTP time check</p>
+        <p className="mb-3 text-label text-muted">
+          Sends one read-only request to the configured time server. The system clock is never changed.
+        </p>
+        <Button type="button" isLoading={sntpStarting} disabled={sntpStarting} onClick={() => void runSntp()}>
+          Check time
+        </Button>
+        {sntpError ? (
+          <p role="alert" className="mt-2 text-label text-status-down">
+            {sntpError}
+          </p>
+        ) : null}
+      </Card>
+
+      <Card>
+        <p className="mb-2 text-section-title">Port scanner</p>
+        <p className="mb-3 text-label text-muted">
+          Connects one at a time to each chosen TCP port. Local targets are scanned by default;
+          anything else needs the master external-lookup flag turned on.
+        </p>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runPortScan(event)}>
+          <div className="w-72">
+            <Input
+              label="Target"
+              value={portTarget}
+              placeholder="10.0.0.1"
+              onChange={(event) => setPortTarget(event.target.value)}
+            />
+          </div>
+          <div className="w-72">
+            <Input
+              label="Ports"
+              value={portList}
+              placeholder="22,80,443"
+              onChange={(event) => setPortList(event.target.value)}
+            />
+          </div>
+          <Button type="submit" isLoading={portStarting} disabled={portStarting}>
+            Scan
+          </Button>
+        </form>
+        {portError ? (
+          <p role="alert" className="mt-2 text-label text-status-down">
+            {portError}
+          </p>
+        ) : null}
+      </Card>
+      <Card>
+        <p className="mb-2 text-section-title">IP lookup</p>
+        <p className="mb-3 text-label text-muted">
+          Resolves an IP address to geolocation (country/city) and RDAP data from bundled sources.
+          No external HTTP requests by default — only the bundled geolocation registry is used.
+        </p>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runIpLookup(event)}>
+          <div className="w-72">
+            <Input
+              label="IP address"
+              value={ipAddress}
+              placeholder="8.8.8.8"
+              onChange={(event) => setIpAddress(event.target.value)}
+            />
+          </div>
+          <Button
+            type="submit"
+            isLoading={ipStarting}
+            disabled={ipAddress.trim() === '' || ipStarting}
+          >
+            Look up IP
+          </Button>
+        </form>
+        {ipError ? (
+          <p role="alert" className="mt-2 text-label text-status-down">
+            {ipError}
+          </p>
+        ) : null}
+      </Card>
+      <Card>
+        <p className="mb-2 text-section-title">Domain WHOIS</p>
+        <p className="mb-3 text-label text-muted">
+          Resolves a domain name to WHOIS data via IANA dns.json bootstrap with port-43 fallback.
+          No external HTTP requests by default.
+        </p>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runWhois(event)}>
+          <div className="w-72">
+            <Input
+              label="Domain"
+              value={whoisDomain}
+              placeholder="example.com"
+              onChange={(event) => setWhoisDomain(event.target.value)}
+            />
+          </div>
+          <Button
+            type="submit"
+            isLoading={whoisStarting}
+            disabled={whoisDomain.trim() === '' || whoisStarting}
+          >
+            Look up WHOIS
+          </Button>
+        </form>
+        {whoisError ? (
+          <p role="alert" className="mt-2 text-label text-status-down">
+            {whoisError}
+          </p>
+        ) : null}
+      </Card>
+      <Card>
+        <p className="mb-2 text-section-title">BGP route views</p>
+        <p className="mb-3 text-label text-muted">
+          Fetches BGP route data (prefixes, peers) from the bundled RouteViews snapshot for v4 and v6.
+          No external HTTP requests at runtime.
+        </p>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runBgpRouteViews(event)}>
+          <div className="w-72">
+            <Input
+              label="Target (IP or ASN)"
+              value={bgpTarget}
+              placeholder="8.8.8.8 or AS15169"
+              onChange={(event) => setBgpTarget(event.target.value)}
+            />
+          </div>
+          <Button
+            type="submit"
+            isLoading={bgpStarting}
+            disabled={bgpTarget.trim() === '' || bgpStarting}
+          >
+            Look up route views
+          </Button>
+        </form>
+        {bgpError ? (
+          <p role="alert" className="mt-2 text-label text-status-down">
+            {bgpError}
+          </p>
+        ) : null}
+      </Card>
+      <Card>
+        <p className="mb-2 text-section-title">ASN lookup</p>
+        <p className="mb-3 text-label text-muted">
+          Resolves an ASN to RDAP data with WHOIS fallback. No external HTTP requests by default.
+        </p>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runAsnLookup(event)}>
+          <div className="w-72">
+            <Input
+              label="ASN"
+              value={asnTarget}
+              placeholder="AS15169"
+              onChange={(event) => setAsnTarget(event.target.value)}
+            />
+          </div>
+          <Button
+            type="submit"
+            isLoading={asnStarting}
+            disabled={asnTarget.trim() === '' || asnStarting}
+          >
+            Look up ASN
+          </Button>
+        </form>
+        {asnError ? (
+          <p role="alert" className="mt-2 text-label text-status-down">
+            {asnError}
+          </p>
+        ) : null}
+      </Card>
+      <Card>
+        <p className="mb-2 text-section-title">HE.Net graph links</p>
+        <p className="mb-3 text-label text-muted">
+          Provides validated HE.Net looking-glass and graph link references for the target.
+          No external HTTP requests by default — only static, validated links.
+        </p>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runHeNetGraph(event)}>
+          <div className="w-72">
+            <Input
+              label="Target (IP, hostname, or ASN)"
+              value={heNetTarget}
+              placeholder="8.8.8.8 or AS15169 or example.com"
+              onChange={(event) => setHeNetTarget(event.target.value)}
+            />
+          </div>
+          <Button
+            type="submit"
+            isLoading={heNetStarting}
+            disabled={heNetTarget.trim() === '' || heNetStarting}
+          >
+            Get HE.Net link
+          </Button>
+        </form>
+        {heNetError ? (
+          <p role="alert" className="mt-2 text-label text-status-down">
+            {heNetError}
+          </p>
+        ) : null}
+      </Card>
       <Card>
         <p className="mb-2 text-section-title">Path diagnostics</p>
         <p className="mb-3 text-label text-muted">
@@ -394,7 +829,15 @@ export function ToolsPage() {
           ) : visible.length === 0 ? (
             <p className="text-body text-muted">Nothing matches.</p>
           ) : (
-            <ToolResults tool={activeTool} events={visible} lookupResult={lookupResult} />
+            <ToolResults
+              tool={activeTool}
+              events={visible}
+              lookupResult={lookupResult}
+              macResult={macResult}
+              mxResult={mxResult}
+              sntpResult={sntpResult}
+              portResult={portResult}
+            />
           )}
 
           {runEvents
@@ -412,13 +855,20 @@ export function ToolsPage() {
           {finished ? (
             <div className="mt-3 flex flex-wrap gap-2 text-label">
               <Badge tone={finished.ok === false || finished.reached === false ? 'down' : 'up'}>
-                {finished.tool === 'nslookup'
-                  ? finished.ok
-                    ? 'Resolved'
-                    : 'Lookup failed'
-                  : finished.reached
-                    ? 'Destination reached'
-                    : 'Finished - destination did not answer'}
+                {finished.tool === 'mac_lookup' ||
+                finished.tool === 'mx_lookup' ||
+                finished.tool === 'sntp_lookup' ||
+                finished.tool === 'port_scan'
+                  ? finished.ok === false
+                    ? 'Lookup unavailable'
+                    : 'Scan complete'
+                  : finished.tool === 'nslookup'
+                    ? finished.ok
+                      ? 'Resolved'
+                      : 'Lookup failed'
+                    : finished.reached
+                      ? 'Destination reached'
+                      : 'Finished - destination did not answer'}
               </Badge>
               {finished.sent !== undefined ? (
                 <span className="rounded-full bg-background px-2 py-0.5">sent {finished.sent}</span>

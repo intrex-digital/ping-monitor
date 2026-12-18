@@ -33,3 +33,28 @@ export function startNslookup(address: string): Promise<RunStarted> {
     body: JSON.stringify({ address }),
   })
 }
+
+export function startMacLookup(address: string): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/mac-lookup', {
+    method: 'POST',
+    body: JSON.stringify({ address }),
+  })
+}
+
+export function startMxLookup(domain: string): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/mx-lookup', {
+    method: 'POST',
+    body: JSON.stringify({ domain }),
+  })
+}
+
+export function startSntpLookup(): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/sntp-lookup', { method: 'POST' })
+}
+
+export function startPortScan(target: string): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/port-scan', {
+    method: 'POST',
+    body: JSON.stringify({ target }),
+  })
+}

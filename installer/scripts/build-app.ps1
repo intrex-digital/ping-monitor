@@ -58,6 +58,18 @@ if (-not (Test-Path -LiteralPath (Join-Path $uiDist 'index.html'))) {
     throw "The web UI build produced no index.html in $uiDist"
 }
 
+Write-Host 'Refreshing the IEEE OUI registry'
+# The build script keeps the checked-in bundle if IEEE is unreachable, so an offline build still works.
+Push-Location $backend
+$ErrorActionPreference = 'Continue'
+& $Python -m scripts.build_oui_data 2>&1 | ForEach-Object { Write-Host $_ }
+$ouiExit = $LASTEXITCODE
+Pop-Location
+$ErrorActionPreference = 'Stop'
+if ($ouiExit -ne 0) {
+    throw "The OUI data build failed with exit code $ouiExit"
+}
+
 Write-Host 'Packaging the application'
 $ErrorActionPreference = 'Continue'
 
@@ -72,6 +84,7 @@ $ErrorActionPreference = 'Continue'
     --paths $backend `
     --add-data "$uiDist;static" `
     --add-data "$backend\migrations;migrations" `
+    --add-data "$backend\app\data;data" `
     --exclude-module tkinter `
     --exclude-module mypy `
     --exclude-module pytest `
