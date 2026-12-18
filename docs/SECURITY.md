@@ -140,7 +140,7 @@ is longer than its column is rejected with a reason rather than truncated or cra
 - Services run as `LocalService` and `NetworkService`, never `LocalSystem`.
 - Standard users cannot modify program files, configuration or database files.
 - Quote service paths.
-- The firewall rule opens only the web port, on private and domain networks.
+- The firewall rule opens only the web port across all profiles (`domain`, `private`, `public`) when listening on a non-loopback address (ADR-050), and is omitted when listening on `127.0.0.1` only.
 
 ## Dependencies and Releases
 

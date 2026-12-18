@@ -2,6 +2,11 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.3] - 2026-12-18
+
+### Fixed
+- **Windows Firewall Network Access (`ADR-050`)**: Changed the inbound `PingMonitor` firewall rule added by `installer/scripts/install-service.ps1` from `profile=domain,private` to `profile=any` (`Domain`, `Private`, `Public`) when configured with a non-loopback address so same-network devices can reach the dashboard even on Windows networks defaulting to the `Public` profile. Loopback-only (`127.0.0.1`) installs still keep the port closed.
+
 ## [1.9.2] - 2026-12-18
 
 ### Improved

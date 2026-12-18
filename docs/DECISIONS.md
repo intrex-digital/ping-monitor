@@ -540,3 +540,16 @@ off, with every transition audited.
 **Consequences:** Operators can pause and resume all background monitoring directly from the top bar
 without losing access to the web console. `/healthz` reports the actual engine state (`degraded` while
 monitoring is stopped).
+
+## ADR-050: Open inbound web port across all Windows Firewall profiles
+**Status:** Accepted (18 December 2026)
+**Context:** When installing PingMonitor with a non-loopback listen address (`0.0.0.0` or a LAN IP), the
+installer previously added an inbound firewall rule with `profile=domain,private`. On Windows 10/11,
+many Wi-Fi and Ethernet adapters default to the `Public` network category, so same-network peers were
+blocked until the user disabled Windows Firewall or changed the adapter category.
+**Decision:** In `installer/scripts/install-service.ps1`, keep skipping the firewall rule for loopback-only
+installs (`127.0.0.1`), and for LAN/all-interface installs open only inbound TCP on the configured web
+port with `profile=any` (`Domain`, `Private`, `Public`).
+**Consequences:** Devices on the same network can reach the HTTPS dashboard immediately after
+installation without disabling Windows Firewall, while only the configured web port is exposed and
+loopback-only installs remain closed.

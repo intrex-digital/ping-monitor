@@ -239,8 +239,8 @@ try {
             # would only widen the surface the person deliberately narrowed.
             Write-Host 'The dashboard listens on loopback only, so no firewall rule is needed.'
         } else {
-            Write-Host "Opening the firewall for port $Port"
-            & netsh.exe advfirewall firewall add rule name="PingMonitor" dir=in action=allow protocol=TCP localport=$Port profile=domain,private | Out-Null
+            Write-Host "Opening the firewall for port $Port (domain, private and public profiles)"
+            & netsh.exe advfirewall firewall add rule name="PingMonitor" dir=in action=allow protocol=TCP localport=$Port profile=any | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Could not add the firewall rule (exit code $LASTEXITCODE)" }
         }
     }
