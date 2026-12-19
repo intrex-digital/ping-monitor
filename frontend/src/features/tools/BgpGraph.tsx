@@ -230,10 +230,13 @@ export function BgpGraph({
 }) {
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all')
   const [selectedId, setSelectedId] = useState<string>(graph.root_asn)
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [zoom, setZoom] = useState(1)
 
   const layout = useMemo(() => layoutGraph(graph, roleFilter), [graph, roleFilter])
   const selectedNode = layout.nodeById.get(selectedId) ?? layout.nodeById.get(graph.root_asn) ?? null
+  const hoveredNode = hoveredId ? (layout.nodeById.get(hoveredId) ?? null) : null
+  const activeHighlightNode = hoveredNode ?? selectedNode
 
   const visibleEdges = useMemo(
     () =>
@@ -335,137 +338,184 @@ export function BgpGraph({
       </div>
 
       <div className="overflow-auto rounded-control border border-border bg-background/40 p-2">
-        <svg
-          role="img"
-          aria-label={`BGP propagation graph for ${graph.root_asn} (${graph.af})`}
-          width={Math.round(layout.width * zoom)}
-          height={Math.round(layout.height * zoom)}
-          viewBox={`0 0 ${String(layout.width)} ${String(layout.height)}`}
-          className="block min-w-full"
+        <div
+          className="relative"
+          style={{
+            width: `${String(Math.round(layout.width * zoom))}px`,
+            height: `${String(Math.round(layout.height * zoom))}px`,
+            minWidth: '100%',
+          }}
         >
-          <defs>
-            <marker
-              id="bgp-arrow-upstream"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb" />
-            </marker>
-            <marker
-              id="bgp-arrow-downstream"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#059669" />
-            </marker>
-          </defs>
+          <svg
+            role="img"
+            aria-label={`BGP propagation graph for ${graph.root_asn} (${graph.af})`}
+            width={Math.round(layout.width * zoom)}
+            height={Math.round(layout.height * zoom)}
+            viewBox={`0 0 ${String(layout.width)} ${String(layout.height)}`}
+            className="block min-w-full"
+          >
+            <defs>
+              <marker
+                id="bgp-arrow-upstream"
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb" />
+              </marker>
+              <marker
+                id="bgp-arrow-downstream"
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#059669" />
+              </marker>
+            </defs>
 
-          <g>
-            {visibleEdges.map((edge, idx) => {
-              const from = layout.nodeById.get(edge.from)
-              const to = layout.nodeById.get(edge.to)
-              if (!from || !to) return null
-              const style = ROLE_STYLES[edge.role]
-              const isHighlighted =
-                selectedNode !== null &&
-                (selectedNode.role === 'target' ||
-                  edge.from === selectedNode.id ||
-                  edge.to === selectedNode.id)
-              const strokeWidth = Math.min(3.5, Math.max(1.2, ((edge.peers ?? 1) / 100) * 1.8 + 1.2))
-              return (
-                <path
-                  key={`${edge.from}-${edge.to}-${String(idx)}`}
-                  d={edgePath(from, to, edge.role)}
-                  fill="none"
-                  stroke={style.edge}
-                  strokeWidth={strokeWidth}
-                  strokeDasharray={edge.role === 'peer' ? '5 4' : undefined}
-                  opacity={isHighlighted ? 0.78 : 0.2}
-                  markerEnd={
-                    edge.role === 'upstream'
-                      ? 'url(#bgp-arrow-upstream)'
-                      : edge.role === 'downstream'
-                        ? 'url(#bgp-arrow-downstream)'
-                        : undefined
-                  }
-                />
-              )
-            })}
-          </g>
-
-          <g>
-            {layout.nodes.map((node) => {
-              const style = ROLE_STYLES[node.role]
-              const selected = selectedId === node.id
-              const rx = node.role === 'target' ? 12 : 8
-              return (
-                <g
-                  key={node.id}
-                  transform={`translate(${String(node.x)}, ${String(node.y)})`}
-                  className="cursor-pointer"
-                  onClick={() => setSelectedId(node.id)}
-                >
-                  <rect
-                    x={-node.width / 2}
-                    y={-node.height / 2}
-                    width={node.width}
-                    height={node.height}
-                    rx={rx}
-                    fill={style.fill}
-                    stroke={selected ? '#f59e0b' : style.stroke}
-                    strokeWidth={selected ? 3 : node.role === 'target' ? 2.5 : 1.5}
+            <g>
+              {visibleEdges.map((edge, idx) => {
+                const from = layout.nodeById.get(edge.from)
+                const to = layout.nodeById.get(edge.to)
+                if (!from || !to) return null
+                const style = ROLE_STYLES[edge.role]
+                const isHighlighted =
+                  activeHighlightNode !== null &&
+                  (activeHighlightNode.role === 'target' ||
+                    edge.from === activeHighlightNode.id ||
+                    edge.to === activeHighlightNode.id)
+                const strokeWidth = Math.min(3.5, Math.max(1.2, ((edge.peers ?? 1) / 100) * 1.8 + 1.2))
+                return (
+                  <path
+                    key={`${edge.from}-${edge.to}-${String(idx)}`}
+                    d={edgePath(from, to, edge.role)}
+                    fill="none"
+                    stroke={style.edge}
+                    strokeWidth={strokeWidth}
+                    strokeDasharray={edge.role === 'peer' ? '5 4' : undefined}
+                    opacity={isHighlighted ? 0.78 : 0.2}
+                    markerEnd={
+                      edge.role === 'upstream'
+                        ? 'url(#bgp-arrow-upstream)'
+                        : edge.role === 'downstream'
+                          ? 'url(#bgp-arrow-downstream)'
+                          : undefined
+                    }
                   />
-                  <text
-                    textAnchor="middle"
-                    y={node.role === 'target' ? -6 : node.label && node.label !== node.asn ? -3 : 4}
-                    fontSize={node.role === 'target' ? 14 : 11}
-                    fontWeight={700}
-                    fontFamily="var(--font-mono, monospace)"
-                    fill={style.text}
+                )
+              })}
+            </g>
+
+            <g>
+              {layout.nodes.map((node) => {
+                const style = ROLE_STYLES[node.role]
+                const selected = selectedId === node.id
+                const hovered = hoveredId === node.id
+                const rx = node.role === 'target' ? 12 : 8
+                const descText =
+                  node.description ?? (node.label && node.label !== node.asn ? node.label : null)
+                return (
+                  <g
+                    key={node.id}
+                    transform={`translate(${String(node.x)}, ${String(node.y)})`}
+                    className="cursor-pointer outline-none"
+                    tabIndex={0}
+                    role="button"
+                    aria-label={descText ? `${node.asn} — ${descText}` : node.asn}
+                    onClick={() => setSelectedId(node.id)}
+                    onMouseEnter={() => setHoveredId(node.id)}
+                    onMouseLeave={() => setHoveredId((prev) => (prev === node.id ? null : prev))}
+                    onFocus={() => setHoveredId(node.id)}
+                    onBlur={() => setHoveredId((prev) => (prev === node.id ? null : prev))}
                   >
-                    {node.asn}
-                  </text>
-                  {node.role === 'target' ? (
+                    <title>{descText ? `${node.asn} — ${descText}` : node.asn}</title>
+                    <rect
+                      x={-node.width / 2}
+                      y={-node.height / 2}
+                      width={node.width}
+                      height={node.height}
+                      rx={rx}
+                      fill={style.fill}
+                      stroke={selected || hovered ? '#f59e0b' : style.stroke}
+                      strokeWidth={selected || hovered ? 3 : node.role === 'target' ? 2.5 : 1.5}
+                    />
                     <text
                       textAnchor="middle"
-                      y={14}
-                      fontSize={11}
-                      fill="rgba(255,255,255,0.9)"
+                      y={node.role === 'target' ? -6 : descText ? -3 : 4}
+                      fontSize={node.role === 'target' ? 14 : 11}
+                      fontWeight={700}
+                      fontFamily="var(--font-mono, monospace)"
+                      fill={style.text}
                     >
-                      {truncateLabel(node.label || graph.af, 20)}
+                      {node.asn}
                     </text>
-                  ) : node.label && node.label !== node.asn ? (
-                    <text
-                      textAnchor="middle"
-                      y={11}
-                      fontSize={9.5}
-                      fill="var(--color-muted)"
-                    >
-                      {truncateLabel(node.label, 16)}
-                    </text>
-                  ) : (
-                    <text
-                      textAnchor="middle"
-                      y={11}
-                      fontSize={9.5}
-                      fill="var(--color-muted)"
-                    >
-                      {node.peers !== undefined ? `${String(node.peers)} peers` : node.role}
-                    </text>
-                  )}
-                </g>
-              )
-            })}
-          </g>
-        </svg>
+                    {node.role === 'target' ? (
+                      <text
+                        textAnchor="middle"
+                        y={14}
+                        fontSize={11}
+                        fill="rgba(255,255,255,0.9)"
+                      >
+                        {truncateLabel(descText || graph.af, 20)}
+                      </text>
+                    ) : descText ? (
+                      <text
+                        textAnchor="middle"
+                        y={11}
+                        fontSize={9.5}
+                        fill="var(--color-muted)"
+                      >
+                        {truncateLabel(descText, 16)}
+                      </text>
+                    ) : (
+                      <text
+                        textAnchor="middle"
+                        y={11}
+                        fontSize={9.5}
+                        fill="var(--color-muted)"
+                      >
+                        {node.peers !== undefined ? `${String(node.peers)} peers` : node.role}
+                      </text>
+                    )}
+                  </g>
+                )
+              })}
+            </g>
+          </svg>
+
+          {hoveredNode ? (
+            <div
+              role="tooltip"
+              className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-control border border-border bg-surface px-2.5 py-1.5 text-label shadow-md"
+              style={{
+                left: `${String((hoveredNode.x / layout.width) * 100)}%`,
+                top: `${String(Math.max(4, ((hoveredNode.y - hoveredNode.height / 2) / layout.height) * 100 - 10))}%`,
+              }}
+            >
+              <div className="flex items-center gap-1.5 font-mono font-semibold text-ink">
+                <span>{hoveredNode.asn}</span>
+                <Badge tone={ROLE_STYLES[hoveredNode.role].tone}>
+                  {ROLE_STYLES[hoveredNode.role].label}
+                </Badge>
+              </div>
+              <p className="mt-0.5 max-w-60 truncate text-ink">
+                {hoveredNode.description ??
+                  (hoveredNode.label && hoveredNode.label !== hoveredNode.asn
+                    ? hoveredNode.label
+                    : 'No description available')}
+              </p>
+              {hoveredNode.peers !== undefined ? (
+                <p className="text-[11px] text-muted">{hoveredNode.peers} peers</p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {selectedNode ? (

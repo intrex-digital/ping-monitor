@@ -168,3 +168,38 @@ def test_bgp_graph_builds_full_adjacency_graph_from_ripestat() -> None:
     assert isinstance(v6_summary, dict)
     assert v6_summary["downstreams"] == 0
     assert v6_summary["total"] == 2
+    assert v6_result.rows[0]["description"] == "GOOGLE"
+
+
+def test_bgp_prefixes_and_peers_include_descriptions() -> None:
+    def fake_fetch(url: str, **_kwargs: Any) -> TextResponse:
+        if "as-overview" in url:
+            return TextResponse(
+                source="http",
+                endpoint=url,
+                body=json.dumps({"data": {"holder": "GOOGLE"}}).encode("utf-8"),
+                status_code=200,
+            )
+        if "/rib/peers" in url:
+            return TextResponse(
+                source="http",
+                endpoint=url,
+                body=json.dumps({"peers": [{"asn": 3356, "country": "US"}]}).encode("utf-8"),
+                status_code=200,
+            )
+        return TextResponse(
+            source="http",
+            endpoint=url,
+            body=json.dumps({"prefixes": [{"prefix": "8.8.8.0/24", "rpki": "valid"}]}).encode(
+                "utf-8"
+            ),
+            status_code=200,
+        )
+
+    cache: TtlCache[object] = TtlCache()
+    prefix_res = query_bgp_info("AS15169", "prefix4", fetch=fake_fetch, cache=cache)
+    assert prefix_res.rows[0]["description"] == "GOOGLE"
+
+    peer_res = query_bgp_info("AS15169", "peer4", fetch=fake_fetch, cache=cache)
+    assert peer_res.rows[0]["peer_asn"] == "AS3356"
+    assert peer_res.rows[0]["description"] == "GOOGLE"

@@ -61,6 +61,7 @@ export interface BgpGraphNode {
   readonly id: string
   readonly asn: string
   readonly label: string
+  readonly description?: string | null
   readonly role: BgpNodeRole
   readonly power?: number
   readonly peers?: number

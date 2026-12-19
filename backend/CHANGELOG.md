@@ -2,6 +2,12 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.6] - 2026-12-19
+
+### Improved
+- **BGP Prefixes & Peers Descriptions (`bgp.py`, `ToolResults.tsx`)**: Added ASN description extraction and cached RIPEstat `as-overview` enrichment for **Prefixes** (`prefix4`/`prefix6`), **Peers** (`peer4`/`peer6`), and **Graph Neighbours** (`graph4`/`graph6`) tables, displaying a dedicated **Description** column.
+- **BGP Graph Hover Tooltip (`BgpGraph.tsx`)**: Hovering or focusing any ASN node in the BGP propagation graph now highlights connected edges and displays a tooltip with the **ASN**, **Role**, **Description**, and peer count.
+
 ## [1.9.5] - 2026-12-19
 
 ### Added

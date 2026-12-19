@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -120,17 +121,32 @@ def _extract_prefix_rows(payload: Any, *, af: int) -> tuple[dict[str, object], .
     rows: list[dict[str, object]] = []
     for item in items[:50]:
         if isinstance(item, str):
-            rows.append({"prefix": clean_text(item, 64), "af": f"IPv{af}"})
+            rows.append(
+                {
+                    "prefix": clean_text(item, 64),
+                    "af": f"IPv{af}",
+                    "description": None,
+                }
+            )
         elif isinstance(item, dict):
             prefix = item.get("prefix") or item.get("cidr") or item.get("network")
             if not prefix:
                 continue
+            desc = (
+                item.get("description")
+                or item.get("desc")
+                or item.get("name")
+                or item.get("org")
+                or item.get("holder")
+                or ""
+            )
             rows.append(
                 {
                     "prefix": clean_text(str(prefix), 64),
                     "af": f"IPv{af}",
                     "origin": clean_text(str(item.get("origin") or item.get("asn") or ""), 24)
                     or None,
+                    "description": clean_text(str(desc), 140) or None,
                     "rpki": clean_text(str(item.get("rpki") or item.get("roa_status") or ""), 32)
                     or None,
                 }
@@ -157,20 +173,158 @@ def _extract_peer_rows(payload: Any, *, af: int) -> tuple[dict[str, object], ...
     rows: list[dict[str, object]] = []
     for item in items[:50]:
         if isinstance(item, (int, str)):
-            rows.append({"peer_asn": f"AS{str(item).lstrip('ASas')}", "af": f"IPv{af}"})
+            rows.append(
+                {
+                    "peer_asn": f"AS{str(item).lstrip('ASas')}",
+                    "af": f"IPv{af}",
+                    "description": None,
+                }
+            )
         elif isinstance(item, dict):
             peer = item.get("asn") or item.get("peer_asn") or item.get("adjacent_asn")
             if peer is None:
                 continue
+            name = clean_text(str(item.get("name") or item.get("org") or ""), 120) or None
+            desc_raw = (
+                item.get("description")
+                or item.get("desc")
+                or item.get("as_name")
+                or item.get("holder")
+                or item.get("name")
+                or item.get("org")
+                or ""
+            )
+            description = clean_text(str(desc_raw), 140) or name
             rows.append(
                 {
                     "peer_asn": f"AS{str(peer).lstrip('ASas')}",
                     "af": f"IPv{af}",
-                    "name": clean_text(str(item.get("name") or item.get("org") or ""), 120) or None,
+                    "name": name,
+                    "description": description,
                     "country": clean_text(str(item.get("country") or ""), 16) or None,
                 }
             )
     return tuple(rows)
+
+
+def _lookup_asn_description(
+    asn: int,
+    *,
+    fetch: HttpFetcher,
+    cache: TtlCache[object],
+    max_ttl: int,
+) -> str | None:
+    cache_key = f"asn_desc:{asn}"
+    cached = cache.get(cache_key)
+    if isinstance(cached, str):
+        return cached or None
+    try:
+        overview = _fetch_ripestat_json(
+            RIPESTAT_OVERVIEW_URL,
+            params={"resource": f"AS{asn}"},
+            fetch=fetch,
+        )
+    except (LookupTransportError, LookupResponseError):
+        return None
+    holder = overview.get("holder")
+    desc = clean_text(holder.strip(), 140) if isinstance(holder, str) and holder.strip() else ""
+    if max_ttl > 0:
+        cache.set(cache_key, desc, max_ttl)
+    return desc or None
+
+
+def _lookup_asn_descriptions(
+    asns: list[int],
+    *,
+    fetch: HttpFetcher,
+    cache: TtlCache[object],
+    max_ttl: int,
+    limit: int = 25,
+) -> dict[int, str]:
+    unique: list[int] = []
+    for num in asns:
+        if num > 0 and num not in unique:
+            unique.append(num)
+        if len(unique) >= limit:
+            break
+    if not unique:
+        return {}
+    workers = min(len(unique), 6)
+    results: dict[int, str] = {}
+    if workers <= 1:
+        for num in unique:
+            desc = _lookup_asn_description(num, fetch=fetch, cache=cache, max_ttl=max_ttl)
+            if desc:
+                results[num] = desc
+        return results
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        fetched = list(
+            pool.map(
+                lambda num: (
+                    num,
+                    _lookup_asn_description(num, fetch=fetch, cache=cache, max_ttl=max_ttl),
+                ),
+                unique,
+            )
+        )
+    for num, desc in fetched:
+        if desc:
+            results[num] = desc
+    return results
+
+
+def _enrich_routeviews_descriptions(
+    asn: int,
+    view: Literal["prefix4", "prefix6", "peer4", "peer6"],
+    rows: tuple[dict[str, object], ...],
+    *,
+    fetch: HttpFetcher,
+    cache: TtlCache[object],
+    max_ttl: int,
+) -> tuple[dict[str, object], ...]:
+    if not rows:
+        return rows
+    if view.startswith("prefix"):
+        missing_origins: list[int] = [asn]
+        for row in rows:
+            if not row.get("description") and row.get("origin"):
+                num = _safe_int(str(row["origin"]).lstrip("ASas"))
+                if num > 0:
+                    missing_origins.append(num)
+        if not any(not row.get("description") for row in rows):
+            return rows
+        descs = _lookup_asn_descriptions(
+            missing_origins, fetch=fetch, cache=cache, max_ttl=max_ttl
+        )
+        enriched: list[dict[str, object]] = []
+        for row in rows:
+            if row.get("description"):
+                enriched.append(row)
+                continue
+            origin_num = _safe_int(str(row.get("origin") or asn).lstrip("ASas")) or asn
+            desc = descs.get(origin_num) or descs.get(asn)
+            enriched.append({**row, "description": desc})
+        return tuple(enriched)
+
+    missing_peers = [
+        _safe_int(str(row.get("peer_asn") or "").lstrip("ASas"))
+        for row in rows
+        if not row.get("description")
+    ]
+    if not missing_peers:
+        return rows
+    descs = _lookup_asn_descriptions(missing_peers, fetch=fetch, cache=cache, max_ttl=max_ttl)
+    if not descs:
+        return rows
+    enriched_peers: list[dict[str, object]] = []
+    for row in rows:
+        if row.get("description"):
+            enriched_peers.append(row)
+            continue
+        peer_num = _safe_int(str(row.get("peer_asn") or "").lstrip("ASas"))
+        desc = descs.get(peer_num)
+        enriched_peers.append({**row, "name": row.get("name") or desc, "description": desc})
+    return tuple(enriched_peers)
 
 
 def query_routeviews(
@@ -182,11 +336,12 @@ def query_routeviews(
     cache: TtlCache[object] | None = None,
     max_ttl: int = DEFAULT_BGP_TTL_S,
     retry_delay_s: float = 1.0,
+    enrich_descriptions: bool = False,
 ) -> BgpInfoResult:
     """Query RouteViews JSON API for IPv4/IPv6 prefixes or peers."""
     af = 4 if view.endswith("4") else 6
     active_cache = cache if cache is not None else TtlCache[object]()
-    cache_key = f"routeviews:{view}:{asn}"
+    cache_key = f"routeviews:{view}:{asn}:{'desc' if enrich_descriptions else 'raw'}"
     cached = active_cache.get(cache_key)
     if isinstance(cached, BgpInfoResult):
         return BgpInfoResult(
@@ -230,6 +385,10 @@ def query_routeviews(
         if view.startswith("prefix")
         else _extract_peer_rows(payload, af=af)
     )
+    if enrich_descriptions:
+        rows = _enrich_routeviews_descriptions(
+            asn, view, rows, fetch=fetch, cache=active_cache, max_ttl=max_ttl
+        )
     kind_label = "prefix" if view.startswith("prefix") else "peer"
     result = BgpInfoResult(
         asn=asn,
@@ -331,6 +490,7 @@ def _build_graph_payload(
             "id": root_id,
             "asn": root_id,
             "label": root_label or root_id,
+            "description": root_label if root_label and root_label != root_id else None,
             "role": "target",
             "power": 0,
             "peers": total_up + total_peer + total_down,
@@ -342,12 +502,14 @@ def _build_graph_payload(
     for role in ("upstream", "peer", "downstream"):
         for item in role_buckets[role][:max_per_role]:
             node_id = str(item["asn"])
-            label = str(item["name"]) if item.get("name") else node_id
+            desc = str(item["name"]) if item.get("name") else None
+            label = desc or node_id
             nodes.append(
                 {
                     "id": node_id,
                     "asn": node_id,
                     "label": label,
+                    "description": desc,
                     "role": role,
                     "power": item["power"],
                     "peers": item["peers"],
@@ -391,6 +553,7 @@ def _build_graph_payload(
                     "role": role,
                     "af": f"IPv{af}",
                     "name": item.get("name"),
+                    "description": item.get("name"),
                     "peers": item["peers"],
                     "power": item["power"],
                 }
@@ -470,6 +633,33 @@ def query_bgp_graph(
         if not isinstance(raw_neighbours, list):
             raise LookupResponseError("RIPEstat reply did not include neighbours")
         graph, rows = _build_graph_payload(asn, af, root_label, raw_neighbours)
+        missing_asns = [
+            _safe_int(str(node.get("asn") or "").lstrip("ASas"))
+            for node in graph["nodes"]  # type: ignore[attr-defined]
+            if node.get("role") != "target" and not node.get("description")
+        ]
+        if missing_asns:
+            descs = _lookup_asn_descriptions(
+                missing_asns, fetch=fetch, cache=active_cache, max_ttl=max_ttl
+            )
+            if descs:
+                for node in graph["nodes"]:  # type: ignore[attr-defined]
+                    if node.get("role") == "target":
+                        continue
+                    num = _safe_int(str(node.get("asn") or "").lstrip("ASas"))
+                    if num in descs and not node.get("description"):
+                        node["description"] = descs[num]
+                        node["label"] = descs[num]
+                rows = tuple(
+                    {
+                        **row,
+                        "name": row.get("name")
+                        or descs.get(_safe_int(str(row.get("peer_asn") or "").lstrip("ASas"))),
+                        "description": row.get("description")
+                        or descs.get(_safe_int(str(row.get("peer_asn") or "").lstrip("ASas"))),
+                    }
+                    for row in rows
+                )
         summary = graph["summary"]
         total = _safe_int(summary.get("total")) if isinstance(summary, dict) else len(rows)
         result = BgpInfoResult(
@@ -584,6 +774,7 @@ def query_bgp_info(
             cache=cache,
             max_ttl=max_ttl,
             retry_delay_s=retry_delay_s,
+            enrich_descriptions=True,
         )
 
     rdap = lookup_asn_rdap(

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { ToolResults } from '@/features/tools/ToolResults'
@@ -374,5 +374,62 @@ describe('ToolResults', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Upstreams (1)')).toBeInTheDocument()
     expect(screen.getByText('Peers (1)')).toBeInTheDocument()
+
+    const upstreamNode = screen.getByRole('button', { name: /AS3356/i })
+    fireEvent.mouseEnter(upstreamNode)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('AS3356')
+  })
+
+  it('renders description column in BGP prefixes and peers tables', () => {
+    const { rerender } = render(
+      <ToolResults
+        tool="bgp_info"
+        events={[]}
+        lookupResult={undefined}
+        bgpResult={event({
+          tool: 'bgp_info',
+          event: 'result',
+          asn: 'AS15169',
+          view: 'prefix4',
+          rows: [
+            {
+              prefix: '8.8.8.0/24',
+              af: 'IPv4',
+              origin: 'AS15169',
+              description: 'GOOGLE',
+              rpki: 'valid',
+            },
+          ],
+        })}
+      />,
+    )
+
+    expect(screen.getByText('Description')).toBeInTheDocument()
+    expect(screen.getByText('GOOGLE')).toBeInTheDocument()
+
+    rerender(
+      <ToolResults
+        tool="bgp_info"
+        events={[]}
+        lookupResult={undefined}
+        bgpResult={event({
+          tool: 'bgp_info',
+          event: 'result',
+          asn: 'AS15169',
+          view: 'peer4',
+          rows: [
+            {
+              peer_asn: 'AS3356',
+              af: 'IPv4',
+              description: 'LEVEL3',
+              country: 'US',
+            },
+          ],
+        })}
+      />,
+    )
+
+    expect(screen.getByText('Description')).toBeInTheDocument()
+    expect(screen.getByText('LEVEL3')).toBeInTheDocument()
   })
 })

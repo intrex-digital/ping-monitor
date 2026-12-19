@@ -1022,7 +1022,7 @@ function BgpInfoTable({
           {rows.length > 0 ? (
             <TableShell
               caption="BGP graph neighbours"
-              headings={['Neighbour ASN', 'Role', 'Family', 'Peers', 'Power']}
+              headings={['Neighbour ASN', 'Description', 'Role', 'Family', 'Peers', 'Power']}
             >
               {rows.map((row, index) => (
                 <tr
@@ -1035,6 +1035,7 @@ function BgpInfoTable({
                       <PivotButton label="Graph" onClick={() => onSelectAsn(String(row.peer_asn))} />
                     ) : null}
                   </Cell>
+                  <Cell>{String(row.description ?? row.name ?? '-')}</Cell>
                   <Cell>
                     <Badge
                       tone={
@@ -1091,10 +1092,10 @@ function BgpInfoTable({
     return (
       <TableShell
         caption="BGP originated prefixes"
-        headings={['Prefix', 'Family', 'Origin', 'RPKI']}
+        headings={['Prefix', 'Family', 'Origin', 'Description', 'RPKI']}
       >
         {rows.length === 0 ? (
-          <EmptyRow columns={4} text={event?.error ?? event?.detail ?? 'No prefixes returned.'} />
+          <EmptyRow columns={5} text={event?.error ?? event?.detail ?? 'No prefixes returned.'} />
         ) : (
           rows.map((row, index) => (
             <tr
@@ -1104,6 +1105,7 @@ function BgpInfoTable({
               <Cell mono>{String(row.prefix ?? '-')}</Cell>
               <Cell>{String(row.af ?? '-')}</Cell>
               <Cell mono>{String(row.origin ?? '-')}</Cell>
+              <Cell>{String(row.description ?? '-')}</Cell>
               <Cell>{String(row.rpki ?? '-')}</Cell>
             </tr>
           ))
@@ -1114,7 +1116,7 @@ function BgpInfoTable({
 
   if (view === 'peer4' || view === 'peer6') {
     return (
-      <TableShell caption="BGP peers" headings={['Peer ASN', 'Family', 'Name', 'Country']}>
+      <TableShell caption="BGP peers" headings={['Peer ASN', 'Family', 'Description', 'Country']}>
         {rows.length === 0 ? (
           <EmptyRow columns={4} text={event?.error ?? event?.detail ?? 'No peers returned.'} />
         ) : (
@@ -1130,7 +1132,7 @@ function BgpInfoTable({
                 ) : null}
               </Cell>
               <Cell>{String(row.af ?? '-')}</Cell>
-              <Cell>{String(row.name ?? '-')}</Cell>
+              <Cell>{String(row.description ?? row.name ?? '-')}</Cell>
               <Cell>{String(row.country ?? '-')}</Cell>
             </tr>
           ))
