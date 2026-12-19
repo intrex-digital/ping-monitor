@@ -98,6 +98,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                     port_scan_remote=stored.port_scan_remote,
                     sntp_server=stored.sntp_server,
                     dns_resolver=stored.dns_resolver,
+                    dns_resolver_secondary=stored.dns_resolver_secondary,
                 )
 
     try:

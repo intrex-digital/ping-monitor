@@ -22,7 +22,14 @@ from app.network.lookup.bgp import (
     validate_bgp_view,
 )
 from app.network.lookup.cache import TtlCache
-from app.network.lookup.dns_rr import DnsResponseError, MxLookup, query_mx
+from app.network.lookup.dns_rr import (
+    DnsLookup,
+    DnsResponseError,
+    MxLookup,
+    query_dns,
+    query_mx,
+    validate_dns_record_type,
+)
 from app.network.lookup.errors import (
     LookupDisabledError,
     LookupRateLimitError,
@@ -39,7 +46,12 @@ from app.network.lookup.rdap import (
     lookup_ip_rdap,
 )
 from app.network.lookup.results import LookupResult, SourceStatus
-from app.network.lookup.sntp import SntpLookup, query_sntp
+from app.network.lookup.sntp import (
+    SntpLookup,
+    query_sntp,
+    query_sntp_pool,
+    validate_ntp_organization,
+)
 from app.network.lookup.validation import (
     InvalidLookupInputError,
     classify_address,
@@ -563,11 +575,21 @@ class IpLookupRunner:
         audit_lookup("ip_lookup", client=client, target=target, outcome=outcome, reason=message)
 
 
-QueryMx = Callable[[str, str | None], MxLookup]
+QueryMx = Callable[..., MxLookup]
+
+
+def _resolver_scope(resolver: str | None) -> str:
+    if not resolver or not resolver.strip():
+        return "external"
+    try:
+        address = classify_address(resolver.strip())
+    except InvalidLookupInputError:
+        return "external"
+    return "local" if is_local_scope(address) else "external"
 
 
 class MxLookupRunner:
-    """Resolve MX records with a bounded DNS client and a TTL cache."""
+    """Resolve MX records with a bounded DNS client, secondary fallback, and a TTL cache."""
 
     def __init__(
         self,
@@ -577,6 +599,7 @@ class MxLookupRunner:
         query: QueryMx = query_mx,
         cache: TtlCache[MxLookup] | None = None,
         resolver: str | None = None,
+        fallback_resolver: str | None = None,
         timeout: float = 3.0,
         max_ttl: int = 3600,
     ) -> None:
@@ -584,18 +607,27 @@ class MxLookupRunner:
         self._limiter = limiter
         self._query = query
         self._cache = cache if cache is not None else TtlCache[MxLookup]()
-        self._resolver = resolver
+        self._resolver = resolver.strip() if resolver and resolver.strip() else None
+        self._fallback_resolver = (
+            fallback_resolver.strip() if fallback_resolver and fallback_resolver.strip() else None
+        )
         self._timeout = timeout
         self._max_ttl = max_ttl
 
     def _scope(self) -> str:
-        if self._resolver is None:
+        primary_scope = _resolver_scope(self._resolver)
+        if primary_scope == "external":
             return "external"
-        try:
-            address = classify_address(self._resolver)
-        except InvalidLookupInputError:
-            return "external"
-        return "local" if is_local_scope(address) else "external"
+        if self._fallback_resolver is not None:
+            return _resolver_scope(self._fallback_resolver)
+        return "local"
+
+    def _run_query(self, target: str) -> MxLookup:
+        if self._fallback_resolver is not None:
+            return self._query(
+                target, self._resolver, fallback_resolver=self._fallback_resolver
+            )
+        return self._query(target, self._resolver)
 
     async def run(self, run_id: str, domain: str, client: str, emit: Emit) -> None:
         started = time.monotonic()
@@ -616,14 +648,17 @@ class MxLookupRunner:
             self._refused(run_id, target, client, str(error), emit, started)
             return
 
-        key = f"mx:{target}:{self._resolver or 'system'}"
+        resolver_key = "|".join(
+            part for part in (self._resolver, self._fallback_resolver) if part
+        )
+        key = f"mx:{target}:{resolver_key or 'system'}"
         cached = self._cache.get(key)
         if cached is not None:
             lookup = cached
             from_cache = True
         else:
             try:
-                lookup = await asyncio.to_thread(self._query, target, self._resolver)
+                lookup = await asyncio.to_thread(self._run_query, target)
             except (LookupTransportError, DnsResponseError, LookupResponseError) as error:
                 self._refused(run_id, target, client, str(error), emit, started)
                 return
@@ -636,10 +671,15 @@ class MxLookupRunner:
             {"preference": record.preference, "exchange": record.exchange, "ttl": record.ttl}
             for record in lookup.records
         ]
+        fallback_note = " (fallback resolver used)" if lookup.fallback_used else ""
         detail = (
             lookup.error
             if lookup.error is not None
-            else (f"{len(records)} mail exchanger(s)" if records else "No MX records")
+            else (
+                f"{len(records)} mail exchanger(s){fallback_note}"
+                if records
+                else f"No MX records{fallback_note}"
+            )
         )
         emit(
             {
@@ -648,6 +688,8 @@ class MxLookupRunner:
                 "event": "result",
                 "query": target,
                 "resolver": lookup.resolver,
+                "resolvers_tried": list(lookup.resolvers_tried),
+                "fallback_used": lookup.fallback_used,
                 "records": records,
                 "lookup_ms": lookup.duration_ms,
                 "error": lookup.error,
@@ -724,11 +766,258 @@ class MxLookupRunner:
         audit_lookup("mx_lookup", client=client, target=target, outcome="refused", reason=message)
 
 
+QueryDns = Callable[..., DnsLookup]
+
+
+class DnsLookupRunner:
+    """Resolve DNS records (A, AAAA, MX, NS, TXT, CNAME, SOA, PTR, SRV, CAA, or ALL)."""
+
+    def __init__(
+        self,
+        policy: LookupPolicy,
+        limiter: LookupRateLimiter,
+        *,
+        query: QueryDns = query_dns,
+        cache: TtlCache[DnsLookup] | None = None,
+        resolver: str | None = None,
+        fallback_resolver: str | None = None,
+        timeout: float = 3.0,
+        max_ttl: int = 3600,
+    ) -> None:
+        self._policy = policy
+        self._limiter = limiter
+        self._query = query
+        self._cache = cache if cache is not None else TtlCache[DnsLookup]()
+        self._resolver = resolver.strip() if resolver and resolver.strip() else None
+        self._fallback_resolver = (
+            fallback_resolver.strip() if fallback_resolver and fallback_resolver.strip() else None
+        )
+        self._timeout = timeout
+        self._max_ttl = max_ttl
+
+    def _effective_resolvers(
+        self, resolver_override: str | None
+    ) -> tuple[str | None, str | None]:
+        override = (
+            resolver_override.strip()
+            if resolver_override and resolver_override.strip()
+            else None
+        )
+        if override is None:
+            return self._resolver, self._fallback_resolver
+        if override.lower() == "system":
+            return None, None
+        return override, None
+
+    def _scope(self, resolver_override: str | None = None) -> str:
+        primary, fallback = self._effective_resolvers(resolver_override)
+        primary_scope = _resolver_scope(primary)
+        if primary_scope == "external":
+            return "external"
+        if fallback is not None:
+            return _resolver_scope(fallback)
+        return "local"
+
+    def check_policy(self, resolver_override: str | None = None) -> None:
+        self._policy.allow("dns", scope=self._scope(resolver_override))
+
+    def _validate_target(self, target: str, record_type: str) -> str:
+        candidate = target.strip()
+        if record_type == "PTR":
+            try:
+                return validate_ip_address(candidate)
+            except InvalidLookupInputError:
+                pass
+        return validate_domain(candidate)
+
+    async def run(
+        self,
+        run_id: str,
+        target_input: str,
+        record_type_input: str,
+        resolver_override: str | None,
+        client: str,
+        emit: Emit,
+    ) -> None:
+        started = time.monotonic()
+        record_type = validate_dns_record_type(record_type_input)
+        target = self._validate_target(target_input, record_type)
+        primary, fallback = self._effective_resolvers(resolver_override)
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "dns_lookup",
+                "event": "started",
+                "query": target,
+                "record_type": record_type,
+                "at": datetime.now(UTC).isoformat(),
+            }
+        )
+        try:
+            self._policy.allow("dns", scope=self._scope(resolver_override))
+            self._limiter.check(f"dns_lookup:{client}")
+        except (LookupDisabledError, LookupRateLimitError) as error:
+            self._refused(run_id, target, record_type, client, str(error), emit, started)
+            return
+
+        resolver_key = "|".join(part for part in (primary, fallback) if part) or "system"
+        cache_key = f"dns:{record_type}:{target}:{resolver_key}"
+        cached = self._cache.get(cache_key)
+        if cached is not None:
+            lookup = cached
+            from_cache = True
+        else:
+            try:
+                lookup = await asyncio.to_thread(
+                    self._query,
+                    target,
+                    record_type,
+                    primary,
+                    fallback_resolver=fallback,
+                    timeout=self._timeout,
+                )
+            except (
+                LookupTransportError,
+                DnsResponseError,
+                LookupResponseError,
+                InvalidLookupInputError,
+            ) as error:
+                self._refused(run_id, target, record_type, client, str(error), emit, started)
+                return
+            from_cache = False
+            if lookup.error is None:
+                ttl = min(self._max_ttl, min((rec.ttl for rec in lookup.records), default=60))
+                self._cache.set(cache_key, lookup, max(ttl, 1))
+
+        records = [
+            {
+                "type": rec.record_type,
+                "name": rec.name,
+                "value": rec.value,
+                "ttl": rec.ttl,
+            }
+            for rec in lookup.records
+        ]
+        fallback_note = " (fallback resolver used)" if lookup.fallback_used else ""
+        detail = (
+            lookup.error
+            if lookup.error is not None
+            else (
+                f"{len(records)} record(s){fallback_note}"
+                if records
+                else f"No {record_type} records{fallback_note}"
+            )
+        )
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "dns_lookup",
+                "event": "result",
+                "query": lookup.query,
+                "record_type": lookup.record_type,
+                "resolver": lookup.resolver,
+                "resolvers_tried": list(lookup.resolvers_tried),
+                "fallback_used": lookup.fallback_used,
+                "dns_records": records,
+                "lookup_ms": lookup.duration_ms,
+                "error": lookup.error,
+                "detail": detail,
+                "cached": from_cache,
+                "at": datetime.now(UTC).isoformat(),
+            }
+        )
+        result = LookupResult(
+            tool="dns_lookup",
+            target=target,
+            sections={
+                "query": lookup.query,
+                "record_type": lookup.record_type,
+                "resolver": lookup.resolver,
+                "records": records,
+            },
+            sources=(
+                SourceStatus(
+                    source="dns",
+                    ok=lookup.error is None,
+                    status="ok" if lookup.error is None else "error",
+                    error=lookup.error,
+                    duration_ms=lookup.duration_ms,
+                    cached=from_cache,
+                ),
+            ),
+            duration_ms=round((time.monotonic() - started) * 1000, 2),
+        )
+        emit(
+            {
+                **result.as_event(),
+                "run_id": run_id,
+                "address": target,
+                "record_type": lookup.record_type,
+                "ok": lookup.error is None,
+                "found": len(records),
+            }
+        )
+        audit_lookup(
+            "dns_lookup",
+            client=client,
+            target=target,
+            outcome="cached" if from_cache else ("error" if lookup.error else "ok"),
+            record_type=record_type,
+            found=len(records),
+        )
+
+    def _refused(
+        self,
+        run_id: str,
+        target: str,
+        record_type: str,
+        client: str,
+        reason: str,
+        emit: Emit,
+        started: float,
+    ) -> None:
+        message = clean_text(reason, 200)
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "dns_lookup",
+                "event": "result",
+                "query": target,
+                "record_type": record_type,
+                "dns_records": [],
+                "error": message,
+                "detail": message,
+                "at": datetime.now(UTC).isoformat(),
+            }
+        )
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "dns_lookup",
+                "event": "finished",
+                "address": target,
+                "record_type": record_type,
+                "ok": False,
+                "error": message,
+                "duration_ms": round((time.monotonic() - started) * 1000, 2),
+            }
+        )
+        audit_lookup(
+            "dns_lookup",
+            client=client,
+            target=target,
+            outcome="refused",
+            record_type=record_type,
+            reason=message,
+        )
+
+
 QuerySntp = Callable[[str], SntpLookup]
+QuerySntpPool = Callable[[str], list[SntpLookup]]
 
 
 class SntpLookupRunner:
-    """Query one configured time server, read-only, with policy and limit checks."""
+    """Query the configured server or a curated NTP pool organisation, strictly read-only."""
 
     def __init__(
         self,
@@ -736,12 +1025,14 @@ class SntpLookupRunner:
         limiter: LookupRateLimiter,
         *,
         query: QuerySntp = query_sntp,
+        pool_query: QuerySntpPool = query_sntp_pool,
         server: str | None = None,
         timeout: float = 3.0,
     ) -> None:
         self._policy = policy
         self._limiter = limiter
         self._query = query
+        self._pool_query = pool_query
         self._server = server
         self._timeout = timeout
 
@@ -754,8 +1045,100 @@ class SntpLookupRunner:
             return "external"
         return "local" if is_local_scope(address) else "external"
 
-    async def run(self, run_id: str, client: str, emit: Emit) -> None:
+    def check_policy(self, organization: str | None = None) -> None:
+        if organization and organization.strip().lower() != "configured":
+            validate_ntp_organization(organization)
+            self._policy.allow("sntp_pool", scope="external")
+            return
+        self._policy.allow("sntp", scope=self._scope())
+
+    async def run(
+        self,
+        run_id: str,
+        client: str,
+        emit: Emit,
+        organization: str | None = None,
+    ) -> None:
         started = time.monotonic()
+        org_clean = organization.strip().lower() if organization and organization.strip() else None
+        is_pool = org_clean is not None and org_clean != "configured"
+
+        if is_pool and org_clean is not None:
+            org = validate_ntp_organization(org_clean)
+            emit(
+                {
+                    "run_id": run_id,
+                    "tool": "sntp_lookup",
+                    "event": "started",
+                    "address": org.label,
+                    "organization": org.id,
+                    "at": datetime.now(UTC).isoformat(),
+                }
+            )
+            try:
+                self._policy.allow("sntp_pool", scope="external")
+                self._limiter.check(f"sntp_lookup:{client}")
+            except (LookupDisabledError, LookupRateLimitError) as error:
+                self._refused(run_id, org.label, client, str(error), emit, started)
+                return
+
+            try:
+                lookups = await asyncio.to_thread(self._pool_query, org.id)
+            except (LookupTransportError, LookupResponseError, InvalidLookupInputError) as error:
+                self._refused(run_id, org.label, client, str(error), emit, started)
+                return
+
+            rows = [item.as_row() for item in lookups]
+            succeeded = [item for item in lookups if item.error is None]
+            first = succeeded[0] if succeeded else (lookups[0] if lookups else None)
+            ok = len(succeeded) > 0
+            detail = (
+                f"{len(succeeded)}/{len(lookups)} NTP server(s) responded for {org.label}; "
+                "read-only, the clock was not changed"
+            )
+            emit(
+                {
+                    "run_id": run_id,
+                    "tool": "sntp_lookup",
+                    "event": "result",
+                    "address": org.label,
+                    "organization": org.id,
+                    "rows": rows,
+                    "stratum": None if first is None else first.stratum,
+                    "reference": None if first is None else first.reference,
+                    "offset_ms": None if first is None else first.offset_ms,
+                    "delay_ms": None if first is None else first.delay_ms,
+                    "jitter_ms": None,
+                    "server_time": None if first is None else first.server_time,
+                    "error": None if ok else (first.error if first else "No servers responded"),
+                    "detail": detail,
+                    "at": datetime.now(UTC).isoformat(),
+                }
+            )
+            duration_ms = round((time.monotonic() - started) * 1000, 2)
+            emit(
+                {
+                    "run_id": run_id,
+                    "tool": "sntp_lookup",
+                    "event": "finished",
+                    "address": org.label,
+                    "organization": org.id,
+                    "ok": ok,
+                    "found": len(succeeded),
+                    "error": None if ok else "No NTP servers responded",
+                    "duration_ms": duration_ms,
+                }
+            )
+            audit_lookup(
+                "sntp_lookup",
+                client=client,
+                target=org.id,
+                outcome="ok" if ok else "error",
+                responded=len(succeeded),
+                total=len(lookups),
+            )
+            return
+
         server = self._server or ""
         emit(
             {
@@ -763,6 +1146,7 @@ class SntpLookupRunner:
                 "tool": "sntp_lookup",
                 "event": "started",
                 "address": server,
+                "organization": "configured",
                 "at": datetime.now(UTC).isoformat(),
             }
         )
@@ -793,6 +1177,8 @@ class SntpLookupRunner:
                 "tool": "sntp_lookup",
                 "event": "result",
                 "address": lookup.server,
+                "organization": "configured",
+                "rows": [lookup.as_row()],
                 "stratum": lookup.stratum,
                 "reference": lookup.reference,
                 "offset_ms": lookup.offset_ms,
@@ -1278,6 +1664,9 @@ class BgpInfoRunner:
             self._refused(run_id, target, view, client, str(error), "refused", emit, started)
             return
 
+        include_graph = view in ("graph4", "graph6") and self._policy.available(
+            "bgp", scope="external"
+        )
         bgp = await asyncio.to_thread(
             self._query,
             asn,
@@ -1285,6 +1674,7 @@ class BgpInfoRunner:
             cache=self._cache,
             allow_rdap=rdap_reason is None,
             allow_whois43=whois_reason is None,
+            include_graph=include_graph,
             max_ttl=self._max_ttl,
         )
         ok = bgp.error is None
@@ -1297,6 +1687,7 @@ class BgpInfoRunner:
                 "asn": target,
                 "view": view,
                 "rows": list(bgp.rows),
+                "graph": bgp.graph,
                 "he_net_url": bgp.link_url,
                 "note": bgp.note,
                 "source": bgp.source,
@@ -1315,6 +1706,7 @@ class BgpInfoRunner:
                 "asn": target,
                 "view": view,
                 "rows": list(bgp.rows),
+                "graph": bgp.graph,
                 "he_net_url": bgp.link_url,
                 "note": bgp.note,
             },
@@ -1393,6 +1785,7 @@ class BgpInfoRunner:
 
 __all__ = [
     "BgpInfoRunner",
+    "DnsLookupRunner",
     "DomainWhoisRunner",
     "IpLookupRunner",
     "MacLookupRunner",

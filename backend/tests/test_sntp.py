@@ -147,3 +147,47 @@ def test_the_client_never_sets_the_system_clock() -> None:
     source = Path(str(sntp.__file__)).read_text(encoding="utf-8")
     for forbidden in ("SetSystemTime", "settimeofday", "adjtime", "clock_settime"):
         assert forbidden not in source
+
+
+def test_ntp_pool_organizations_include_pool_ntp_org_and_query_all_servers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    orgs = sntp.list_ntp_pool_organizations()
+    org_ids = {org["id"] for org in orgs}
+    assert "pool.ntp.org" in org_ids
+    assert "google" in org_ids
+    assert "cloudflare" in org_ids
+
+    queried: list[str] = []
+
+    def fake_single(server: str, *, timeout: float = 3.0) -> sntp.SntpLookup:
+        queried.append(server)
+        return sntp.SntpLookup(
+            server=server,
+            endpoint_ip="203.0.113.10",
+            stratum=2,
+            reference="GPS",
+            offset_ms=-2.5,
+            delay_ms=14.2,
+            server_time="2026-12-19T10:00:00+00:00",
+            local_start_time="2026-12-19T09:59:59.990000+00:00",
+            local_end_time="2026-12-19T10:00:00.005000+00:00",
+            duration_ms=15.0,
+        )
+
+    monkeypatch.setattr(sntp, "query_sntp", fake_single)
+    results = sntp.query_sntp_pool("pool.ntp.org")
+    assert len(results) == 4
+    assert set(queried) == {
+        "0.pool.ntp.org",
+        "1.pool.ntp.org",
+        "2.pool.ntp.org",
+        "3.pool.ntp.org",
+    }
+    row = results[0].as_row()
+    assert row["endpoint_ip"] == "203.0.113.10"
+    assert row["network_time"] == "2026-12-19T10:00:00+00:00"
+    assert row["local_start_time"] is not None
+    assert row["local_end_time"] is not None
+    assert row["delay_ms"] == 14.2
+    assert row["offset_ms"] == -2.5

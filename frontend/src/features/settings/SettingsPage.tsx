@@ -225,6 +225,7 @@ function normalizeSettings(value: Settings): Settings {
     port_scan_remote: Boolean(value.port_scan_remote),
     sntp_server: (value.sntp_server ?? '').trim(),
     dns_resolver: (value.dns_resolver ?? '').trim(),
+    dns_resolver_secondary: (value.dns_resolver_secondary ?? '').trim(),
   }
 }
 
@@ -242,7 +243,8 @@ function settingsEqual(a: Settings, b: Settings): boolean {
     left.rdap_lookups === right.rdap_lookups &&
     left.port_scan_remote === right.port_scan_remote &&
     left.sntp_server === right.sntp_server &&
-    left.dns_resolver === right.dns_resolver
+    left.dns_resolver === right.dns_resolver &&
+    left.dns_resolver_secondary === right.dns_resolver_secondary
   )
 }
 
@@ -338,6 +340,7 @@ export function SettingsPage() {
         port_scan_remote: Boolean(effective.port_scan_remote),
         sntp_server: effective.sntp_server ?? '',
         dns_resolver: effective.dns_resolver ?? '',
+        dns_resolver_secondary: effective.dns_resolver_secondary ?? '',
       }
       if (ipinfoTokenInput.trim().length > 0) {
         payload.ipinfo_token = ipinfoTokenInput.trim()
@@ -403,7 +406,8 @@ export function SettingsPage() {
     (Boolean(effective.rdap_lookups) ||
       Boolean(effective.port_scan_remote) ||
       Boolean((effective.sntp_server ?? '').trim()) ||
-      Boolean((effective.dns_resolver ?? '').trim()))
+      Boolean((effective.dns_resolver ?? '').trim()) ||
+      Boolean((effective.dns_resolver_secondary ?? '').trim()))
 
   return (
     <div className="flex flex-col gap-4">
@@ -701,24 +705,37 @@ export function SettingsPage() {
                     </div>
 
                     <div className="grid gap-3 md:grid-cols-2">
+                      <div className="md:col-span-2">
+                        <Input
+                          label="SNTP time server"
+                          hint="Hostname or IP of the default NTP server for SNTP checks (e.g. pool.ntp.org or an internal DC)"
+                          placeholder="pool.ntp.org"
+                          value={effective.sntp_server ?? ''}
+                          onChange={(event) => {
+                            setDraft({ ...effective, sntp_server: event.target.value })
+                            setSaved(false)
+                          }}
+                        />
+                      </div>
+
                       <Input
-                        label="SNTP time server"
-                        hint="Hostname or IP of the NTP server for SNTP checks (e.g. pool.ntp.org or an internal DC)"
-                        placeholder="pool.ntp.org"
-                        value={effective.sntp_server ?? ''}
+                        label="MX DNS resolver (Primary)"
+                        hint="Primary DNS server IP or hostname for MX and DNS lookups (e.g. 1.1.1.1); leave blank for system resolver"
+                        placeholder="1.1.1.1"
+                        value={effective.dns_resolver ?? ''}
                         onChange={(event) => {
-                          setDraft({ ...effective, sntp_server: event.target.value })
+                          setDraft({ ...effective, dns_resolver: event.target.value })
                           setSaved(false)
                         }}
                       />
 
                       <Input
-                        label="MX DNS resolver"
-                        hint="Optional DNS server IP or hostname for MX lookups; leave blank for the system resolver"
-                        placeholder="System resolver"
-                        value={effective.dns_resolver ?? ''}
+                        label="MX DNS resolver (Secondary)"
+                        hint="Fallback DNS server used automatically if the primary resolver times out or fails (e.g. 8.8.8.8)"
+                        placeholder="8.8.8.8"
+                        value={effective.dns_resolver_secondary ?? ''}
                         onChange={(event) => {
-                          setDraft({ ...effective, dns_resolver: event.target.value })
+                          setDraft({ ...effective, dns_resolver_secondary: event.target.value })
                           setSaved(false)
                         }}
                       />

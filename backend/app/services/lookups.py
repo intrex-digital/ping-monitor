@@ -25,7 +25,19 @@ MAX_TRACKED_KEYS = 256
 #: Bundled-data lookups do not leave the machine and stay available when egress is disabled.
 _OFFLINE_SOURCES = frozenset({"oui", "geoip"})
 _LOOKUP_SOURCES = frozenset(
-    {"rdap", "whois43", "geoip", "ipinfo", "oui", "sntp", "bgp", "mx", "port-scan"}
+    {
+        "rdap",
+        "whois43",
+        "geoip",
+        "ipinfo",
+        "oui",
+        "sntp",
+        "sntp_pool",
+        "bgp",
+        "mx",
+        "dns",
+        "port-scan",
+    }
 )
 
 

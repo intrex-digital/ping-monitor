@@ -68,6 +68,7 @@ export interface Settings {
   port_scan_remote?: boolean
   sntp_server?: string
   dns_resolver?: string
+  dns_resolver_secondary?: string
   ipinfo_configured?: boolean
   ipinfo_token?: string
 }

@@ -1,11 +1,35 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import {
+  Activity,
+  Check,
+  Clock,
+  Copy,
+  Cpu,
+  Download,
+  FileSearch,
+  Globe,
+  History,
+  Loader2,
+  Mail,
+  Network,
+  Radar,
+  Route,
+  Search,
+  Server,
+  Shield,
+  Trash2,
+  Waypoints,
+} from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { Badge, Button, Card, Input } from '@/components'
 import { useLiveStatus } from '@/features/live/useLiveStatus'
 import { useTargets } from '@/features/targets/useTargets'
+import { PathJobSummary, ToolResults } from '@/features/tools/ToolResults'
+import type { ToolPivotHandler } from '@/features/tools/ToolResults'
+import { hopStatusLabel } from '@/features/tools/toolStatus'
 import { ApiError } from '@/services/api'
 import {
   fetchDiagnosticJob,
@@ -17,6 +41,7 @@ import {
 import {
   fetchLookupStatus,
   startBgpInfo,
+  startDnsLookup,
   startDomainWhois,
   startIpLookup,
   startMacLookup,
@@ -28,10 +53,235 @@ import {
   startSntpLookup,
   startTraceroute,
 } from '@/services/tools'
-import { PathJobSummary, ToolResults } from '@/features/tools/ToolResults'
-import { hopStatusLabel } from '@/features/tools/toolStatus'
-import type { BgpView, LookupSourcePolicyState, ToolEvent } from '@/types/tools'
+import type {
+  BgpView,
+  DnsRecordType,
+  LookupSourcePolicyState,
+  NtpPoolOrganization,
+  ToolEvent,
+  ToolName,
+} from '@/types/tools'
 import { formatLatency } from '@/utils/format'
+
+type ActiveToolId = ToolName | 'path_diagnostics'
+
+interface ToolNavItem {
+  readonly id: ActiveToolId
+  readonly label: string
+  readonly group: 'Connectivity' | 'DNS & Mail' | 'Address & Routing' | 'Time & Security'
+  readonly icon: typeof Activity
+  readonly description: string
+  readonly statusKey?: string
+  readonly examples?: readonly string[]
+}
+
+const DEFAULT_TOOL_ITEM: ToolNavItem = {
+  id: 'ping',
+  label: 'Ping',
+  group: 'Connectivity',
+  icon: Activity,
+  description: 'Send bounded ICMP echo requests and inspect per-packet latency and loss.',
+  examples: ['1.1.1.1', '8.8.8.8', 'google.com'],
+}
+
+const TOOL_ITEMS: readonly ToolNavItem[] = [
+  DEFAULT_TOOL_ITEM,
+  {
+    id: 'traceroute',
+    label: 'Traceroute',
+    group: 'Connectivity',
+    icon: Route,
+    description: 'Discover each routing hop to a destination using rising ICMP TTL probes.',
+    examples: ['1.1.1.1', '8.8.8.8', 'cloudflare.com'],
+  },
+  {
+    id: 'pathping',
+    label: 'Pathping',
+    group: 'Connectivity',
+    icon: Waypoints,
+    description: 'Send repeated probes per hop to measure loss, min/avg/max RTT and jitter.',
+    examples: ['1.1.1.1', '8.8.8.8'],
+  },
+  {
+    id: 'path_diagnostics',
+    label: 'Path diagnostics',
+    group: 'Connectivity',
+    icon: Radar,
+    description:
+      'Run queued MTR, Path MTU discovery (PMTUD), or TCP SYN-to-SYN-ACK timing on saved targets.',
+  },
+  {
+    id: 'dns_lookup',
+    label: 'DNS lookup',
+    group: 'DNS & Mail',
+    icon: Search,
+    description:
+      'Query A, AAAA, MX, NS, TXT, CNAME, SOA, PTR, SRV, CAA or ALL records with resolver selection and fallback.',
+    statusKey: 'dns_lookup',
+    examples: ['cloudflare.com', 'google.com', 'github.com'],
+  },
+  {
+    id: 'mx_lookup',
+    label: 'MX lookup',
+    group: 'DNS & Mail',
+    icon: Mail,
+    description:
+      'Query configured primary and secondary DNS resolvers for mail exchangers (UDP with TCP fallback).',
+    statusKey: 'mx_lookup',
+    examples: ['gmail.com', 'cloudflare.com', 'microsoft.com'],
+  },
+  {
+    id: 'nslookup',
+    label: 'NSLookup',
+    group: 'DNS & Mail',
+    icon: Server,
+    description: 'Quick IPv4 hostname resolution through the operating system resolver.',
+    examples: ['example.com', 'dns.google', 'one.one.one.one'],
+  },
+  {
+    id: 'ip_lookup',
+    label: 'IP lookup',
+    group: 'Address & Routing',
+    icon: Globe,
+    description:
+      'Combine local scope classification, IPinfo geolocation/ASN, RDAP/WHOIS registration and offline GeoIP.',
+    statusKey: 'ip_lookup',
+    examples: ['1.1.1.1', '8.8.8.8', 'cloudflare.com'],
+  },
+  {
+    id: 'domain_whois',
+    label: 'Domain Whois',
+    group: 'Address & Routing',
+    icon: FileSearch,
+    description:
+      'Query RDAP via IANA dns.json bootstrap with bounded port-43 fallback. Redacted fields are labelled explicitly.',
+    statusKey: 'domain_whois',
+    examples: ['example.com', 'cloudflare.com', 'github.com'],
+  },
+  {
+    id: 'bgp_info',
+    label: 'BGP information',
+    group: 'Address & Routing',
+    icon: Network,
+    description:
+      'Explore ASN info, full IPv4/IPv6 propagation graphs (RIPEstat), prefixes, peers (RouteViews) and WHOIS.',
+    statusKey: 'bgp_info',
+    examples: ['AS15169', 'AS13335', 'AS3356'],
+  },
+  {
+    id: 'mac_lookup',
+    label: 'MAC vendor',
+    group: 'Address & Routing',
+    icon: Cpu,
+    description:
+      'Resolve IEEE OUI assignments (MA-L/MA-M/MA-S) from the bundled offline registry. Nothing leaves this machine.',
+    statusKey: 'mac_lookup',
+    examples: ['00:1A:2B:3C:4D:5E', 'F0:9F:C2:00:00:01'],
+  },
+  {
+    id: 'sntp_lookup',
+    label: 'SNTP time check',
+    group: 'Time & Security',
+    icon: Clock,
+    description:
+      'Read-only SNTPv4 clock checks across curated NTP pool organizations or your configured server.',
+    statusKey: 'sntp_pool',
+  },
+  {
+    id: 'port_scan',
+    label: 'Port scanner',
+    group: 'Time & Security',
+    icon: Shield,
+    description:
+      'Authorised hosts only. Bounded TCP connect scan (up to 100 ports). Local networks are allowed by default.',
+    statusKey: 'port_scan_local',
+    examples: ['127.0.0.1'],
+  },
+]
+
+const TOOL_GROUPS = [
+  'Connectivity',
+  'DNS & Mail',
+  'Address & Routing',
+  'Time & Security',
+] as const
+
+const VALID_TOOL_IDS = new Set<ActiveToolId>(TOOL_ITEMS.map((item) => item.id))
+
+const DEFAULT_DNS_RECORD_TYPES: readonly DnsRecordType[] = [
+  'ALL',
+  'A',
+  'AAAA',
+  'MX',
+  'NS',
+  'TXT',
+  'CNAME',
+  'SOA',
+  'PTR',
+  'SRV',
+  'CAA',
+]
+
+const DNS_RESOLVER_PRESETS: readonly { value: string; label: string }[] = [
+  { value: '', label: 'Configured (Primary → Secondary)' },
+  { value: 'system', label: 'System resolver' },
+  { value: '1.1.1.1', label: 'Cloudflare (1.1.1.1)' },
+  { value: '8.8.8.8', label: 'Google (8.8.8.8)' },
+  { value: '9.9.9.9', label: 'Quad9 (9.9.9.9)' },
+  { value: 'custom', label: 'Custom IP...' },
+]
+
+const DEFAULT_NTP_POOLS: readonly NtpPoolOrganization[] = [
+  {
+    id: 'pool.ntp.org',
+    label: 'pool.ntp.org',
+    description: 'NTP Pool Project global cluster',
+    servers: ['0.pool.ntp.org', '1.pool.ntp.org', '2.pool.ntp.org', '3.pool.ntp.org'],
+  },
+  {
+    id: 'google',
+    label: 'Google Public NTP',
+    description: 'Google smear-aware public time servers',
+    servers: ['time1.google.com', 'time2.google.com', 'time3.google.com', 'time4.google.com'],
+  },
+  {
+    id: 'cloudflare',
+    label: 'Cloudflare Time',
+    description: 'Cloudflare anycast NTP service',
+    servers: ['time.cloudflare.com'],
+  },
+]
+
+const BGP_VIEW_OPTIONS: readonly { value: BgpView; label: string }[] = [
+  { value: 'info', label: 'ASN Info' },
+  { value: 'graph4', label: 'Graph v4' },
+  { value: 'graph6', label: 'Graph v6' },
+  { value: 'prefix4', label: 'Prefix v4' },
+  { value: 'prefix6', label: 'Prefix v6' },
+  { value: 'peer4', label: 'Peer v4' },
+  { value: 'peer6', label: 'Peer v6' },
+  { value: 'whois', label: 'Whois' },
+]
+
+const PORT_PRESET_CHIPS = ['common', 'web', 'mail', '22,80,443'] as const
+
+type Filter = 'all' | 'replies' | 'failures'
+
+const FILTERS: readonly { value: Filter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'replies', label: 'Replies' },
+  { value: 'failures', label: 'Failures' },
+]
+
+const STREAM_FILTER_TOOLS = new Set<ToolName>(['ping', 'traceroute', 'pathping'])
+
+interface RecentRun {
+  readonly id: string
+  readonly tool: ToolName
+  readonly toolLabel: string
+  readonly target: string
+  readonly runId: string
+}
 
 function eventSearchText(event: ToolEvent): string {
   return [
@@ -53,34 +303,67 @@ function eventSearchText(event: ToolEvent): string {
     event.domain,
     event.asn,
     event.he_net_url,
+    event.organization,
   ]
     .filter(Boolean)
     .join(' ')
     .toLowerCase()
 }
 
-type Filter = 'all' | 'replies' | 'failures'
-
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'replies', label: 'Replies' },
-  { value: 'failures', label: 'Failures' },
-]
-
-const BGP_VIEW_OPTIONS: readonly { value: BgpView; label: string }[] = [
-  { value: 'info', label: 'ASN Info' },
-  { value: 'graph4', label: 'Graph v4' },
-  { value: 'graph6', label: 'Graph v6' },
-  { value: 'prefix4', label: 'Prefix v4' },
-  { value: 'prefix6', label: 'Prefix v6' },
-  { value: 'peer4', label: 'Peer v4' },
-  { value: 'peer6', label: 'Peer v6' },
-  { value: 'whois', label: 'Whois' },
-]
-
 function isReply(event: ToolEvent): boolean {
   if (event.event === 'result') return !event.error
   return event.outcome === 'reply' || event.outcome === 'hop'
+}
+
+function csvCell(value: unknown): string {
+  const str = value === null || value === undefined ? '' : String(value)
+  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    return `"${str.replaceAll('"', '""')}"`
+  }
+  return str
+}
+
+function extractExportRows(tool: ToolName, events: readonly ToolEvent[]): Record<string, unknown>[] {
+  if (tool === 'ping') {
+    return events
+      .filter((e) => e.event === 'line')
+      .map((e) => ({
+        sequence: e.sequence,
+        outcome: e.outcome,
+        address: e.address ?? '',
+        rtt_ms: e.rtt_ms ?? '',
+        status: e.status_text ?? '',
+        time: e.at ?? '',
+      }))
+  }
+  if (tool === 'traceroute' || tool === 'pathping') {
+    return events
+      .filter((e) => e.event === 'hop')
+      .map((e) => ({
+        hop: e.hop,
+        address: e.address ?? '',
+        outcome: e.outcome,
+        rtt_ms: e.rtt_ms ?? e.avg_rtt_ms ?? '',
+        loss_pct: e.loss_pct ?? '',
+        status: e.status_text ?? '',
+      }))
+  }
+  const res = events.find((e) => e.event === 'result')
+  if (!res) return []
+  if (tool === 'dns_lookup') return (res.dns_records ?? []).map((r) => ({ ...r }))
+  if (tool === 'mx_lookup') return (res.records ?? []).map((r) => ({ ...r }))
+  if (tool === 'sntp_lookup' && res.rows) return res.rows.map((r) => ({ ...r }))
+  if (tool === 'port_scan' && res.rows) return res.rows.map((r) => ({ ...r }))
+  if (tool === 'bgp_info' && res.rows) return res.rows.map((r) => ({ ...r }))
+  if (tool === 'nslookup') {
+    return (res.addresses ?? []).map((address) => ({
+      query: res.query ?? '',
+      address,
+      resolver: res.resolver ?? 'system DNS',
+      lookup_ms: res.lookup_ms ?? '',
+    }))
+  }
+  return [{ ...res }]
 }
 
 function SourceStatusBadge({ state }: { state: LookupSourcePolicyState | undefined }) {
@@ -90,41 +373,112 @@ function SourceStatusBadge({ state }: { state: LookupSourcePolicyState | undefin
 
 export function ToolsPage() {
   const { toolEvents, isConnected } = useLiveStatus()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  const [address, setAddress] = useState('')
-  const [count, setCount] = useState('4')
-  const [runId, setRunId] = useState<string | null>(null)
-  const [isStarting, setIsStarting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const rawTool = searchParams.get('tool') as ActiveToolId | null
+  const activeId: ActiveToolId = rawTool && VALID_TOOL_IDS.has(rawTool) ? rawTool : 'ping'
+
+  function selectTool(id: ActiveToolId) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.set('tool', id)
+        return next
+      },
+      { replace: true },
+    )
+    setSearch('')
+    setFilter('all')
+  }
+
+  const [toolFilter, setToolFilter] = useState('')
+  const [runsByTool, setRunsByTool] = useState<Partial<Record<ToolName, string>>>({})
+  const [recentRuns, setRecentRuns] = useState<readonly RecentRun[]>([])
+  const [copiedJson, setCopiedJson] = useState(false)
+
+  useEffect(() => {
+    if (!copiedJson) return
+    const timer = setTimeout(() => setCopiedJson(false), 2000)
+    return () => clearTimeout(timer)
+  }, [copiedJson])
+
+  const recordRun = (tool: ToolName, target: string, runId: string) => {
+    setRunsByTool((prev) => ({ ...prev, [tool]: runId }))
+    const label = TOOL_ITEMS.find((item) => item.id === tool)?.label ?? tool
+    setRecentRuns((prev) => [
+      { id: runId, tool, toolLabel: label, target, runId },
+      ...prev.filter((item) => !(item.tool === tool && item.target === target)).slice(0, 5),
+    ])
+  }
+
+  const clearCurrentResult = (tool: ToolName) => {
+    setRunsByTool((prev) => {
+      const next = { ...prev }
+      delete next[tool]
+      return next
+    })
+  }
+
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+
+  // Connectivity tools state
+  const [address, setAddress] = useState('')
+  const [count, setCount] = useState('4')
+  const [connStarting, setConnStarting] = useState(false)
+  const [connError, setConnError] = useState<string | null>(null)
+
+  // Path diagnostics state
   const [pathTargetId, setPathTargetId] = useState<number | ''>('')
   const [pathJobId, setPathJobId] = useState<number | null>(null)
   const [pathError, setPathError] = useState<string | null>(null)
   const [pathStarting, setPathStarting] = useState(false)
   const [pathTcpPort, setPathTcpPort] = useState('443')
-  const [macAddress, setMacAddress] = useState('')
-  const [macError, setMacError] = useState<string | null>(null)
-  const [macStarting, setMacStarting] = useState(false)
+
+  // DNS Lookup state
+  const [dnsQuery, setDnsQuery] = useState('')
+  const [dnsRecordType, setDnsRecordType] = useState<DnsRecordType>('ALL')
+  const [dnsResolverChoice, setDnsResolverChoice] = useState('')
+  const [dnsCustomResolver, setDnsCustomResolver] = useState('')
+  const [dnsStarting, setDnsStarting] = useState(false)
+  const [dnsError, setDnsError] = useState<string | null>(null)
+
+  // MX Lookup state
   const [mxDomain, setMxDomain] = useState('')
-  const [mxError, setMxError] = useState<string | null>(null)
   const [mxStarting, setMxStarting] = useState(false)
-  const [sntpError, setSntpError] = useState<string | null>(null)
+  const [mxError, setMxError] = useState<string | null>(null)
+
+  // MAC Lookup state
+  const [macAddress, setMacAddress] = useState('')
+  const [macStarting, setMacStarting] = useState(false)
+  const [macError, setMacError] = useState<string | null>(null)
+
+  // SNTP state
+  const [sntpOrg, setSntpOrg] = useState('pool.ntp.org')
   const [sntpStarting, setSntpStarting] = useState(false)
+  const [sntpError, setSntpError] = useState<string | null>(null)
+
+  // Port scan state
   const [portTarget, setPortTarget] = useState('127.0.0.1')
   const [portList, setPortList] = useState('common')
   const [portStarting, setPortStarting] = useState(false)
   const [portError, setPortError] = useState<string | null>(null)
+
+  // IP Lookup state
   const [ipAddress, setIpAddress] = useState('')
-  const [ipError, setIpError] = useState<string | null>(null)
   const [ipStarting, setIpStarting] = useState(false)
+  const [ipError, setIpError] = useState<string | null>(null)
+
+  // Domain Whois state
   const [whoisDomain, setWhoisDomain] = useState('')
-  const [whoisError, setWhoisError] = useState<string | null>(null)
   const [whoisStarting, setWhoisStarting] = useState(false)
+  const [whoisError, setWhoisError] = useState<string | null>(null)
+
+  // BGP state
   const [bgpAsn, setBgpAsn] = useState('AS15169')
-  const [bgpView, setBgpView] = useState<BgpView>('info')
-  const [bgpError, setBgpError] = useState<string | null>(null)
+  const [bgpView, setBgpView] = useState<BgpView>('graph4')
   const [bgpStarting, setBgpStarting] = useState(false)
+  const [bgpError, setBgpError] = useState<string | null>(null)
 
   const targets = useTargets()
   const lookupStatus = useQuery({
@@ -150,16 +504,57 @@ export function ToolsPage() {
     enabled: pathTargetId !== '' && pathTraceId !== null,
   })
 
+  const sources = lookupStatus.data?.sources
+  const ntpPools = lookupStatus.data?.sntp_pools ?? DEFAULT_NTP_POOLS
+  const dnsRecordTypes = lookupStatus.data?.dns_record_types ?? DEFAULT_DNS_RECORD_TYPES
+  const activeNav: ToolNavItem =
+    TOOL_ITEMS.find((item) => item.id === activeId) ?? DEFAULT_TOOL_ITEM
+
+  const filteredToolItems = useMemo(() => {
+    const q = toolFilter.trim().toLowerCase()
+    if (!q) return TOOL_ITEMS
+    return TOOL_ITEMS.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q),
+    )
+  }, [toolFilter])
+
+  const isToolRunning = (toolId: ActiveToolId): boolean => {
+    if (toolId === 'path_diagnostics') {
+      const st = pathJob.data?.status
+      return st === 'queued' || st === 'running'
+    }
+    const id = runsByTool[toolId]
+    if (!id) return false
+    const events = toolEvents.filter((event) => event.run_id === id)
+    if (events.length === 0) return true
+    return !events.some((event) => event.event === 'finished' || event.event === 'failed')
+  }
+
+  const currentRunId = activeId === 'path_diagnostics' ? null : (runsByTool[activeId] ?? null)
   const runEvents = useMemo(
-    () => (runId === null ? [] : toolEvents.filter((event) => event.run_id === runId)),
-    [toolEvents, runId],
+    () => (currentRunId === null ? [] : toolEvents.filter((event) => event.run_id === currentRunId)),
+    [toolEvents, currentRunId],
   )
   const finished = useMemo(
     () => [...runEvents].reverse().find((event) => event.event === 'finished'),
     [runEvents],
   )
+  const failedEvents = useMemo(
+    () => runEvents.filter((event) => event.event === 'failed'),
+    [runEvents],
+  )
+  const activeIsStreaming =
+    currentRunId !== null && finished === undefined && failedEvents.length === 0
+
   const lookupResult = useMemo(
     () => runEvents.find((event) => event.tool === 'nslookup' && event.event === 'result'),
+    [runEvents],
+  )
+  const dnsResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'dns_lookup' && event.event === 'result'),
     [runEvents],
   )
   const macResult = useMemo(
@@ -191,9 +586,8 @@ export function ToolsPage() {
     [runEvents],
   )
 
-  const visible = useMemo(() => {
+  const visibleEvents = useMemo(() => {
     const term = search.trim().toLowerCase()
-
     return runEvents.filter((event) => {
       if (filter === 'replies' && event.event !== 'finished' && !isReply(event)) return false
       if (filter === 'failures' && event.event !== 'finished' && isReply(event)) return false
@@ -201,15 +595,30 @@ export function ToolsPage() {
     })
   }, [runEvents, search, filter])
 
-  const activeTool = finished?.tool ?? runEvents[0]?.tool ?? null
-  const sources = lookupStatus.data?.sources
+  const selectedPoolOrg = useMemo(
+    () => ntpPools.find((org) => org.id === sntpOrg) ?? null,
+    [ntpPools, sntpOrg],
+  )
 
-  async function run(kind: 'ping' | 'traceroute' | 'pathping' | 'nslookup') {
-    setError(null)
-    setIsStarting(true)
+  const activeSourceState =
+    activeId === 'sntp_lookup'
+      ? sntpOrg === 'configured'
+        ? sources?.sntp_lookup
+        : sources?.sntp_pool
+      : activeNav.statusKey
+        ? sources?.[activeNav.statusKey]
+        : undefined
 
+  async function runConnectivity(
+    kind: 'ping' | 'traceroute' | 'pathping' | 'nslookup',
+    overrideTarget?: string,
+  ) {
+    setConnError(null)
+    setConnStarting(true)
     try {
-      const target = address.trim()
+      const target = (overrideTarget ?? address).trim()
+      if (!target) return
+      if (overrideTarget) setAddress(target)
       const started =
         kind === 'ping'
           ? await startPing(target, Number(count))
@@ -218,119 +627,12 @@ export function ToolsPage() {
             : kind === 'pathping'
               ? await startPathping(target)
               : await startNslookup(target)
-      setRunId(started.run_id)
+      recordRun(kind, target, started.run_id)
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Could not start the tool.')
+      setConnError(caught instanceof ApiError ? caught.message : 'Could not start the tool.')
     } finally {
-      setIsStarting(false)
+      setConnStarting(false)
     }
-  }
-
-  async function runMac(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setMacError(null)
-    setMacStarting(true)
-    try {
-      const started = await startMacLookup(macAddress.trim())
-      setRunId(started.run_id)
-    } catch (caught) {
-      setMacError(
-        caught instanceof ApiError ? caught.message : 'Could not look up the MAC address.',
-      )
-    } finally {
-      setMacStarting(false)
-    }
-  }
-
-  async function runMx(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setMxError(null)
-    setMxStarting(true)
-    try {
-      const started = await startMxLookup(mxDomain.trim())
-      setRunId(started.run_id)
-    } catch (caught) {
-      setMxError(caught instanceof ApiError ? caught.message : 'Could not look up the MX records.')
-    } finally {
-      setMxStarting(false)
-    }
-  }
-
-  async function runSntp() {
-    setSntpError(null)
-    setSntpStarting(true)
-    try {
-      const started = await startSntpLookup()
-      setRunId(started.run_id)
-    } catch (caught) {
-      setSntpError(caught instanceof ApiError ? caught.message : 'Could not check the time.')
-    } finally {
-      setSntpStarting(false)
-    }
-  }
-
-  async function runPortScan(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setPortError(null)
-    setPortStarting(true)
-    try {
-      const started = await startPortScan(portTarget.trim(), portList.trim() || undefined)
-      setRunId(started.run_id)
-    } catch (caught) {
-      setPortError(caught instanceof ApiError ? caught.message : 'Could not start the port scan.')
-    } finally {
-      setPortStarting(false)
-    }
-  }
-
-  async function runIpLookup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setIpError(null)
-    setIpStarting(true)
-    try {
-      const started = await startIpLookup(ipAddress.trim())
-      setRunId(started.run_id)
-    } catch (caught) {
-      setIpError(caught instanceof ApiError ? caught.message : 'Could not start the IP lookup.')
-    } finally {
-      setIpStarting(false)
-    }
-  }
-
-  async function runWhois(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setWhoisError(null)
-    setWhoisStarting(true)
-    try {
-      const started = await startDomainWhois(whoisDomain.trim())
-      setRunId(started.run_id)
-    } catch (caught) {
-      setWhoisError(
-        caught instanceof ApiError ? caught.message : 'Could not start the domain WHOIS lookup.',
-      )
-    } finally {
-      setWhoisStarting(false)
-    }
-  }
-
-  async function runBgpInfo(viewOverride?: BgpView) {
-    setBgpError(null)
-    setBgpStarting(true)
-    const activeView = viewOverride ?? bgpView
-    if (viewOverride) setBgpView(viewOverride)
-    try {
-      const started = await startBgpInfo(bgpAsn.trim(), activeView)
-      setRunId(started.run_id)
-    } catch (caught) {
-      setBgpError(caught instanceof ApiError ? caught.message : 'Could not start the BGP lookup.')
-    } finally {
-      setBgpStarting(false)
-    }
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    await run('ping')
   }
 
   async function runPath(kind: 'mtr' | 'pmtud' | 'tcp') {
@@ -355,628 +657,1270 @@ export function ToolsPage() {
     }
   }
 
+  async function runDns(overrideQuery?: string, overrideType?: DnsRecordType) {
+    const query = (overrideQuery ?? dnsQuery).trim()
+    const rtype = overrideType ?? dnsRecordType
+    if (!query) return
+    if (overrideQuery) setDnsQuery(query)
+    if (overrideType) setDnsRecordType(overrideType)
+    setDnsError(null)
+    setDnsStarting(true)
+    const resolver =
+      dnsResolverChoice === 'custom'
+        ? dnsCustomResolver.trim()
+        : dnsResolverChoice.trim() || undefined
+    try {
+      const started = await startDnsLookup(query, rtype, resolver)
+      recordRun('dns_lookup', `${query} (${rtype})`, started.run_id)
+    } catch (caught) {
+      setDnsError(caught instanceof ApiError ? caught.message : 'Could not start the DNS lookup.')
+    } finally {
+      setDnsStarting(false)
+    }
+  }
+
+  async function runMx(overrideDomain?: string) {
+    const domain = (overrideDomain ?? mxDomain).trim()
+    if (!domain) return
+    if (overrideDomain) setMxDomain(domain)
+    setMxError(null)
+    setMxStarting(true)
+    try {
+      const started = await startMxLookup(domain)
+      recordRun('mx_lookup', domain, started.run_id)
+    } catch (caught) {
+      setMxError(caught instanceof ApiError ? caught.message : 'Could not look up the MX records.')
+    } finally {
+      setMxStarting(false)
+    }
+  }
+
+  async function runMac(overrideMac?: string) {
+    const mac = (overrideMac ?? macAddress).trim()
+    if (!mac) return
+    if (overrideMac) setMacAddress(mac)
+    setMacError(null)
+    setMacStarting(true)
+    try {
+      const started = await startMacLookup(mac)
+      recordRun('mac_lookup', mac, started.run_id)
+    } catch (caught) {
+      setMacError(
+        caught instanceof ApiError ? caught.message : 'Could not look up the MAC address.',
+      )
+    } finally {
+      setMacStarting(false)
+    }
+  }
+
+  async function runSntp(event?: FormEvent<HTMLFormElement>, overrideOrg?: string) {
+    event?.preventDefault()
+    const chosenOrg = overrideOrg ?? sntpOrg
+    if (overrideOrg) setSntpOrg(overrideOrg)
+    setSntpError(null)
+    setSntpStarting(true)
+    try {
+      const started = await startSntpLookup(chosenOrg === 'configured' ? undefined : chosenOrg)
+      recordRun('sntp_lookup', chosenOrg, started.run_id)
+    } catch (caught) {
+      setSntpError(caught instanceof ApiError ? caught.message : 'Could not check the time.')
+    } finally {
+      setSntpStarting(false)
+    }
+  }
+
+  async function runPortScan(overrideTarget?: string, overridePorts?: string) {
+    const target = (overrideTarget ?? portTarget).trim()
+    const ports = (overridePorts ?? portList).trim()
+    if (!target) return
+    if (overrideTarget) setPortTarget(target)
+    if (overridePorts) setPortList(overridePorts)
+    setPortError(null)
+    setPortStarting(true)
+    try {
+      const started = await startPortScan(target, ports || undefined)
+      recordRun('port_scan', `${target} (${ports || 'common'})`, started.run_id)
+    } catch (caught) {
+      setPortError(caught instanceof ApiError ? caught.message : 'Could not start the port scan.')
+    } finally {
+      setPortStarting(false)
+    }
+  }
+
+  async function runIpLookup(overrideTarget?: string) {
+    const target = (overrideTarget ?? ipAddress).trim()
+    if (!target) return
+    if (overrideTarget) setIpAddress(target)
+    setIpError(null)
+    setIpStarting(true)
+    try {
+      const started = await startIpLookup(target)
+      recordRun('ip_lookup', target, started.run_id)
+    } catch (caught) {
+      setIpError(caught instanceof ApiError ? caught.message : 'Could not start the IP lookup.')
+    } finally {
+      setIpStarting(false)
+    }
+  }
+
+  async function runWhois(overrideDomain?: string) {
+    const domain = (overrideDomain ?? whoisDomain).trim()
+    if (!domain) return
+    if (overrideDomain) setWhoisDomain(domain)
+    setWhoisError(null)
+    setWhoisStarting(true)
+    try {
+      const started = await startDomainWhois(domain)
+      recordRun('domain_whois', domain, started.run_id)
+    } catch (caught) {
+      setWhoisError(
+        caught instanceof ApiError ? caught.message : 'Could not start the domain WHOIS lookup.',
+      )
+    } finally {
+      setWhoisStarting(false)
+    }
+  }
+
+  async function runBgpInfo(viewOverride?: BgpView, asnOverride?: string) {
+    const activeView = viewOverride ?? bgpView
+    const targetAsn = (asnOverride ?? bgpAsn).trim()
+    if (!targetAsn) return
+    setBgpError(null)
+    setBgpStarting(true)
+    if (viewOverride) setBgpView(viewOverride)
+    if (asnOverride) setBgpAsn(asnOverride)
+    try {
+      const started = await startBgpInfo(targetAsn, activeView)
+      recordRun('bgp_info', `${targetAsn} (${activeView})`, started.run_id)
+    } catch (caught) {
+      setBgpError(caught instanceof ApiError ? caught.message : 'Could not start the BGP lookup.')
+    } finally {
+      setBgpStarting(false)
+    }
+  }
+
+  const handlePivot: ToolPivotHandler = (tool, value, extra) => {
+    const cleaned = value.trim()
+    if (!cleaned) return
+    selectTool(tool)
+    if (tool === 'ping' || tool === 'traceroute' || tool === 'pathping' || tool === 'nslookup') {
+      void runConnectivity(tool, cleaned)
+    } else if (tool === 'ip_lookup') {
+      void runIpLookup(cleaned)
+    } else if (tool === 'dns_lookup') {
+      const rtype = (extra?.recordType as DnsRecordType | undefined) ?? 'ALL'
+      void runDns(cleaned, rtype)
+    } else if (tool === 'mx_lookup') {
+      void runMx(cleaned)
+    } else if (tool === 'domain_whois') {
+      void runWhois(cleaned)
+    } else if (tool === 'bgp_info') {
+      const view = (extra?.bgpView as BgpView | undefined) ?? 'graph4'
+      void runBgpInfo(view, cleaned)
+    }
+  }
+
+  const applyExample = (example: string) => {
+    if (
+      activeId === 'ping' ||
+      activeId === 'traceroute' ||
+      activeId === 'pathping' ||
+      activeId === 'nslookup'
+    ) {
+      setAddress(example)
+    } else if (activeId === 'dns_lookup') {
+      setDnsQuery(example)
+    } else if (activeId === 'mx_lookup') {
+      setMxDomain(example)
+    } else if (activeId === 'ip_lookup') {
+      setIpAddress(example)
+    } else if (activeId === 'domain_whois') {
+      setWhoisDomain(example)
+    } else if (activeId === 'bgp_info') {
+      setBgpAsn(example)
+    } else if (activeId === 'mac_lookup') {
+      setMacAddress(example)
+    } else if (activeId === 'port_scan') {
+      setPortTarget(example)
+    }
+  }
+
+  const handleCopyJson = async () => {
+    if (runEvents.length === 0) return
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(runEvents, null, 2))
+      setCopiedJson(true)
+    } catch {
+      setCopiedJson(false)
+    }
+  }
+
+  const handleExportCsv = () => {
+    if (activeId === 'path_diagnostics' || runEvents.length === 0) return
+    const rows = extractExportRows(activeId, runEvents)
+    if (rows.length === 0) return
+    const firstRow = rows[0] ?? {}
+    const columns = Object.keys(firstRow)
+    const lines = [
+      columns.map(csvCell).join(','),
+      ...rows.map((row) => columns.map((col) => csvCell(row[col])).join(',')),
+    ]
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `${activeId}-results.csv`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const configuredPrimary = lookupStatus.data?.dns_resolvers?.primary ?? ''
+  const configuredSecondary = lookupStatus.data?.dns_resolvers?.secondary ?? ''
+  const ActiveIcon = activeNav.icon
+
   return (
     <div className="flex w-full flex-col gap-4">
-      <Card>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={handleSubmit}>
-          <div className="w-64">
-            <Input
-              label="Address"
-              value={address}
-              placeholder="10.0.0.1 or a hostname"
-              onChange={(event) => setAddress(event.target.value)}
-            />
-          </div>
-          <div className="w-28">
-            <Input
-              label="Packets"
-              type="number"
-              min={1}
-              max={20}
-              value={count}
-              onChange={(event) => setCount(event.target.value)}
-            />
-          </div>
-          <Button type="submit" isLoading={isStarting} disabled={address.trim() === ''}>
-            Ping
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={address.trim() === '' || isStarting}
-            onClick={() => void run('traceroute')}
-          >
-            Traceroute
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={address.trim() === '' || isStarting}
-            onClick={() => void run('pathping')}
-          >
-            Pathping
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={address.trim() === '' || isStarting}
-            onClick={() => void run('nslookup')}
-          >
-            NSLookup
-          </Button>
-        </form>
-
-        {error ? <p className="mt-2 text-label text-status-down">{error}</p> : null}
-        {!isConnected && runId !== null ? (
-          <p className="mt-2 text-label text-status-warning">
-            Connection lost. Output will resume when it reconnects.
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-page-title text-ink">Network tools</h1>
+          <p className="text-body text-muted">
+            Interactive diagnostics workspace with live streaming, quick pivots, and per-tool
+            results.
           </p>
+        </div>
+
+        {lookupStatus.data ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-control border border-border bg-surface px-3 py-1.5 text-label">
+            <span className="font-medium text-ink">External lookups:</span>
+            {lookupStatus.data.external_lookups ? (
+              <Badge tone="up">Enabled</Badge>
+            ) : (
+              <>
+                <Badge tone="warning">Disabled</Badge>
+                <Link to="/settings" className="text-primary underline hover:no-underline">
+                  Enable in Settings
+                </Link>
+              </>
+            )}
+          </div>
         ) : null}
-      </Card>
-
-      {lookupStatus.data ? (
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-label font-medium text-ink">
-              External lookups:{' '}
-              {lookupStatus.data.external_lookups ? (
-                <Badge tone="up">Enabled</Badge>
-              ) : (
-                <>
-                  <Badge tone="warning">Disabled (air-gapped default)</Badge>{' '}
-                  <Link to="/settings" className="ml-1 text-primary underline">
-                    Enable in Settings
-                  </Link>
-                </>
-              )}
-            </p>
-            <p className="text-label text-muted">
-              External RDAP, WHOIS and BGP queries disclose the queried target and source IP to
-              third parties.
-            </p>
-          </div>
-          <p className="mt-1 text-label text-muted">
-            Attribution: {lookupStatus.data.attribution.oui} | {lookupStatus.data.attribution.geoip}
-            {lookupStatus.data.attribution.ipinfo
-              ? ` | ${lookupStatus.data.attribution.ipinfo}`
-              : ''}
-          </p>
-        </Card>
-      ) : null}
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-section-title">MAC vendor lookup</p>
-            <SourceStatusBadge state={sources?.mac_lookup} />
-          </div>
-          <p className="mb-3 text-label text-muted">
-            Resolves the IEEE OUI assignment (MA-L/MA-M/MA-S) from the bundled registry. Nothing
-            leaves this machine.
-          </p>
-          {sources?.mac_lookup && !sources.mac_lookup.enabled && sources.mac_lookup.reason ? (
-            <p className="mb-2 text-label text-status-warning">{sources.mac_lookup.reason}</p>
-          ) : null}
-          <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runMac(event)}>
-            <div className="w-72">
-              <Input
-                label="MAC address"
-                value={macAddress}
-                placeholder="00:11:22:33:44:55"
-                onChange={(event) => setMacAddress(event.target.value)}
-              />
-            </div>
-            <Button
-              type="submit"
-              isLoading={macStarting}
-              disabled={macAddress.trim() === '' || macStarting}
-            >
-              Look up vendor
-            </Button>
-          </form>
-          {macError ? (
-            <p role="alert" className="mt-2 text-label text-status-down">
-              {macError}
-            </p>
-          ) : null}
-        </Card>
-
-        <Card>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-section-title">MX lookup</p>
-            <SourceStatusBadge state={sources?.mx_lookup} />
-          </div>
-          <p className="mb-3 text-label text-muted">
-            Queries the configured DNS resolver for mail exchangers (UDP with TCP fallback).
-          </p>
-          {sources?.mx_lookup && !sources.mx_lookup.enabled && sources.mx_lookup.reason ? (
-            <p className="mb-2 text-label text-status-warning">{sources.mx_lookup.reason}</p>
-          ) : null}
-          <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => void runMx(event)}>
-            <div className="w-72">
-              <Input
-                label="Domain"
-                value={mxDomain}
-                placeholder="example.com"
-                onChange={(event) => setMxDomain(event.target.value)}
-              />
-            </div>
-            <Button
-              type="submit"
-              isLoading={mxStarting}
-              disabled={mxDomain.trim() === '' || mxStarting}
-            >
-              Look up MX
-            </Button>
-          </form>
-          {mxError ? (
-            <p role="alert" className="mt-2 text-label text-status-down">
-              {mxError}
-            </p>
-          ) : null}
-        </Card>
-
-        <Card>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-section-title">SNTP time check</p>
-            <SourceStatusBadge state={sources?.sntp_lookup} />
-          </div>
-          <p className="mb-3 text-label text-muted">
-            Sends one read-only request to the configured time server. The system clock is never
-            changed.
-          </p>
-          {sources?.sntp_lookup && !sources.sntp_lookup.enabled && sources.sntp_lookup.reason ? (
-            <p className="mb-2 text-label text-status-warning">{sources.sntp_lookup.reason}</p>
-          ) : null}
-          <Button
-            type="button"
-            isLoading={sntpStarting}
-            disabled={sntpStarting}
-            onClick={() => void runSntp()}
-          >
-            Check time
-          </Button>
-          {sntpError ? (
-            <p role="alert" className="mt-2 text-label text-status-down">
-              {sntpError}
-            </p>
-          ) : null}
-        </Card>
-
-        <Card>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-section-title">Port scanner</p>
-            <SourceStatusBadge state={sources?.port_scan_local} />
-          </div>
-          <p className="mb-3 text-label text-muted">
-            Authorised hosts only. Bounded TCP connect scan (up to 100 ports). Local networks are
-            allowed by default; public addresses require remote scanning enabled.
-          </p>
-          <form
-            className="flex flex-wrap items-end gap-3"
-            onSubmit={(event) => void runPortScan(event)}
-          >
-            <div className="w-56">
-              <Input
-                label="Target"
-                value={portTarget}
-                placeholder="127.0.0.1"
-                onChange={(event) => setPortTarget(event.target.value)}
-              />
-            </div>
-            <div className="w-56">
-              <Input
-                label="Ports or preset"
-                value={portList}
-                placeholder="common, web, mail, or 22,80,443"
-                onChange={(event) => setPortList(event.target.value)}
-              />
-            </div>
-            <Button
-              type="submit"
-              isLoading={portStarting}
-              disabled={portTarget.trim() === '' || portStarting}
-            >
-              Scan ports
-            </Button>
-          </form>
-          {portError ? (
-            <p role="alert" className="mt-2 text-label text-status-down">
-              {portError}
-            </p>
-          ) : null}
-        </Card>
-
-        <Card>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-section-title">IP lookup</p>
-            <SourceStatusBadge state={sources?.ip_lookup} />
-          </div>
-          <p className="mb-3 text-label text-muted">
-            Combines local scope classification, IPinfo.io Lite &amp; Free geolocation/ASN,
-            RDAP/port-43 registration and offline GeoIP. Private addresses never leave this machine.
-          </p>
-          {sources?.ip_lookup && !sources.ip_lookup.enabled && sources.ip_lookup.reason ? (
-            <p className="mb-2 text-label text-status-warning">{sources.ip_lookup.reason}</p>
-          ) : null}
-          <form
-            className="flex flex-wrap items-end gap-3"
-            onSubmit={(event) => void runIpLookup(event)}
-          >
-            <div className="w-72">
-              <Input
-                label="IP address or hostname"
-                value={ipAddress}
-                placeholder="8.8.8.8 or example.com"
-                onChange={(event) => setIpAddress(event.target.value)}
-              />
-            </div>
-            <Button
-              type="submit"
-              isLoading={ipStarting}
-              disabled={ipAddress.trim() === '' || ipStarting}
-            >
-              Look up IP
-            </Button>
-          </form>
-          {ipError ? (
-            <p role="alert" className="mt-2 text-label text-status-down">
-              {ipError}
-            </p>
-          ) : null}
-        </Card>
-
-        <Card>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-section-title">Domain Whois</p>
-            <SourceStatusBadge state={sources?.domain_whois} />
-          </div>
-          <p className="mb-3 text-label text-muted">
-            Queries RDAP via IANA dns.json bootstrap with bounded port-43 fallback. Redacted
-            registrant fields are labelled explicitly.
-          </p>
-          {sources?.domain_whois && !sources.domain_whois.enabled && sources.domain_whois.reason ? (
-            <p className="mb-2 text-label text-status-warning">{sources.domain_whois.reason}</p>
-          ) : null}
-          <form
-            className="flex flex-wrap items-end gap-3"
-            onSubmit={(event) => void runWhois(event)}
-          >
-            <div className="w-72">
-              <Input
-                label="Domain"
-                value={whoisDomain}
-                placeholder="example.com"
-                onChange={(event) => setWhoisDomain(event.target.value)}
-              />
-            </div>
-            <Button
-              type="submit"
-              isLoading={whoisStarting}
-              disabled={whoisDomain.trim() === '' || whoisStarting}
-            >
-              Look up Whois
-            </Button>
-          </form>
-          {whoisError ? (
-            <p role="alert" className="mt-2 text-label text-status-down">
-              {whoisError}
-            </p>
-          ) : null}
-        </Card>
       </div>
 
-      <Card>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <p className="text-section-title">BGP information</p>
-          <SourceStatusBadge state={sources?.bgp_info} />
-        </div>
-        <p className="mb-3 text-label text-muted">
-          RouteViews JSON supplies IPv4/IPv6 prefixes and peers; RDAP supplies ASN Info and Whois;
-          Graph v4/v6 open validated external HE.net links.
-        </p>
-        {sources?.bgp_info && !sources.bgp_info.enabled && sources.bgp_info.reason ? (
-          <p className="mb-2 text-label text-status-warning">{sources.bgp_info.reason}</p>
-        ) : null}
-        <form
-          className="flex flex-wrap items-end gap-3"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void runBgpInfo()
-          }}
-        >
-          <div className="w-56">
-            <Input
-              label="ASN"
-              value={bgpAsn}
-              placeholder="AS15169"
-              onChange={(event) => setBgpAsn(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-wrap gap-1" role="group" aria-label="BGP views">
-            {BGP_VIEW_OPTIONS.map((option) => (
-              <Button
-                key={option.value}
+      {/* Recent runs quick-jump strip */}
+      {recentRuns.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-control border border-border bg-surface px-3 py-2 text-label">
+          <span className="mr-1 inline-flex items-center gap-1 font-medium text-muted">
+            <History aria-hidden="true" className="size-3.5" />
+            Recent:
+          </span>
+          {recentRuns.map((entry) => {
+            const active = runsByTool[entry.tool] === entry.runId && activeId === entry.tool
+            return (
+              <button
+                key={entry.id}
                 type="button"
-                size="touch"
-                variant={bgpView === option.value ? 'primary' : 'secondary'}
-                disabled={bgpAsn.trim() === '' || bgpStarting}
-                onClick={() => void runBgpInfo(option.value)}
+                onClick={() => {
+                  selectTool(entry.tool)
+                  setRunsByTool((prev) => ({ ...prev, [entry.tool]: entry.runId }))
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition-colors ${
+                  active
+                    ? 'border-primary bg-background font-medium text-primary'
+                    : 'border-border bg-background/50 text-ink hover:border-primary/50 hover:bg-background'
+                }`}
               >
-                {option.label}
-              </Button>
-            ))}
-          </div>
-        </form>
-        {bgpError ? (
-          <p role="alert" className="mt-2 text-label text-status-down">
-            {bgpError}
-          </p>
-        ) : null}
-      </Card>
-
-      <Card>
-        <p className="mb-2 text-section-title">Path diagnostics</p>
-        <p className="mb-3 text-label text-muted">
-          Queued separately from ping. MTR is ICMP with repeated probes per hop; PMTUD uses DF
-          sizes; TCP timing measures SYN-to-SYN-ACK on the chosen port.
-        </p>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex min-w-56 flex-col gap-1 text-label font-medium text-ink">
-            Target
-            <select
-              className="h-9 rounded-control border border-control-border bg-surface px-3 text-body"
-              value={pathTargetId}
-              onChange={(event) =>
-                setPathTargetId(event.target.value === '' ? '' : Number(event.target.value))
-              }
-            >
-              <option value="">Choose a target...</option>
-              {(targets.data ?? []).map((target) => (
-                <option key={target.id} value={target.id}>
-                  {target.name} ({target.host_or_ip})
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button
-            type="button"
-            isLoading={pathStarting}
-            disabled={pathTargetId === '' || pathStarting}
-            onClick={() => void runPath('mtr')}
-          >
-            MTR
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={pathTargetId === '' || pathStarting}
-            onClick={() => void runPath('pmtud')}
-          >
-            PMTUD
-          </Button>
-          <Input
-            label="TCP port"
-            inputMode="numeric"
-            value={pathTcpPort}
-            onChange={(event) => setPathTcpPort(event.target.value)}
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={pathTargetId === '' || pathStarting}
-            onClick={() => void runPath('tcp')}
-          >
-            TCP timing
-          </Button>
+                <span className="text-muted">{entry.toolLabel}:</span>
+                <span className="font-mono">{entry.target}</span>
+              </button>
+            )
+          })}
         </div>
-        {pathError ? <p className="mt-2 text-label text-status-down">{pathError}</p> : null}
-        {pathJob.data ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-label">
-            <Badge
-              tone={
-                pathJob.data.status === 'completed'
-                  ? 'up'
-                  : pathJob.data.status === 'failed'
-                    ? 'down'
-                    : 'warning'
-              }
-            >
-              {pathJob.data.status}
-            </Badge>
-            <span className="text-muted">job #{pathJob.data.id}</span>
-            {pathJob.data.error_detail ? (
-              <span className="text-status-down">{pathJob.data.error_detail}</span>
-            ) : null}
-          </div>
-        ) : null}
-        {pathJob.data && pathJob.data.tool_type !== 'mtr' ? (
-          <PathJobSummary job={pathJob.data} />
-        ) : null}
-        {pathTrace.data ? (
-          <div className="mt-3 overflow-x-auto">
-            <p className="mb-2 text-label text-muted">
-              path {pathTrace.data.path_hash?.slice(0, 12) ?? '-'} | {pathTrace.data.hops.length}{' '}
-              hops | {pathTrace.data.probes_per_hop} probes/hop
-            </p>
-            <table className="w-full min-w-[760px] border-collapse text-label">
-              <thead className="bg-grid-header text-grid-header-text">
-                <tr>
-                  {[
-                    'Hop',
-                    'Responder',
-                    'Hostname',
-                    'ASN',
-                    'Sent/Recv',
-                    'Loss',
-                    'Min/Avg/Max/Last',
-                    'Jitter',
-                    'Status',
-                    'Note',
-                  ].map((heading) => (
-                    <th key={heading} className="px-2 py-1 text-left">
-                      {heading}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {pathTrace.data.hops.map((hop) => (
-                  <tr key={hop.hop_num} className="border-t border-border">
-                    <td className="px-2 py-1">{hop.hop_num}</td>
-                    <td className="px-2 py-1 font-mono">{hop.hop_ip ?? '*'}</td>
-                    <td className="px-2 py-1">{hop.hop_hostname ?? '-'}</td>
-                    <td className="px-2 py-1">{hop.asn === null ? '-' : `AS${hop.asn}`}</td>
-                    <td className="px-2 py-1 tabular-nums">
-                      {hop.recv_count}/{hop.sent_count}
-                    </td>
-                    <td className="px-2 py-1 tabular-nums">{hop.loss_pct.toFixed(1)}%</td>
-                    <td className="px-2 py-1 tabular-nums">
-                      {formatLatency(hop.rtt_min_us === null ? null : hop.rtt_min_us / 1000)} /{' '}
-                      {formatLatency(hop.rtt_avg_us === null ? null : hop.rtt_avg_us / 1000)} /{' '}
-                      {formatLatency(hop.rtt_max_us === null ? null : hop.rtt_max_us / 1000)} /{' '}
-                      {formatLatency(hop.last_rtt_us === null ? null : hop.last_rtt_us / 1000)}
-                    </td>
-                    <td className="px-2 py-1 tabular-nums">
-                      {formatLatency(hop.jitter_us === null ? null : hop.jitter_us / 1000)}
-                    </td>
-                    <td className="px-2 py-1">
-                      <Badge tone={hopStatusLabel(hop.statuses).tone}>
-                        {hopStatusLabel(hop.statuses).label}
-                      </Badge>
-                    </td>
-                    <td className="px-2 py-1">
-                      {hop.probable_rate_limit ? (
-                        <Badge tone="warning">possible rate limit</Badge>
-                      ) : (
-                        '-'
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-      </Card>
-
-      {runId !== null ? (
-        <Card>
-          <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
-            <div className="w-64">
-              <Input
-                label="Search the output"
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <div className="flex gap-1" role="group" aria-label="Filter the output">
-              {FILTERS.map((option) => (
-                <Button
-                  key={option.value}
-                  size="touch"
-                  variant={filter === option.value ? 'primary' : 'secondary'}
-                  aria-pressed={filter === option.value}
-                  onClick={() => setFilter(option.value)}
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-          </div>
-
-          {runEvents.length === 0 ? (
-            <p className="text-body text-muted">Waiting for output...</p>
-          ) : visible.length === 0 ? (
-            <p className="text-body text-muted">Nothing matches.</p>
-          ) : (
-            <ToolResults
-              tool={activeTool}
-              events={visible}
-              lookupResult={lookupResult}
-              macResult={macResult}
-              mxResult={mxResult}
-              sntpResult={sntpResult}
-              portResult={portResult}
-              ipResult={ipResult}
-              whoisResult={whoisResult}
-              bgpResult={bgpResult}
-            />
-          )}
-
-          {runEvents
-            .filter((event) => event.event === 'failed')
-            .map((event) => (
-              <p
-                key={`${event.run_id}-failed`}
-                role="alert"
-                className="mt-3 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-body text-danger"
-              >
-                {event.error ?? 'The tool stopped unexpectedly.'}
-              </p>
-            ))}
-
-          {finished ? (
-            <div className="mt-3 flex flex-wrap gap-2 text-label">
-              <Badge tone={finished.ok === false || finished.reached === false ? 'down' : 'up'}>
-                {finished.tool === 'mac_lookup' ||
-                finished.tool === 'mx_lookup' ||
-                finished.tool === 'sntp_lookup' ||
-                finished.tool === 'ip_lookup' ||
-                finished.tool === 'domain_whois' ||
-                finished.tool === 'bgp_info'
-                  ? finished.ok === false
-                    ? 'Lookup unavailable'
-                    : finished.partial
-                      ? 'Partial result'
-                      : 'Lookup complete'
-                  : finished.tool === 'port_scan'
-                    ? finished.ok === false
-                      ? 'Scan unavailable'
-                      : 'Scan complete'
-                    : finished.tool === 'nslookup'
-                      ? finished.ok
-                        ? 'Resolved'
-                        : 'Lookup failed'
-                      : finished.reached
-                        ? 'Destination reached'
-                        : 'Finished - destination did not answer'}
-              </Badge>
-              {finished.sent !== undefined ? (
-                <span className="rounded-full bg-background px-2 py-0.5">sent {finished.sent}</span>
-              ) : null}
-              {finished.received !== undefined ? (
-                <span className="rounded-full bg-background px-2 py-0.5">
-                  received {finished.received}
-                </span>
-              ) : null}
-              {finished.loss_pct !== undefined ? (
-                <span className="rounded-full bg-background px-2 py-0.5">
-                  loss {finished.loss_pct.toFixed(1)}%
-                </span>
-              ) : null}
-              {finished.min_rtt_ms !== null && finished.min_rtt_ms !== undefined ? (
-                <span className="rounded-full bg-background px-2 py-0.5">
-                  min/avg/max {formatLatency(finished.min_rtt_ms)} /{' '}
-                  {formatLatency(finished.avg_rtt_ms ?? null)} /{' '}
-                  {formatLatency(finished.max_rtt_ms ?? null)}
-                </span>
-              ) : null}
-              {finished.jitter_ms !== null && finished.jitter_ms !== undefined ? (
-                <span className="rounded-full bg-background px-2 py-0.5">
-                  jitter {formatLatency(finished.jitter_ms)}
-                </span>
-              ) : null}
-              {finished.duration_ms !== undefined ? (
-                <span className="rounded-full bg-background px-2 py-0.5">
-                  {finished.duration_ms.toFixed(0)} ms total
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-        </Card>
       ) : null}
+
+      {/* Mobile horizontal tool switcher */}
+      <div
+        role="tablist"
+        aria-label="Network tools"
+        className="flex gap-1.5 overflow-x-auto rounded-card border border-border bg-surface p-1.5 lg:hidden"
+      >
+        {TOOL_ITEMS.map((item) => {
+          const Icon = item.icon
+          const selected = activeId === item.id
+          const running = isToolRunning(item.id)
+          const hasResult = item.id !== 'path_diagnostics' && Boolean(runsByTool[item.id])
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => selectTool(item.id)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-control px-3 py-1.5 text-label transition-colors ${
+                selected ? 'bg-primary font-medium text-on-primary' : 'text-ink hover:bg-background'
+              }`}
+            >
+              {running ? (
+                <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+              ) : (
+                <Icon aria-hidden="true" className="size-3.5" />
+              )}
+              {item.label}
+              {hasResult && !selected && !running ? (
+                <span className="size-1.5 rounded-full bg-primary" aria-label="has results" />
+              ) : null}
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[252px_minmax(0,1fr)]">
+        {/* Desktop sidebar tool switcher */}
+        <aside className="hidden lg:sticky lg:top-4 lg:block">
+          <Card className="flex flex-col gap-3 p-2.5">
+            <label className="relative flex items-center">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2.5 size-3.5 text-muted"
+              />
+              <input
+                type="search"
+                aria-label="Filter tools"
+                placeholder="Filter tools..."
+                value={toolFilter}
+                onChange={(event) => setToolFilter(event.target.value)}
+                className="h-8 w-full rounded-control border border-control-border bg-background/60 pl-8 pr-2.5 text-label text-ink placeholder:text-muted"
+              />
+            </label>
+
+            {TOOL_GROUPS.map((group) => {
+              const items = filteredToolItems.filter((item) => item.group === group)
+              if (items.length === 0) return null
+              return (
+                <div key={group} className="flex flex-col gap-0.5">
+                  <p className="px-2.5 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                    {group}
+                  </p>
+                  {items.map((item) => {
+                    const Icon = item.icon
+                    const selected = activeId === item.id
+                    const running = isToolRunning(item.id)
+                    const hasResult =
+                      item.id !== 'path_diagnostics' && Boolean(runsByTool[item.id])
+                    const sourceState =
+                      item.id === 'sntp_lookup'
+                        ? (sources?.sntp_pool ?? sources?.sntp_lookup)
+                        : item.statusKey
+                          ? sources?.[item.statusKey]
+                          : undefined
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-current={selected ? 'true' : undefined}
+                        onClick={() => selectTool(item.id)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-control px-2.5 py-2 text-left text-body transition-all ${
+                          selected
+                            ? 'border-l-2 border-primary bg-background font-medium text-primary'
+                            : 'text-ink hover:bg-background/70'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          {running ? (
+                            <Loader2
+                              aria-hidden="true"
+                              className="size-4 shrink-0 animate-spin text-primary"
+                            />
+                          ) : (
+                            <Icon
+                              aria-hidden="true"
+                              className={`size-4 shrink-0 ${selected ? 'text-primary' : 'text-accent'}`}
+                            />
+                          )}
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          {hasResult && !running ? (
+                            <span
+                              className="size-1.5 rounded-full bg-status-up"
+                              title="Results available"
+                            />
+                          ) : null}
+                          {sourceState && !sourceState.enabled ? (
+                            <span
+                              className="size-2 rounded-full bg-status-warning"
+                              title={sourceState.reason ?? 'Disabled'}
+                            />
+                          ) : null}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            })}
+
+            {filteredToolItems.length === 0 ? (
+              <p className="px-2 py-3 text-center text-label text-muted">
+                No tools match &ldquo;{toolFilter}&rdquo;.
+              </p>
+            ) : null}
+          </Card>
+        </aside>
+
+        {/* Active Tool Workspace */}
+        <section className="flex min-w-0 flex-col gap-4">
+          <Card className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-section-title text-ink">
+                  <ActiveIcon aria-hidden="true" className="size-5 text-accent" />
+                  {activeNav.label}
+                  {activeIsStreaming ? (
+                    <Badge tone="warning">
+                      <span className="inline-flex items-center gap-1">
+                        <Loader2 aria-hidden="true" className="size-3 animate-spin" />
+                        Running
+                      </span>
+                    </Badge>
+                  ) : null}
+                </h2>
+                <p className="mt-0.5 text-label text-muted">{activeNav.description}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                {activeSourceState ? <SourceStatusBadge state={activeSourceState} /> : null}
+                {currentRunId !== null && !isConnected ? (
+                  <Badge tone="warning">Reconnecting…</Badge>
+                ) : null}
+              </div>
+            </div>
+
+            {activeIsStreaming ? (
+              <div className="h-1 w-full overflow-hidden rounded-full bg-border">
+                <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+              </div>
+            ) : null}
+
+            {activeSourceState && !activeSourceState.enabled && activeSourceState.reason ? (
+              <p className="rounded-control border border-border bg-status-warning-bg px-3 py-2 text-label text-status-warning">
+                {activeSourceState.reason}{' '}
+                <Link to="/settings" className="font-semibold underline hover:no-underline">
+                  Open Settings
+                </Link>
+              </p>
+            ) : null}
+
+            {/* ---- Ping / Traceroute / Pathping / NSLookup ---- */}
+            {activeId === 'ping' ||
+            activeId === 'traceroute' ||
+            activeId === 'pathping' ||
+            activeId === 'nslookup' ? (
+              <form
+                className="flex flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void runConnectivity(activeId)
+                }}
+              >
+                <div className="min-w-60 max-w-sm flex-1">
+                  <Input
+                    label="Address"
+                    value={address}
+                    placeholder="10.0.0.1 or example.com"
+                    onChange={(event) => setAddress(event.target.value)}
+                  />
+                </div>
+                {activeId === 'ping' ? (
+                  <div className="w-28">
+                    <Input
+                      label="Packets"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={count}
+                      onChange={(event) => setCount(event.target.value)}
+                    />
+                  </div>
+                ) : null}
+                <Button
+                  type="submit"
+                  isLoading={connStarting}
+                  disabled={address.trim() === '' || connStarting}
+                >
+                  {activeId === 'ping'
+                    ? 'Run ping'
+                    : activeId === 'traceroute'
+                      ? 'Run traceroute'
+                      : activeId === 'pathping'
+                        ? 'Run pathping'
+                        : 'Run NSLookup'}
+                </Button>
+                {connError ? (
+                  <p role="alert" className="w-full text-label text-status-down">
+                    {connError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+
+            {/* ---- DNS Lookup ---- */}
+            {activeId === 'dns_lookup' ? (
+              <form
+                className="flex flex-col gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void runDns()
+                }}
+              >
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="min-w-56 max-w-sm flex-1">
+                    <Input
+                      label={dnsRecordType === 'PTR' ? 'IP address or reverse zone' : 'Domain name'}
+                      value={dnsQuery}
+                      placeholder={dnsRecordType === 'PTR' ? '8.8.8.8' : 'example.com'}
+                      onChange={(event) => setDnsQuery(event.target.value)}
+                    />
+                  </div>
+                  <label className="flex flex-col gap-1 text-label font-medium text-ink">
+                    Resolver
+                    <select
+                      className="h-9 rounded-control border border-control-border bg-surface px-3 text-body"
+                      value={dnsResolverChoice}
+                      onChange={(event) => setDnsResolverChoice(event.target.value)}
+                    >
+                      {DNS_RESOLVER_PRESETS.map((preset) => (
+                        <option key={preset.value || 'configured'} value={preset.value}>
+                          {preset.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {dnsResolverChoice === 'custom' ? (
+                    <div className="w-44">
+                      <Input
+                        label="Custom DNS IP"
+                        value={dnsCustomResolver}
+                        placeholder="1.0.0.1"
+                        onChange={(event) => setDnsCustomResolver(event.target.value)}
+                      />
+                    </div>
+                  ) : null}
+                  <Button
+                    type="submit"
+                    isLoading={dnsStarting}
+                    disabled={
+                      dnsQuery.trim() === '' ||
+                      dnsStarting ||
+                      (dnsResolverChoice === 'custom' && dnsCustomResolver.trim() === '')
+                    }
+                  >
+                    Look up DNS
+                  </Button>
+                </div>
+
+                {/* Quick interactive record type pills */}
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="DNS record type">
+                  {dnsRecordTypes.map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      aria-pressed={dnsRecordType === type}
+                      onClick={() => {
+                        setDnsRecordType(type)
+                        if (dnsQuery.trim() && !dnsStarting) {
+                          void runDns(dnsQuery, type)
+                        }
+                      }}
+                      className={`rounded-full px-2.5 py-1 text-label font-medium transition-colors ${
+                        dnsRecordType === type
+                          ? 'bg-primary text-on-primary'
+                          : 'border border-border bg-surface text-ink hover:border-primary/50 hover:bg-background'
+                      }`}
+                    >
+                      {type}
+                    </button>
+                  ))}
+                </div>
+
+                {configuredPrimary || configuredSecondary ? (
+                  <p className="text-label text-muted">
+                    Configured resolvers: primary{' '}
+                    <span className="font-mono text-ink">{configuredPrimary || 'system'}</span>
+                    {configuredSecondary ? (
+                      <>
+                        , secondary{' '}
+                        <span className="font-mono text-ink">{configuredSecondary}</span>
+                      </>
+                    ) : null}
+                  </p>
+                ) : null}
+                {dnsError ? (
+                  <p role="alert" className="text-label text-status-down">
+                    {dnsError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+
+            {/* ---- MX Lookup ---- */}
+            {activeId === 'mx_lookup' ? (
+              <form
+                className="flex flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void runMx()
+                }}
+              >
+                <div className="min-w-60 max-w-sm flex-1">
+                  <Input
+                    label="Domain"
+                    value={mxDomain}
+                    placeholder="example.com"
+                    onChange={(event) => setMxDomain(event.target.value)}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  isLoading={mxStarting}
+                  disabled={mxDomain.trim() === '' || mxStarting}
+                >
+                  Look up MX
+                </Button>
+                <p className="w-full text-label text-muted">
+                  Resolvers:{' '}
+                  <span className="font-mono text-ink">
+                    {configuredPrimary || 'System resolver'}
+                  </span>
+                  {configuredSecondary ? (
+                    <>
+                      {' '}
+                      → fallback <span className="font-mono text-ink">{configuredSecondary}</span>
+                    </>
+                  ) : (
+                    <>
+                      {' '}
+                      ·{' '}
+                      <Link to="/settings" className="text-primary underline hover:no-underline">
+                        Add a secondary resolver in Settings
+                      </Link>
+                    </>
+                  )}
+                </p>
+                {mxError ? (
+                  <p role="alert" className="w-full text-label text-status-down">
+                    {mxError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+
+            {/* ---- MAC Lookup ---- */}
+            {activeId === 'mac_lookup' ? (
+              <form
+                className="flex flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void runMac()
+                }}
+              >
+                <div className="min-w-60 max-w-sm flex-1">
+                  <Input
+                    label="MAC address"
+                    value={macAddress}
+                    placeholder="00:11:22:33:44:55"
+                    onChange={(event) => setMacAddress(event.target.value)}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  isLoading={macStarting}
+                  disabled={macAddress.trim() === '' || macStarting}
+                >
+                  Look up vendor
+                </Button>
+                {macError ? (
+                  <p role="alert" className="w-full text-label text-status-down">
+                    {macError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+
+            {/* ---- SNTP Time Check ---- */}
+            {activeId === 'sntp_lookup' ? (
+              <form className="flex flex-col gap-3" onSubmit={(event) => void runSntp(event)}>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="flex min-w-64 flex-col gap-1 text-label font-medium text-ink">
+                    NTP pool organization
+                    <select
+                      className="h-9 rounded-control border border-control-border bg-surface px-3 text-body"
+                      value={sntpOrg}
+                      onChange={(event) => setSntpOrg(event.target.value)}
+                    >
+                      {ntpPools.map((org) => (
+                        <option key={org.id} value={org.id}>
+                          {org.label} ({org.servers.length} server
+                          {org.servers.length === 1 ? '' : 's'})
+                        </option>
+                      ))}
+                      <option value="configured">Configured single server (Settings)</option>
+                    </select>
+                  </label>
+                  <Button type="submit" isLoading={sntpStarting} disabled={sntpStarting}>
+                    Check NTP pool
+                  </Button>
+                </div>
+
+                {selectedPoolOrg ? (
+                  <div className="flex flex-wrap items-center gap-1.5 text-label text-muted">
+                    <span>{selectedPoolOrg.description}:</span>
+                    {selectedPoolOrg.servers.map((srv) => (
+                      <span
+                        key={srv}
+                        className="rounded-full border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-ink"
+                      >
+                        {srv}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-label text-muted">
+                    Uses the SNTP time server saved in{' '}
+                    <Link to="/settings" className="text-primary underline hover:no-underline">
+                      Settings
+                    </Link>
+                    . The system clock is never modified.
+                  </p>
+                )}
+
+                {sntpError ? (
+                  <p role="alert" className="text-label text-status-down">
+                    {sntpError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+
+            {/* ---- Port Scanner ---- */}
+            {activeId === 'port_scan' ? (
+              <form
+                className="flex flex-col gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void runPortScan()
+                }}
+              >
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="w-56">
+                    <Input
+                      label="Target"
+                      value={portTarget}
+                      placeholder="127.0.0.1"
+                      onChange={(event) => setPortTarget(event.target.value)}
+                    />
+                  </div>
+                  <div className="w-60">
+                    <Input
+                      label="Ports or preset"
+                      value={portList}
+                      placeholder="common, web, mail, or 22,80,443"
+                      onChange={(event) => setPortList(event.target.value)}
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    isLoading={portStarting}
+                    disabled={portTarget.trim() === '' || portStarting}
+                  >
+                    Scan ports
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-label text-muted">
+                  <span>Presets:</span>
+                  {PORT_PRESET_CHIPS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setPortList(preset)}
+                      className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] transition-colors ${
+                        portList === preset
+                          ? 'bg-primary text-on-primary'
+                          : 'border border-border bg-background text-ink hover:border-primary/50'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                {portError ? (
+                  <p role="alert" className="text-label text-status-down">
+                    {portError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+
+            {/* ---- IP Lookup ---- */}
+            {activeId === 'ip_lookup' ? (
+              <form
+                className="flex flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void runIpLookup()
+                }}
+              >
+                <div className="min-w-60 max-w-sm flex-1">
+                  <Input
+                    label="IP address or hostname"
+                    value={ipAddress}
+                    placeholder="8.8.8.8 or example.com"
+                    onChange={(event) => setIpAddress(event.target.value)}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  isLoading={ipStarting}
+                  disabled={ipAddress.trim() === '' || ipStarting}
+                >
+                  Look up IP
+                </Button>
+                {ipError ? (
+                  <p role="alert" className="w-full text-label text-status-down">
+                    {ipError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+
+            {/* ---- Domain Whois ---- */}
+            {activeId === 'domain_whois' ? (
+              <form
+                className="flex flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void runWhois()
+                }}
+              >
+                <div className="min-w-60 max-w-sm flex-1">
+                  <Input
+                    label="Domain"
+                    value={whoisDomain}
+                    placeholder="example.com"
+                    onChange={(event) => setWhoisDomain(event.target.value)}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  isLoading={whoisStarting}
+                  disabled={whoisDomain.trim() === '' || whoisStarting}
+                >
+                  Look up Whois
+                </Button>
+                {whoisError ? (
+                  <p role="alert" className="w-full text-label text-status-down">
+                    {whoisError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+
+            {/* ---- BGP Information ---- */}
+            {activeId === 'bgp_info' ? (
+              <form
+                className="flex flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void runBgpInfo()
+                }}
+              >
+                <div className="w-48">
+                  <Input
+                    label="ASN"
+                    value={bgpAsn}
+                    placeholder="AS15169"
+                    onChange={(event) => setBgpAsn(event.target.value)}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="BGP views">
+                  {BGP_VIEW_OPTIONS.map((option) => (
+                    <Button
+                      key={option.value}
+                      type="button"
+                      size="touch"
+                      variant={bgpView === option.value ? 'primary' : 'secondary'}
+                      disabled={bgpAsn.trim() === '' || bgpStarting}
+                      onClick={() => void runBgpInfo(option.value)}
+                    >
+                      {option.label}
+                    </Button>
+                  ))}
+                </div>
+                {bgpError ? (
+                  <p role="alert" className="w-full text-label text-status-down">
+                    {bgpError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+
+            {/* Quick-start example chips */}
+            {activeNav.examples && activeNav.examples.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5 text-label text-muted">
+                <span>Try:</span>
+                {activeNav.examples.map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    onClick={() => applyExample(sample)}
+                    className="rounded-full border border-border bg-background/60 px-2.5 py-0.5 font-mono text-[11px] text-ink transition-colors hover:border-primary hover:text-primary"
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {/* ---- Path Diagnostics ---- */}
+            {activeId === 'path_diagnostics' ? (
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="flex min-w-56 flex-col gap-1 text-label font-medium text-ink">
+                    Target
+                    <select
+                      className="h-9 rounded-control border border-control-border bg-surface px-3 text-body"
+                      value={pathTargetId}
+                      onChange={(event) =>
+                        setPathTargetId(event.target.value === '' ? '' : Number(event.target.value))
+                      }
+                    >
+                      <option value="">Choose a target...</option>
+                      {(targets.data ?? []).map((target) => (
+                        <option key={target.id} value={target.id}>
+                          {target.name} ({target.host_or_ip})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <Button
+                    type="button"
+                    isLoading={pathStarting}
+                    disabled={pathTargetId === '' || pathStarting}
+                    onClick={() => void runPath('mtr')}
+                  >
+                    MTR
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={pathTargetId === '' || pathStarting}
+                    onClick={() => void runPath('pmtud')}
+                  >
+                    PMTUD
+                  </Button>
+                  <div className="w-28">
+                    <Input
+                      label="TCP port"
+                      inputMode="numeric"
+                      value={pathTcpPort}
+                      onChange={(event) => setPathTcpPort(event.target.value)}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={pathTargetId === '' || pathStarting}
+                    onClick={() => void runPath('tcp')}
+                  >
+                    TCP timing
+                  </Button>
+                </div>
+                {pathError ? <p className="text-label text-status-down">{pathError}</p> : null}
+
+                {pathJob.data ? (
+                  <div className="border-t border-border pt-3">
+                    <div className="flex flex-wrap items-center gap-2 text-label">
+                      <Badge
+                        tone={
+                          pathJob.data.status === 'completed'
+                            ? 'up'
+                            : pathJob.data.status === 'failed'
+                              ? 'down'
+                              : 'warning'
+                        }
+                      >
+                        {pathJob.data.status}
+                      </Badge>
+                      <span className="text-muted">job #{pathJob.data.id}</span>
+                      {pathJob.data.error_detail ? (
+                        <span className="text-status-down">{pathJob.data.error_detail}</span>
+                      ) : null}
+                    </div>
+                    {pathJob.data.tool_type !== 'mtr' ? (
+                      <PathJobSummary job={pathJob.data} />
+                    ) : null}
+                    {pathTrace.data ? (
+                      <div className="mt-3 overflow-x-auto rounded-control border border-border">
+                        <p className="border-b border-border bg-background/50 px-3 py-1.5 text-label text-muted">
+                          path {pathTrace.data.path_hash?.slice(0, 12) ?? '-'} |{' '}
+                          {pathTrace.data.hops.length} hops | {pathTrace.data.probes_per_hop}{' '}
+                          probes/hop
+                        </p>
+                        <table className="w-full min-w-[760px] border-collapse text-label">
+                          <thead className="bg-grid-header text-grid-header-text">
+                            <tr>
+                              {[
+                                'Hop',
+                                'Responder',
+                                'Hostname',
+                                'ASN',
+                                'Sent/Recv',
+                                'Loss',
+                                'Min/Avg/Max/Last',
+                                'Jitter',
+                                'Status',
+                                'Note',
+                              ].map((heading) => (
+                                <th key={heading} className="px-2 py-1 text-left">
+                                  {heading}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pathTrace.data.hops.map((hop) => (
+                              <tr key={hop.hop_num} className="border-t border-border">
+                                <td className="px-2 py-1">{hop.hop_num}</td>
+                                <td className="px-2 py-1 font-mono">{hop.hop_ip ?? '*'}</td>
+                                <td className="px-2 py-1">{hop.hop_hostname ?? '-'}</td>
+                                <td className="px-2 py-1">
+                                  {hop.asn === null ? '-' : `AS${hop.asn}`}
+                                </td>
+                                <td className="px-2 py-1 tabular-nums">
+                                  {hop.recv_count}/{hop.sent_count}
+                                </td>
+                                <td className="px-2 py-1 tabular-nums">
+                                  {hop.loss_pct.toFixed(1)}%
+                                </td>
+                                <td className="px-2 py-1 tabular-nums">
+                                  {formatLatency(
+                                    hop.rtt_min_us === null ? null : hop.rtt_min_us / 1000,
+                                  )}{' '}
+                                  /{' '}
+                                  {formatLatency(
+                                    hop.rtt_avg_us === null ? null : hop.rtt_avg_us / 1000,
+                                  )}{' '}
+                                  /{' '}
+                                  {formatLatency(
+                                    hop.rtt_max_us === null ? null : hop.rtt_max_us / 1000,
+                                  )}{' '}
+                                  /{' '}
+                                  {formatLatency(
+                                    hop.last_rtt_us === null ? null : hop.last_rtt_us / 1000,
+                                  )}
+                                </td>
+                                <td className="px-2 py-1 tabular-nums">
+                                  {formatLatency(
+                                    hop.jitter_us === null ? null : hop.jitter_us / 1000,
+                                  )}
+                                </td>
+                                <td className="px-2 py-1">
+                                  <Badge tone={hopStatusLabel(hop.statuses).tone}>
+                                    {hopStatusLabel(hop.statuses).label}
+                                  </Badge>
+                                </td>
+                                <td className="px-2 py-1">
+                                  {hop.probable_rate_limit ? (
+                                    <Badge tone="warning">possible rate limit</Badge>
+                                  ) : (
+                                    '-'
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="border-t border-border pt-3 text-body text-muted">
+                    Choose a target and run MTR, PMTUD, or TCP timing to see results here.
+                  </p>
+                )}
+              </div>
+            ) : null}
+
+            {/* ---- Inline Results for the active tool ---- */}
+            {activeId !== 'path_diagnostics' ? (
+              <div className="border-t border-border pt-4">
+                {currentRunId === null ? (
+                  <p className="text-body text-muted">
+                    Run {activeNav.label} above to display live results here.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {/* Result toolbar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-label">
+                        {finished ? (
+                          <Badge
+                            tone={
+                              finished.ok === false || finished.reached === false ? 'down' : 'up'
+                            }
+                          >
+                            {finished.tool === 'mac_lookup' ||
+                            finished.tool === 'mx_lookup' ||
+                            finished.tool === 'dns_lookup' ||
+                            finished.tool === 'sntp_lookup' ||
+                            finished.tool === 'ip_lookup' ||
+                            finished.tool === 'domain_whois' ||
+                            finished.tool === 'bgp_info'
+                              ? finished.ok === false
+                                ? 'Lookup unavailable'
+                                : finished.partial
+                                  ? 'Partial result'
+                                  : 'Lookup complete'
+                              : finished.tool === 'port_scan'
+                                ? finished.ok === false
+                                  ? 'Scan unavailable'
+                                  : 'Scan complete'
+                                : finished.tool === 'nslookup'
+                                  ? finished.ok
+                                    ? 'Resolved'
+                                    : 'Lookup failed'
+                                  : finished.reached
+                                    ? 'Destination reached'
+                                    : 'Finished - destination did not answer'}
+                          </Badge>
+                        ) : activeIsStreaming ? (
+                          <span className="inline-flex items-center gap-1.5 text-muted">
+                            <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                            Streaming output…
+                          </span>
+                        ) : null}
+
+                        {finished?.duration_ms !== undefined ? (
+                          <span className="rounded-full bg-background px-2 py-0.5 text-muted">
+                            {finished.duration_ms.toFixed(0)} ms total
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {runEvents.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="touch"
+                            variant="ghost"
+                            onClick={() => void handleCopyJson()}
+                          >
+                            {copiedJson ? (
+                              <>
+                                <Check aria-hidden="true" className="size-3.5 text-status-up" />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy aria-hidden="true" className="size-3.5" />
+                                Copy JSON
+                              </>
+                            )}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="touch"
+                            variant="ghost"
+                            onClick={handleExportCsv}
+                          >
+                            <Download aria-hidden="true" className="size-3.5" />
+                            Export CSV
+                          </Button>
+                          <Button
+                            type="button"
+                            size="touch"
+                            variant="ghost"
+                            onClick={() => clearCurrentResult(activeId)}
+                          >
+                            <Trash2 aria-hidden="true" className="size-3.5" />
+                            Clear
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {STREAM_FILTER_TOOLS.has(activeId) ? (
+                      <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div className="w-64">
+                          <Input
+                            label="Search the output"
+                            type="search"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                          />
+                        </div>
+                        <div className="flex gap-1" role="group" aria-label="Filter the output">
+                          {FILTERS.map((option) => (
+                            <Button
+                              key={option.value}
+                              size="touch"
+                              variant={filter === option.value ? 'primary' : 'secondary'}
+                              aria-pressed={filter === option.value}
+                              onClick={() => setFilter(option.value)}
+                            >
+                              {option.label}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {runEvents.length === 0 ? (
+                      <p className="text-body text-muted">Waiting for output…</p>
+                    ) : visibleEvents.length === 0 ? (
+                      <p className="text-body text-muted">Nothing matches.</p>
+                    ) : (
+                      <ToolResults
+                        tool={activeId}
+                        events={visibleEvents}
+                        lookupResult={lookupResult}
+                        dnsResult={dnsResult}
+                        macResult={macResult}
+                        mxResult={mxResult}
+                        sntpResult={sntpResult}
+                        portResult={portResult}
+                        ipResult={ipResult}
+                        whoisResult={whoisResult}
+                        bgpResult={bgpResult}
+                        onSelectBgpAsn={(asn) => void runBgpInfo(bgpView, asn)}
+                        onPivot={handlePivot}
+                      />
+                    )}
+
+                    {failedEvents.map((event) => (
+                      <p
+                        key={`${event.run_id}-failed`}
+                        role="alert"
+                        className="rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-body text-danger"
+                      >
+                        {event.error ?? 'The tool stopped unexpectedly.'}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </Card>
+
+          {lookupStatus.data && (activeId === 'mac_lookup' || activeId === 'ip_lookup') ? (
+            <p className="px-1 text-label text-muted">
+              Attribution: {lookupStatus.data.attribution.oui} |{' '}
+              {lookupStatus.data.attribution.geoip}
+              {lookupStatus.data.attribution.ipinfo
+                ? ` | ${lookupStatus.data.attribution.ipinfo}`
+                : ''}
+            </p>
+          ) : null}
+        </section>
+      </div>
     </div>
   )
 }

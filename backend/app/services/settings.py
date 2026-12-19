@@ -33,6 +33,7 @@ DEFAULTS: Final[dict[str, Any]] = {
     "port_scan_remote": False,
     "sntp_server": "",
     "dns_resolver": "",
+    "dns_resolver_secondary": "",
 }
 
 
@@ -51,6 +52,7 @@ class Settings:
     port_scan_remote: bool = False
     sntp_server: str = ""
     dns_resolver: str = ""
+    dns_resolver_secondary: str = ""
     ipinfo_configured: bool = False
 
     def as_dict(self) -> dict[str, Any]:
@@ -66,6 +68,7 @@ class Settings:
             "port_scan_remote": self.port_scan_remote,
             "sntp_server": self.sntp_server,
             "dns_resolver": self.dns_resolver,
+            "dns_resolver_secondary": self.dns_resolver_secondary,
         }
 
 
@@ -95,6 +98,7 @@ class LookupSettingsApplier(Protocol):
         port_scan_remote: bool,
         sntp_server: str,
         dns_resolver: str,
+        dns_resolver_secondary: str = "",
     ) -> None:
         """Take effect immediately without restarting the service."""
         ...
@@ -108,6 +112,7 @@ def _env_defaults() -> dict[str, Any]:
         "port_scan_remote": env.port_scan_remote,
         "sntp_server": env.sntp_server or "",
         "dns_resolver": env.dns_resolver or "",
+        "dns_resolver_secondary": env.dns_resolver_secondary or "",
     }
 
 
@@ -133,6 +138,7 @@ def _settings_from(values: dict[str, Any]) -> Settings:
         port_scan_remote=bool(values.get("port_scan_remote", False)),
         sntp_server=str(values.get("sntp_server") or "").strip(),
         dns_resolver=str(values.get("dns_resolver") or "").strip(),
+        dns_resolver_secondary=str(values.get("dns_resolver_secondary") or "").strip(),
     )
 
 
@@ -194,6 +200,7 @@ class SettingsService:
                 port_scan_remote=changes.port_scan_remote,
                 sntp_server=changes.sntp_server,
                 dns_resolver=changes.dns_resolver,
+                dns_resolver_secondary=changes.dns_resolver_secondary,
             )
 
         return replace(changes, ipinfo_configured=_has_ipinfo_token())

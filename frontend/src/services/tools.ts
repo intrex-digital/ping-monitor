@@ -1,6 +1,6 @@
 /** The on-demand network tools. The run streams back over the live channel. */
 
-import type { BgpView, LookupStatusResponse } from '@/types/tools'
+import type { BgpView, DnsRecordType, LookupStatusResponse } from '@/types/tools'
 
 import { request } from './api'
 
@@ -54,8 +54,26 @@ export function startMxLookup(domain: string): Promise<RunStarted> {
   })
 }
 
-export function startSntpLookup(): Promise<RunStarted> {
-  return request<RunStarted>('/api/tools/sntp-lookup', { method: 'POST' })
+export function startDnsLookup(
+  query: string,
+  recordType: DnsRecordType,
+  resolver?: string,
+): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/dns-lookup', {
+    method: 'POST',
+    body: JSON.stringify(
+      resolver && resolver.trim()
+        ? { query, record_type: recordType, resolver: resolver.trim() }
+        : { query, record_type: recordType },
+    ),
+  })
+}
+
+export function startSntpLookup(organization?: string): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/sntp-lookup', {
+    method: 'POST',
+    body: organization ? JSON.stringify({ organization }) : undefined,
+  })
 }
 
 export function startPortScan(target: string, ports?: string): Promise<RunStarted> {

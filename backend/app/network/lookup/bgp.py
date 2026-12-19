@@ -1,11 +1,13 @@
-"""BGP Information adapters: RouteViews JSON, RDAP ASN/Whois and HE.net links (ADR-046).
+"""BGP Information adapters: RouteViews JSON, RIPEstat graph data, RDAP ASN/Whois and HE.net links.
 
 Splits the eight BGP views cleanly:
 - `prefix4` / `prefix6` and `peer4` / `peer6`: RouteViews JSON API (`af=4|6`) with at most one
   bounded retry after HTTP 429.
+- `graph4` / `graph6`: Full interactive adjacency graph built from RIPEstat `asn-neighbours` +
+  `as-overview` JSON API (with RouteViews peers fallback), plus validated HE.net link-out.
+  Calling `query_bgp_info(asn, "graph4"|"graph6")` without `include_graph=True` remains pure and
+  returns the validated HE.net link without making network calls.
 - `info` and `whois`: RDAP ASN lookup with bounded port-43 fallback.
-- `graph4` and `graph6`: Validated HE.net link-outs (`https://bgp.he.net/AS<asn>#_graph4|6`);
-  never fetches or scrapes HE.net HTML.
 """
 
 from __future__ import annotations
@@ -35,8 +37,12 @@ BGP_VIEWS: tuple[str, ...] = (
 BgpView = Literal["info", "graph4", "graph6", "prefix4", "prefix6", "peer4", "peer6", "whois"]
 
 ROUTEVIEWS_BASE_URL = "https://api.routeviews.org"
+RIPESTAT_NEIGHBOURS_URL = "https://stat.ripe.net/data/asn-neighbours/data.json"
+RIPESTAT_OVERVIEW_URL = "https://stat.ripe.net/data/as-overview/data.json"
 MAX_429_RETRY_S = 2.0
 DEFAULT_BGP_TTL_S = 3600
+MAX_GRAPH_NEIGHBOURS_PER_ROLE = 24
+MAX_GRAPH_RESPONSE_BYTES = 524288
 
 HttpFetcher = Callable[..., TextResponse]
 WhoisFetcher = Callable[..., TextResponse]
@@ -53,6 +59,7 @@ class BgpInfoResult:
     link_url: str | None = None
     note: str | None = None
     asn_info: AsnRdapResult | None = None
+    graph: dict[str, object] | None = None
     source: str = "routeviews"
     cached: bool = False
     duration_ms: float = 0.0
@@ -237,6 +244,300 @@ def query_routeviews(
     return result
 
 
+def _safe_int(value: object) -> int:
+    try:
+        return int(value) if isinstance(value, (int, str, float)) else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def _fetch_ripestat_json(
+    endpoint: str,
+    *,
+    params: dict[str, str],
+    fetch: HttpFetcher,
+    max_bytes: int = MAX_GRAPH_RESPONSE_BYTES,
+) -> Any:
+    try:
+        response = fetch(endpoint, params=params, max_bytes=max_bytes)
+        payload = json.loads(response.body.decode("utf-8", "strict"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise LookupResponseError("RIPEstat reply was not valid JSON") from error
+    if not isinstance(payload, dict):
+        raise LookupResponseError("RIPEstat reply had an unexpected structure")
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise LookupResponseError("RIPEstat reply did not include data")
+    return data
+
+
+def _build_graph_payload(
+    asn: int,
+    af: int,
+    root_label: str,
+    neighbours: list[dict[str, object]],
+    *,
+    max_per_role: int = MAX_GRAPH_NEIGHBOURS_PER_ROLE,
+) -> tuple[dict[str, object], tuple[dict[str, object], ...]]:
+    """Build a bounded, role-balanced BGP adjacency graph payload and table rows."""
+    root_id = f"AS{asn}"
+    role_buckets: dict[str, list[dict[str, object]]] = {
+        "upstream": [],
+        "peer": [],
+        "downstream": [],
+    }
+    for item in neighbours:
+        peer_asn = _safe_int(item.get("asn"))
+        if peer_asn <= 0 or peer_asn == asn:
+            continue
+        raw_type = str(item.get("type") or "").lower()
+        role = (
+            "upstream"
+            if raw_type == "left"
+            else "downstream"
+            if raw_type == "right"
+            else "peer"
+        )
+        v4_peers = _safe_int(item.get("v4_peers"))
+        v6_peers = _safe_int(item.get("v6_peers"))
+        af_peers = v4_peers if af == 4 else v6_peers
+        power = _safe_int(item.get("power"))
+        # If RIPEstat reports explicit v4/v6 peer counts, keep neighbours active in this AF.
+        if (v4_peers > 0 or v6_peers > 0) and af_peers <= 0:
+            continue
+        role_buckets[role].append(
+            {
+                "asn_num": peer_asn,
+                "asn": f"AS{peer_asn}",
+                "role": role,
+                "power": power,
+                "peers": af_peers if af_peers > 0 else power,
+                "v4_peers": v4_peers,
+                "v6_peers": v6_peers,
+                "name": clean_text(str(item.get("name") or ""), 80) or None,
+            }
+        )
+
+    for bucket in role_buckets.values():
+        bucket.sort(key=lambda entry: (-_safe_int(entry["peers"]), -_safe_int(entry["power"])))
+
+    total_up = len(role_buckets["upstream"])
+    total_peer = len(role_buckets["peer"])
+    total_down = len(role_buckets["downstream"])
+    truncated = any(len(bucket) > max_per_role for bucket in role_buckets.values())
+
+    nodes: list[dict[str, object]] = [
+        {
+            "id": root_id,
+            "asn": root_id,
+            "label": root_label or root_id,
+            "role": "target",
+            "power": 0,
+            "peers": total_up + total_peer + total_down,
+        }
+    ]
+    edges: list[dict[str, object]] = []
+    rows: list[dict[str, object]] = []
+
+    for role in ("upstream", "peer", "downstream"):
+        for item in role_buckets[role][:max_per_role]:
+            node_id = str(item["asn"])
+            label = str(item["name"]) if item.get("name") else node_id
+            nodes.append(
+                {
+                    "id": node_id,
+                    "asn": node_id,
+                    "label": label,
+                    "role": role,
+                    "power": item["power"],
+                    "peers": item["peers"],
+                    "v4_peers": item["v4_peers"],
+                    "v6_peers": item["v6_peers"],
+                }
+            )
+            if role == "upstream":
+                edges.append(
+                    {
+                        "from": node_id,
+                        "to": root_id,
+                        "role": role,
+                        "power": item["power"],
+                        "peers": item["peers"],
+                    }
+                )
+            elif role == "downstream":
+                edges.append(
+                    {
+                        "from": root_id,
+                        "to": node_id,
+                        "role": role,
+                        "power": item["power"],
+                        "peers": item["peers"],
+                    }
+                )
+            else:
+                edges.append(
+                    {
+                        "from": node_id,
+                        "to": root_id,
+                        "role": role,
+                        "power": item["power"],
+                        "peers": item["peers"],
+                    }
+                )
+            rows.append(
+                {
+                    "peer_asn": node_id,
+                    "role": role,
+                    "af": f"IPv{af}",
+                    "name": item.get("name"),
+                    "peers": item["peers"],
+                    "power": item["power"],
+                }
+            )
+
+    graph: dict[str, object] = {
+        "root_asn": root_id,
+        "root_label": root_label or root_id,
+        "af": f"IPv{af}",
+        "nodes": nodes,
+        "edges": edges,
+        "summary": {
+            "upstreams": total_up,
+            "peers": total_peer,
+            "downstreams": total_down,
+            "shown_upstreams": min(total_up, max_per_role),
+            "shown_peers": min(total_peer, max_per_role),
+            "shown_downstreams": min(total_down, max_per_role),
+            "total": total_up + total_peer + total_down,
+            "truncated": truncated,
+        },
+    }
+    return graph, tuple(rows)
+
+
+def query_bgp_graph(
+    asn: int,
+    view: Literal["graph4", "graph6"],
+    *,
+    fetch: HttpFetcher = fetch_http,
+    sleep: SleepFn = time.sleep,
+    cache: TtlCache[object] | None = None,
+    max_ttl: int = DEFAULT_BGP_TTL_S,
+    retry_delay_s: float = 1.0,
+) -> BgpInfoResult:
+    """Build a full IPv4 or IPv6 BGP propagation graph using RIPEstat (RouteViews fallback)."""
+    af = 4 if view == "graph4" else 6
+    he_url = build_he_net_link(asn, view)
+    active_cache = cache if cache is not None else TtlCache[object]()
+    cache_key = f"bgp_graph:{view}:{asn}"
+    cached = active_cache.get(cache_key)
+    if isinstance(cached, BgpInfoResult):
+        return BgpInfoResult(
+            asn=cached.asn,
+            view=cached.view,
+            rows=cached.rows,
+            link_url=cached.link_url,
+            note=cached.note,
+            graph=cached.graph,
+            source=cached.source,
+            cached=True,
+            duration_ms=0.0,
+            error=cached.error,
+        )
+
+    started = time.monotonic()
+    root_label = f"AS{asn}"
+    try:
+        overview = _fetch_ripestat_json(
+            RIPESTAT_OVERVIEW_URL,
+            params={"resource": f"AS{asn}"},
+            fetch=fetch,
+        )
+        holder = overview.get("holder")
+        if isinstance(holder, str) and holder.strip():
+            root_label = clean_text(holder.strip(), 100)
+    except (LookupTransportError, LookupResponseError):
+        pass
+
+    try:
+        neighbour_data = _fetch_ripestat_json(
+            RIPESTAT_NEIGHBOURS_URL,
+            params={"resource": f"AS{asn}"},
+            fetch=fetch,
+        )
+        raw_neighbours = neighbour_data.get("neighbours")
+        if not isinstance(raw_neighbours, list):
+            raise LookupResponseError("RIPEstat reply did not include neighbours")
+        graph, rows = _build_graph_payload(asn, af, root_label, raw_neighbours)
+        summary = graph["summary"]
+        total = _safe_int(summary.get("total")) if isinstance(summary, dict) else len(rows)
+        result = BgpInfoResult(
+            asn=asn,
+            view=view,
+            rows=rows,
+            link_url=he_url,
+            note=f"{total} BGP neighbour(s) on IPv{af} from RIPEstat",
+            graph=graph,
+            source="ripestat",
+            duration_ms=round((time.monotonic() - started) * 1000, 2),
+        )
+        if max_ttl > 0:
+            active_cache.set(cache_key, result, max_ttl)
+        return result
+    except (LookupTransportError, LookupResponseError) as ripestat_error:
+        # Fallback: build a star graph from RouteViews peer list.
+        rv_view: Literal["peer4", "peer6"] = "peer4" if af == 4 else "peer6"
+        rv = query_routeviews(
+            asn,
+            rv_view,
+            fetch=fetch,
+            sleep=sleep,
+            cache=active_cache,
+            max_ttl=max_ttl,
+            retry_delay_s=retry_delay_s,
+        )
+        if rv.error is not None or not rv.rows:
+            return BgpInfoResult(
+                asn=asn,
+                view=view,
+                link_url=he_url,
+                note="Could not load live graph data; use the external HE.net link.",
+                source="ripestat",
+                duration_ms=round((time.monotonic() - started) * 1000, 2),
+                error=clean_text(str(ripestat_error), 200),
+            )
+        fallback_neighbours: list[dict[str, object]] = []
+        for row in rv.rows:
+            peer_str = str(row.get("peer_asn") or "").lstrip("ASas")
+            peer_num = _safe_int(peer_str)
+            if peer_num > 0:
+                fallback_neighbours.append(
+                    {
+                        "asn": peer_num,
+                        "type": "uncertain",
+                        "power": 1,
+                        "v4_peers": 1 if af == 4 else 0,
+                        "v6_peers": 1 if af == 6 else 0,
+                        "name": row.get("name"),
+                    }
+                )
+        graph, rows = _build_graph_payload(asn, af, root_label, fallback_neighbours)
+        result = BgpInfoResult(
+            asn=asn,
+            view=view,
+            rows=rows,
+            link_url=he_url,
+            note=f"{len(rows)} IPv{af} peer(s) from RouteViews (RIPEstat unavailable)",
+            graph=graph,
+            source="routeviews",
+            duration_ms=round((time.monotonic() - started) * 1000, 2),
+        )
+        if max_ttl > 0:
+            active_cache.set(cache_key, result, max_ttl)
+        return result
+
+
 def query_bgp_info(
     asn_input: str | int,
     view: BgpView,
@@ -247,12 +548,23 @@ def query_bgp_info(
     cache: TtlCache[object] | None = None,
     allow_rdap: bool = True,
     allow_whois43: bool = True,
+    include_graph: bool = False,
     max_ttl: int = DEFAULT_BGP_TTL_S,
     retry_delay_s: float = 1.0,
 ) -> BgpInfoResult:
-    """Dispatch one of the eight BGP views to RouteViews, RDAP or validated HE.net links."""
+    """Dispatch one of the eight BGP views to RIPEstat, RouteViews, RDAP or HE.net links."""
     asn = asn_input if isinstance(asn_input, int) else validate_asn(asn_input)
     if view in ("graph4", "graph6"):
+        if include_graph:
+            return query_bgp_graph(
+                asn,
+                view,
+                fetch=fetch,
+                sleep=sleep,
+                cache=cache,
+                max_ttl=max_ttl,
+                retry_delay_s=retry_delay_s,
+            )
         url = build_he_net_link(asn, view)
         return BgpInfoResult(
             asn=asn,
@@ -314,6 +626,7 @@ __all__ = [
     "BgpInfoResult",
     "BgpView",
     "build_he_net_link",
+    "query_bgp_graph",
     "query_bgp_info",
     "query_routeviews",
     "validate_bgp_view",

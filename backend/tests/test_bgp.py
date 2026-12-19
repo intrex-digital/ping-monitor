@@ -104,3 +104,67 @@ def test_bgp_info_and_whois_views_come_from_rdap() -> None:
     assert fields["ASN"] == "AS13335"
     assert fields["Name"] == "CLOUDFLARENET"
     assert "Cloudflare" in str(fields["Holders"])
+
+
+def test_bgp_graph_builds_full_adjacency_graph_from_ripestat() -> None:
+    def fake_fetch(url: str, **_kwargs: Any) -> TextResponse:
+        if "as-overview" in url:
+            body = {"data": {"holder": "GOOGLE"}}
+        else:
+            body = {
+                "data": {
+                    "neighbours": [
+                        {
+                            "asn": 3356,
+                            "type": "left",
+                            "power": 250,
+                            "v4_peers": 180,
+                            "v6_peers": 80,
+                        },
+                        {
+                            "asn": 13335,
+                            "type": "uncertain",
+                            "power": 120,
+                            "v4_peers": 90,
+                            "v6_peers": 40,
+                        },
+                        {
+                            "asn": 64500,
+                            "type": "right",
+                            "power": 40,
+                            "v4_peers": 20,
+                            "v6_peers": 0,
+                        },
+                    ]
+                }
+            }
+        return TextResponse(
+            source="http",
+            endpoint=url,
+            body=json.dumps(body).encode("utf-8"),
+            status_code=200,
+        )
+
+    result = query_bgp_info(
+        "AS15169", "graph4", fetch=fake_fetch, cache=TtlCache(), include_graph=True
+    )
+    assert result.error is None
+    assert result.source == "ripestat"
+    assert result.link_url == "https://bgp.he.net/AS15169#_graph4"
+    assert result.graph is not None
+    summary = result.graph["summary"]
+    assert isinstance(summary, dict)
+    assert summary["upstreams"] == 1
+    assert summary["peers"] == 1
+    assert summary["downstreams"] == 1
+    assert summary["total"] == 3
+
+    # IPv6 graph excludes neighbours with v6_peers == 0
+    v6_result = query_bgp_info(
+        "AS15169", "graph6", fetch=fake_fetch, cache=TtlCache(), include_graph=True
+    )
+    assert v6_result.graph is not None
+    v6_summary = v6_result.graph["summary"]
+    assert isinstance(v6_summary, dict)
+    assert v6_summary["downstreams"] == 0
+    assert v6_summary["total"] == 2

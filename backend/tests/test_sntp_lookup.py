@@ -113,3 +113,72 @@ def test_the_api_route_starts_a_session_protected_run() -> None:
     response = client.post("/api/tools/sntp-lookup")
     assert response.status_code == 202
     assert response.json()["run_id"]
+
+
+async def test_tool_service_dispatches_sntp_and_dns_without_crashing() -> None:
+    import asyncio
+
+    from app.core.config import DNS_RESOLVER_ENV, EXTERNAL_LOOKUPS_ENV
+    from app.network.lookup.dns_rr import DnsLookup, DnsRecord
+    from app.services.lookup_tools import DnsLookupRunner
+
+    emitted: list[dict[str, Any]] = []
+
+    class RecordingHub:
+        def publish_tool(self, event: dict[str, Any]) -> None:
+            emitted.append(event)
+
+    settings = Settings.from_environment(
+        {
+            EXTERNAL_LOOKUPS_ENV: "1",
+            SNTP_SERVER_ENV: "10.0.0.1",
+            DNS_RESOLVER_ENV: "1.1.1.1",
+        }
+    )
+    policy = LookupPolicy(settings)
+    limiter = LookupRateLimiter()
+
+    sntp_runner = SntpLookupRunner(
+        policy,
+        limiter,
+        query=successful_query,
+        pool_query=lambda _org: [successful_query("0.pool.ntp.org")],
+        server="10.0.0.1",
+    )
+    dns_runner = DnsLookupRunner(
+        policy,
+        limiter,
+        query=lambda target, rtype, resolver, **_kw: DnsLookup(
+            query=target,
+            record_type=rtype,
+            resolver=resolver or "1.1.1.1",
+            records=(DnsRecord("A", target, "93.184.216.34", 300),),
+            duration_ms=4.2,
+        ),
+        resolver="1.1.1.1",
+    )
+    service = ToolService(
+        FakePinger(),
+        hub=RecordingHub(),
+        lookup_policy=policy,
+        lookup_limiter=limiter,
+        sntp_lookup=sntp_runner,
+        dns_lookup=dns_runner,
+    )
+
+    sntp_pool_id = await service.start_sntp_lookup(organization="pool.ntp.org", client="1.2.3.4")
+    sntp_cfg_id = await service.start_sntp_lookup(client="1.2.3.4")
+    dns_id = await service.start_dns_lookup(
+        "example.com", "A", resolver="1.1.1.1", client="1.2.3.4"
+    )
+    dns_default_id = await service.start_dns_lookup("example.com", "ALL", client="1.2.3.4")
+
+    await asyncio.sleep(0.05)
+    for task in list(service._tasks.values()):
+        await task
+
+    for run_id in (sntp_pool_id, sntp_cfg_id, dns_id, dns_default_id):
+        run_events = [item for item in emitted if item.get("run_id") == run_id]
+        assert not any(item["event"] == "failed" for item in run_events), run_events
+        finished = next(item for item in run_events if item["event"] == "finished")
+        assert finished["ok"] is True, run_events

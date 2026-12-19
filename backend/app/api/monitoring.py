@@ -99,6 +99,7 @@ class SettingsRead(BaseModel):
     port_scan_remote: bool = False
     sntp_server: str = ""
     dns_resolver: str = ""
+    dns_resolver_secondary: str = ""
     ipinfo_configured: bool = False
 
     @classmethod
@@ -124,6 +125,7 @@ class SettingsUpdate(BaseModel):
     port_scan_remote: bool | None = None
     sntp_server: str | None = Field(default=None, max_length=253)
     dns_resolver: str | None = Field(default=None, max_length=253)
+    dns_resolver_secondary: str | None = Field(default=None, max_length=253)
     ipinfo_token: str | None = Field(default=None, max_length=128)
 
     @field_validator("ipinfo_token")
@@ -138,7 +140,7 @@ class SettingsUpdate(BaseModel):
             raise ValueError("Enter a valid API token without spaces or control characters")
         return trimmed
 
-    @field_validator("sntp_server", "dns_resolver")
+    @field_validator("sntp_server", "dns_resolver", "dns_resolver_secondary")
     @classmethod
     def _validate_optional_server(cls, value: str | None) -> str | None:
         if value is None:
@@ -306,6 +308,11 @@ async def update_settings(
             str(getattr(current, "dns_resolver", ""))
             if payload.dns_resolver is None
             else payload.dns_resolver
+        ),
+        dns_resolver_secondary=(
+            str(getattr(current, "dns_resolver_secondary", ""))
+            if payload.dns_resolver_secondary is None
+            else payload.dns_resolver_secondary
         ),
     )
     if payload.ipinfo_token is not None:

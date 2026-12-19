@@ -30,6 +30,7 @@ RDAP_LOOKUPS_ENV = "PINGMONITOR_RDAP_LOOKUPS"
 GEOIP_DB_ENV = "PINGMONITOR_GEOIP_DB"
 OUI_DB_ENV = "PINGMONITOR_OUI_DB"
 DNS_RESOLVER_ENV = "PINGMONITOR_DNS_RESOLVER"
+DNS_RESOLVER_SECONDARY_ENV = "PINGMONITOR_DNS_RESOLVER_SECONDARY"
 SNTP_SERVER_ENV = "PINGMONITOR_SNTP_SERVER"
 BGP_SOURCE_ENV = "PINGMONITOR_BGP_SOURCE"
 PORT_SCAN_REMOTE_ENV = "PINGMONITOR_PORT_SCAN_REMOTE"
@@ -105,8 +106,9 @@ class Settings:
     #: Bundled OUI data works offline; geolocation uses a bundled TSV or `PINGMONITOR_GEOIP_DB`.
     geoip_db: Path | None = field(default_factory=bundled_geoip_db)
     oui_db: Path | None = field(default_factory=bundled_oui_db)
-    #: Empty means the system resolver; an explicit address keeps MX lookups local.
+    #: Empty means the system resolver; explicit addresses keep MX/DNS lookups predictable.
     dns_resolver: str | None = None
+    dns_resolver_secondary: str | None = None
     sntp_server: str | None = None
     #: `routeviews` (structured) or `off`. Never `scrape` — ADR-046.
     bgp_source: str = DEFAULT_BGP_SOURCE
@@ -134,6 +136,7 @@ class Settings:
             geoip_db=_data_path(source.get(GEOIP_DB_ENV), bundled_geoip_db()),
             oui_db=_data_path(source.get(OUI_DB_ENV), bundled_oui_db()),
             dns_resolver=_optional_text(source.get(DNS_RESOLVER_ENV)),
+            dns_resolver_secondary=_optional_text(source.get(DNS_RESOLVER_SECONDARY_ENV)),
             sntp_server=_optional_text(source.get(SNTP_SERVER_ENV)),
             bgp_source=_bgp_source(source.get(BGP_SOURCE_ENV)),
             port_scan_remote=_flag(source.get(PORT_SCAN_REMOTE_ENV)),

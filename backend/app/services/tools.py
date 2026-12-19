@@ -31,9 +31,11 @@ from app.network.ip_status import (
 )
 from app.network.lookup.bgp import validate_bgp_view
 from app.network.lookup.cache import TtlCache
+from app.network.lookup.dns_rr import DNS_RECORD_TYPES, validate_dns_record_type
 from app.network.lookup.geolocation import GEOIP_ATTRIBUTION, GeoIpRegistry
 from app.network.lookup.ipinfo import IPINFO_ATTRIBUTION
 from app.network.lookup.oui import OuiRegistry
+from app.network.lookup.sntp import list_ntp_pool_organizations, validate_ntp_organization
 from app.network.lookup.validation import (
     PORT_PRESETS,
     classify_address,
@@ -48,6 +50,7 @@ from app.network.lookup.validation import (
 from app.network.results import PingOutcome, PingResult
 from app.services.lookup_tools import (
     BgpInfoRunner,
+    DnsLookupRunner,
     DomainWhoisRunner,
     IpLookupRunner,
     MacLookupRunner,
@@ -231,6 +234,7 @@ class ToolService:
         geo_registry: GeoIpRegistry | None = None,
         mac_lookup: MacLookupRunner | None = None,
         mx_lookup: MxLookupRunner | None = None,
+        dns_lookup: DnsLookupRunner | None = None,
         sntp_lookup: SntpLookupRunner | None = None,
         port_scan: PortScanRunner | None = None,
         ip_lookup: IpLookupRunner | None = None,
@@ -256,6 +260,7 @@ class ToolService:
         self._geo_registry = geo_registry
         self._mac_lookup = mac_lookup
         self._mx_lookup = mx_lookup
+        self._dns_lookup = dns_lookup
         self._sntp_lookup = sntp_lookup
         self._port_scan = port_scan
         self._ip_lookup = ip_lookup
@@ -319,6 +324,7 @@ class ToolService:
         port_scan_remote: bool,
         sntp_server: str,
         dns_resolver: str,
+        dns_resolver_secondary: str = "",
     ) -> None:
         """Apply operator lookup settings immediately without restarting the service."""
         base = get_settings()
@@ -329,6 +335,7 @@ class ToolService:
             port_scan_remote=port_scan_remote,
             sntp_server=sntp_server.strip() or None,
             dns_resolver=dns_resolver.strip() or None,
+            dns_resolver_secondary=dns_resolver_secondary.strip() or None,
             ipinfo_token=self._resolve_ipinfo_token(),
         )
         self._runtime_settings = updated
@@ -336,6 +343,7 @@ class ToolService:
             self._lookup_policy = LookupPolicy(updated)
         self._mac_lookup = None
         self._mx_lookup = None
+        self._dns_lookup = None
         self._sntp_lookup = None
         self._port_scan = None
         self._ip_lookup = None
@@ -367,6 +375,7 @@ class ToolService:
                 self._lookup_policy or LookupPolicy(settings),
                 self._lookup_limiter or LookupRateLimiter(),
                 resolver=settings.dns_resolver,
+                fallback_resolver=settings.dns_resolver_secondary,
                 max_ttl=settings.lookup_cache_ttl,
             )
         return self._mx_lookup
@@ -378,6 +387,33 @@ class ToolService:
         runner._policy.allow("mx", scope=runner._scope())
         return self._start("mx_lookup", runner.run, target, client)
 
+    def _dns_runner(self) -> DnsLookupRunner:
+        if self._dns_lookup is None:
+            settings = self._settings()
+            self._dns_lookup = DnsLookupRunner(
+                self._lookup_policy or LookupPolicy(settings),
+                self._lookup_limiter or LookupRateLimiter(),
+                resolver=settings.dns_resolver,
+                fallback_resolver=settings.dns_resolver_secondary,
+                max_ttl=settings.lookup_cache_ttl,
+            )
+        return self._dns_lookup
+
+    async def start_dns_lookup(
+        self,
+        address: str,
+        record_type: str = "ALL",
+        *,
+        resolver: str | None = None,
+        client: str = "unknown",
+    ) -> str:
+        """Begin a multi-record DNS lookup and return the run id the browser watches."""
+        rtype = validate_dns_record_type(record_type)
+        runner = self._dns_runner()
+        target = runner._validate_target(address, rtype)
+        runner.check_policy(resolver)
+        return self._start("dns_lookup", runner.run, target, rtype, resolver, client)
+
     def _sntp_runner(self) -> SntpLookupRunner:
         if self._sntp_lookup is None:
             settings = self._settings()
@@ -388,11 +424,25 @@ class ToolService:
             )
         return self._sntp_lookup
 
-    async def start_sntp_lookup(self, *, client: str = "unknown") -> str:
-        """Begin a read-only time check and return the run id the browser watches."""
+    async def _run_sntp_dispatch(
+        self,
+        run_id: str,
+        runner: SntpLookupRunner,
+        client: str,
+        organization: str | None,
+        emit: EmitEvent,
+    ) -> None:
+        await runner.run(run_id, client, emit, organization=organization)
+
+    async def start_sntp_lookup(
+        self, *, organization: str | None = None, client: str = "unknown"
+    ) -> str:
+        """Begin a read-only time check against the configured server or an NTP pool org."""
         runner = self._sntp_runner()
-        runner._policy.allow("sntp", scope=runner._scope())
-        return self._start("sntp_lookup", runner.run, client)
+        if organization and organization.strip().lower() != "configured":
+            validate_ntp_organization(organization)
+        runner.check_policy(organization)
+        return self._start("sntp_lookup", self._run_sntp_dispatch, runner, client, organization)
 
     def _ip_lookup_runner(self) -> IpLookupRunner:
         if self._ip_lookup is None:
@@ -483,6 +533,7 @@ class ToolService:
         settings = self._settings()
         policy = self._lookup_policy or LookupPolicy(settings)
         mx_scope = self._mx_runner()._scope()
+        dns_scope = self._dns_runner()._scope()
         sntp_scope = self._sntp_runner()._scope()
         rdap_reason = policy.reason("rdap", scope="external")
         whois_reason = policy.reason("whois43", scope="external")
@@ -511,9 +562,17 @@ class ToolService:
                     "enabled": policy.available("mx", scope=mx_scope),
                     "reason": policy.reason("mx", scope=mx_scope),
                 },
+                "dns_lookup": {
+                    "enabled": policy.available("dns", scope=dns_scope),
+                    "reason": policy.reason("dns", scope=dns_scope),
+                },
                 "sntp_lookup": {
                     "enabled": policy.available("sntp", scope=sntp_scope),
                     "reason": policy.reason("sntp", scope=sntp_scope),
+                },
+                "sntp_pool": {
+                    "enabled": policy.available("sntp_pool", scope="external"),
+                    "reason": policy.reason("sntp_pool", scope="external"),
                 },
                 "port_scan_local": {
                     "enabled": policy.available("port-scan", scope="local"),
@@ -553,6 +612,12 @@ class ToolService:
                 "oui": "IEEE OUI / MA-M / MA-S Registries",
                 "geoip": GEOIP_ATTRIBUTION,
                 "ipinfo": IPINFO_ATTRIBUTION,
+            },
+            "sntp_pools": list_ntp_pool_organizations(),
+            "dns_record_types": list(DNS_RECORD_TYPES),
+            "dns_resolvers": {
+                "primary": settings.dns_resolver or "",
+                "secondary": settings.dns_resolver_secondary or "",
             },
         }
 

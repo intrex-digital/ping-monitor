@@ -192,13 +192,13 @@ describe('ToolResults', () => {
       />,
     )
 
-    expect(screen.getByText('8.8.8.8')).toBeInTheDocument()
+    expect(screen.getAllByText('8.8.8.8').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('dns.google')).toBeInTheDocument()
     expect(
-      screen.getByText('Mountain View, California, United States (US), 94043'),
-    ).toBeInTheDocument()
+      screen.getAllByText('Mountain View, California, United States (US), 94043').length,
+    ).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('AS15169 (google.com)')).toBeInTheDocument()
-    expect(screen.getByText('Google LLC')).toBeInTheDocument()
+    expect(screen.getAllByText('Google LLC').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/IPinfo/)).toBeInTheDocument()
   })
 
@@ -261,5 +261,118 @@ describe('ToolResults', () => {
 
     const link = screen.getByRole('link', { name: /bgp\.he\.net\/AS15169#_graph4/ })
     expect(link).toHaveAttribute('href', 'https://bgp.he.net/AS15169#_graph4')
+  })
+
+  it('renders DNS lookup records with type, name, value and TTL', () => {
+    render(
+      <ToolResults
+        tool="dns_lookup"
+        events={[]}
+        lookupResult={undefined}
+        dnsResult={event({
+          tool: 'dns_lookup',
+          event: 'result',
+          query: 'example.com',
+          record_type: 'ALL',
+          resolver: '1.1.1.1',
+          lookup_ms: 12.5,
+          dns_records: [
+            { type: 'A', name: 'example.com', value: '93.184.216.34', ttl: 300 },
+            { type: 'MX', name: 'example.com', value: '10 mail.example.com', ttl: 600 },
+          ],
+        })}
+      />,
+    )
+
+    expect(screen.getByText('1.1.1.1')).toBeInTheDocument()
+    expect(screen.getByText('93.184.216.34')).toBeInTheDocument()
+    expect(screen.getByText('10 mail.example.com')).toBeInTheDocument()
+  })
+
+  it('renders SNTP pool table with endpoint IP, timestamps, delay and offset', () => {
+    render(
+      <ToolResults
+        tool="sntp_lookup"
+        events={[]}
+        lookupResult={undefined}
+        sntpResult={event({
+          tool: 'sntp_lookup',
+          event: 'result',
+          organization: 'pool.ntp.org',
+          rows: [
+            {
+              server: '0.pool.ntp.org',
+              endpoint_ip: '203.0.113.10',
+              network_time: '2026-12-19T10:00:00.000Z',
+              local_start_time: '2026-12-19T09:59:59.990Z',
+              local_end_time: '2026-12-19T10:00:00.005Z',
+              delay_ms: 15.0,
+              offset_ms: -2.5,
+              stratum: 2,
+            },
+          ],
+          detail: '1/1 NTP server(s) responded for pool.ntp.org',
+        })}
+      />,
+    )
+
+    expect(screen.getByText('0.pool.ntp.org')).toBeInTheDocument()
+    expect(screen.getByText('203.0.113.10')).toBeInTheDocument()
+    expect(screen.getAllByText('15.000 ms').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('-2.500 ms')).toBeInTheDocument()
+    expect(screen.getByText('Endpoint IP')).toBeInTheDocument()
+    expect(screen.getByText('Network Time')).toBeInTheDocument()
+    expect(screen.getByText('Local Start Time')).toBeInTheDocument()
+    expect(screen.getByText('Local End Time')).toBeInTheDocument()
+    expect(screen.getByText('Round Trip Delay')).toBeInTheDocument()
+  })
+
+  it('renders interactive BGP graph when graph data is provided', () => {
+    render(
+      <ToolResults
+        tool="bgp_info"
+        events={[]}
+        lookupResult={undefined}
+        bgpResult={event({
+          tool: 'bgp_info',
+          event: 'result',
+          asn: 'AS15169',
+          view: 'graph4',
+          he_net_url: 'https://bgp.he.net/AS15169#_graph4',
+          graph: {
+            root_asn: 'AS15169',
+            root_label: 'GOOGLE',
+            af: 'IPv4',
+            nodes: [
+              { id: 'AS15169', asn: 'AS15169', label: 'GOOGLE', role: 'target', peers: 2 },
+              { id: 'AS3356', asn: 'AS3356', label: 'AS3356', role: 'upstream', peers: 100 },
+              { id: 'AS13335', asn: 'AS13335', label: 'AS13335', role: 'peer', peers: 80 },
+            ],
+            edges: [
+              { from: 'AS3356', to: 'AS15169', role: 'upstream', peers: 100 },
+              { from: 'AS13335', to: 'AS15169', role: 'peer', peers: 80 },
+            ],
+            summary: {
+              upstreams: 1,
+              peers: 1,
+              downstreams: 0,
+              total: 2,
+              truncated: false,
+            },
+          },
+          rows: [
+            { peer_asn: 'AS3356', role: 'upstream', af: 'IPv4', peers: 100, power: 200 },
+            { peer_asn: 'AS13335', role: 'peer', af: 'IPv4', peers: 80, power: 150 },
+          ],
+          note: '2 BGP neighbour(s) on IPv4 from RIPEstat',
+        })}
+      />,
+    )
+
+    expect(
+      screen.getByRole('img', { name: /BGP propagation graph for AS15169/i }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Upstreams (1)')).toBeInTheDocument()
+    expect(screen.getByText('Peers (1)')).toBeInTheDocument()
   })
 })

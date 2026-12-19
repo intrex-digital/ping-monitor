@@ -49,19 +49,23 @@ def test_lookup_settings_accept_valid_servers_and_refuse_urls() -> None:
             rdap_lookups=True,
             port_scan_remote=True,
             sntp_server=" pool.ntp.org ",
-            dns_resolver=" 192.168.1.1 ",
+            dns_resolver=" 1.1.1.1 ",
+            dns_resolver_secondary=" 8.8.8.8 ",
         )
     )
     assert model.external_lookups is True
     assert model.rdap_lookups is True
     assert model.port_scan_remote is True
     assert model.sntp_server == "pool.ntp.org"
-    assert model.dns_resolver == "192.168.1.1"
+    assert model.dns_resolver == "1.1.1.1"
+    assert model.dns_resolver_secondary == "8.8.8.8"
 
     with pytest.raises(ValidationError):
         SettingsUpdate.model_validate(settings_payload(sntp_server="https://pool.ntp.org"))
     with pytest.raises(ValidationError):
         SettingsUpdate.model_validate(settings_payload(dns_resolver="bad server"))
+    with pytest.raises(ValidationError):
+        SettingsUpdate.model_validate(settings_payload(dns_resolver_secondary="bad server"))
 
     tok = SettingsUpdate.model_validate(settings_payload(ipinfo_token=" sample-token "))
     assert tok.ipinfo_token == "sample-token"

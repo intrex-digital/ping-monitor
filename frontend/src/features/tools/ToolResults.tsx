@@ -1,10 +1,24 @@
+import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import { ArrowUpRight, Search, Zap } from 'lucide-react'
 
 import { Badge } from '@/components'
+import { BgpGraph } from '@/features/tools/BgpGraph'
 import { statusLabel } from '@/features/tools/toolStatus'
 import type { DiagnosticJob } from '@/types/diagnostics'
-import type { MxRecord, PortScanRow, ToolEvent, ToolName } from '@/types/tools'
+import type {
+  DnsRecord,
+  MxRecord,
+  PortScanRow,
+  SntpPoolRow,
+  ToolEvent,
+  ToolName,
+} from '@/types/tools'
 import { formatLatency, formatTime } from '@/utils/format'
+
+export interface ToolPivotHandler {
+  (tool: ToolName, value: string, extra?: { recordType?: string; bgpView?: string }): void
+}
 
 function Status({ status, outcome }: { status?: string | null; outcome?: string }) {
   const label = statusLabel(status, outcome)
@@ -60,41 +74,151 @@ function EmptyRow({ columns, text }: { columns: number; text: string }) {
   )
 }
 
-function PingTable({ events }: { events: readonly ToolEvent[] }) {
-  const rows = events.filter((event) => event.event === 'line')
+function KpiCard({
+  label,
+  value,
+  sub,
+  tone,
+}: {
+  label: string
+  value: string
+  sub?: string
+  tone?: 'up' | 'down' | 'warning'
+}) {
+  const valueClass =
+    tone === 'up'
+      ? 'text-status-up'
+      : tone === 'down'
+        ? 'text-status-down'
+        : tone === 'warning'
+          ? 'text-status-warning'
+          : 'text-ink'
   return (
-    <TableShell
-      caption="Ping per-packet results"
-      headings={['#', 'Result', 'Responder', 'RTT', 'Status', 'Time']}
-    >
-      {rows.length === 0 ? (
-        <EmptyRow columns={6} text="Waiting for the first packet..." />
-      ) : (
-        rows.map((event) => (
-          <tr key={`${event.run_id}-${String(event.sequence)}`}>
-            <Cell>{event.sequence}</Cell>
-            <Cell>
-              {event.outcome === 'reply'
-                ? 'Reply'
-                : event.outcome === 'timeout'
-                  ? 'Timeout'
-                  : 'Error'}
-            </Cell>
-            <Cell mono>{event.address ?? '-'}</Cell>
-            <Cell>{formatLatency(event.rtt_ms ?? null)}</Cell>
-            <Cell>
-              <Status status={event.status_text} outcome={event.outcome} />
-            </Cell>
-            <Cell>{event.at ? formatTime(event.at) : '-'}</Cell>
-          </tr>
-        ))
-      )}
-    </TableShell>
+    <div className="rounded-control border border-border bg-background/60 px-3 py-2">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-muted">{label}</p>
+      <p className={`mt-0.5 font-mono text-body font-semibold ${valueClass}`}>{value}</p>
+      {sub ? <p className="mt-0.5 truncate text-[11px] text-muted">{sub}</p> : null}
+    </div>
   )
 }
 
-function TracerouteTable({ events }: { events: readonly ToolEvent[] }) {
+function PivotButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="ml-1.5 inline-flex items-center gap-0.5 rounded-full border border-border bg-surface px-1.5 py-0.5 font-sans text-[11px] font-medium text-primary transition-colors hover:border-primary hover:bg-background"
+    >
+      {label}
+      <ArrowUpRight aria-hidden="true" className="size-3" />
+    </button>
+  )
+}
+
+function RttBar({ value, max }: { value: number | null | undefined; max: number }) {
+  if (typeof value !== 'number' || Number.isNaN(value)) {
+    return <span className="text-muted">-</span>
+  }
+  const pct = max > 0 ? Math.max(6, Math.min(100, Math.round((value / max) * 100))) : 50
+  const barTone =
+    value >= 150 ? 'bg-status-down' : value >= 75 ? 'bg-status-warning' : 'bg-status-up'
+  return (
+    <div className="flex min-w-28 items-center gap-2">
+      <span className="w-12 shrink-0 tabular-nums">{formatLatency(value)}</span>
+      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-border">
+        <span
+          className={`block h-full rounded-full transition-all duration-300 ${barTone}`}
+          style={{ width: `${String(pct)}%` }}
+        />
+      </span>
+    </div>
+  )
+}
+
+function isIpLiteral(value: string): boolean {
+  const trimmed = value.trim()
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(trimmed) || (trimmed.includes(':') && /^[0-9a-fA-F:]+$/.test(trimmed))
+}
+
+function PingTable({ events }: { events: readonly ToolEvent[] }) {
+  const rows = events.filter((event) => event.event === 'line')
+  const rtts = rows
+    .map((r) => r.rtt_ms)
+    .filter((v): v is number => typeof v === 'number' && !Number.isNaN(v))
+  const maxRtt = rtts.length > 0 ? Math.max(...rtts, 1) : 1
+  const minRtt = rtts.length > 0 ? Math.min(...rtts) : null
+  const avgRtt = rtts.length > 0 ? rtts.reduce((a, b) => a + b, 0) / rtts.length : null
+  const replyCount = rows.filter((r) => r.outcome === 'reply').length
+  const lossPct = rows.length > 0 ? ((rows.length - replyCount) / rows.length) * 100 : 0
+
+  return (
+    <div className="flex flex-col gap-3">
+      {rows.length > 0 ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <KpiCard
+            label="Replies"
+            value={`${String(replyCount)}/${String(rows.length)}`}
+            tone={replyCount === rows.length ? 'up' : replyCount === 0 ? 'down' : 'warning'}
+          />
+          <KpiCard
+            label="Loss"
+            value={`${lossPct.toFixed(1)}%`}
+            tone={lossPct === 0 ? 'up' : lossPct >= 50 ? 'down' : 'warning'}
+          />
+          <KpiCard label="Min / Avg" value={`${formatLatency(minRtt)} / ${formatLatency(avgRtt)}`} />
+          <KpiCard label="Max RTT" value={formatLatency(rtts.length > 0 ? maxRtt : null)} />
+        </div>
+      ) : null}
+      <TableShell
+        caption="Ping per-packet results"
+        headings={['#', 'Result', 'Responder', 'RTT', 'Status', 'Time']}
+      >
+        {rows.length === 0 ? (
+          <EmptyRow columns={6} text="Waiting for the first packet..." />
+        ) : (
+          rows.map((event) => (
+            <tr
+              key={`${event.run_id}-${String(event.sequence)}`}
+              className="transition-colors hover:bg-grid-hover"
+            >
+              <Cell>{event.sequence}</Cell>
+              <Cell>
+                {event.outcome === 'reply'
+                  ? 'Reply'
+                  : event.outcome === 'timeout'
+                    ? 'Timeout'
+                    : 'Error'}
+              </Cell>
+              <Cell mono>{event.address ?? '-'}</Cell>
+              <Cell>
+                <RttBar value={event.rtt_ms} max={maxRtt} />
+              </Cell>
+              <Cell>
+                <Status status={event.status_text} outcome={event.outcome} />
+              </Cell>
+              <Cell>{event.at ? formatTime(event.at) : '-'}</Cell>
+            </tr>
+          ))
+        )}
+      </TableShell>
+    </div>
+  )
+}
+
+function TracerouteTable({
+  events,
+  onPivot,
+}: {
+  events: readonly ToolEvent[]
+  onPivot?: ToolPivotHandler
+}) {
   const rows = events.filter((event) => event.event === 'hop')
+  const maxRtt = Math.max(
+    1,
+    ...rows
+      .map((r) => r.rtt_ms)
+      .filter((v): v is number => typeof v === 'number' && !Number.isNaN(v)),
+  )
   return (
     <TableShell
       caption="Traceroute hop results"
@@ -104,10 +228,20 @@ function TracerouteTable({ events }: { events: readonly ToolEvent[] }) {
         <EmptyRow columns={5} text="Waiting for the first hop..." />
       ) : (
         rows.map((event) => (
-          <tr key={`${event.run_id}-${String(event.hop)}`}>
+          <tr
+            key={`${event.run_id}-${String(event.hop)}`}
+            className="transition-colors hover:bg-grid-hover"
+          >
             <Cell>{event.hop}</Cell>
-            <Cell mono>{event.address ?? '*'}</Cell>
-            <Cell>{event.outcome === 'timeout' ? '-' : formatLatency(event.rtt_ms ?? null)}</Cell>
+            <Cell mono>
+              {event.address ?? '*'}
+              {onPivot && event.address && isIpLiteral(event.address) ? (
+                <PivotButton label="IP" onClick={() => onPivot('ip_lookup', event.address!)} />
+              ) : null}
+            </Cell>
+            <Cell>
+              {event.outcome === 'timeout' ? '-' : <RttBar value={event.rtt_ms} max={maxRtt} />}
+            </Cell>
             <Cell>
               <Status status={event.status_text} outcome={event.outcome} />
             </Cell>
@@ -146,34 +280,58 @@ function PathpingTable({ events }: { events: readonly ToolEvent[] }) {
       {rows.length === 0 ? (
         <EmptyRow columns={10} text="Waiting for the first hop..." />
       ) : (
-        rows.map((event) => (
-          <tr key={`${event.run_id}-${String(event.hop)}`}>
-            <Cell>{event.hop}</Cell>
-            <Cell mono>{event.address ?? '*'}</Cell>
-            <Cell>{`${String(event.received ?? 0)}/${String(event.sent ?? 0)}`}</Cell>
-            <Cell>{`${(event.loss_pct ?? 0).toFixed(1)}%`}</Cell>
-            <Cell>{formatLatency(event.min_rtt_ms ?? null)}</Cell>
-            <Cell>{formatLatency(event.avg_rtt_ms ?? null)}</Cell>
-            <Cell>{formatLatency(event.max_rtt_ms ?? null)}</Cell>
-            <Cell>{formatLatency(event.jitter_ms ?? null)}</Cell>
-            <Cell>
-              <Status status={event.status_text} outcome={event.outcome} />
-            </Cell>
-            <Cell>
-              {event.outcome === 'timeout'
-                ? 'No TTL reply'
-                : event.outcome === 'hop'
-                  ? '-'
-                  : (event.detail ?? '-')}
-            </Cell>
-          </tr>
-        ))
+        rows.map((event) => {
+          const loss = event.loss_pct ?? 0
+          const lossTone =
+            loss >= 50 ? 'bg-status-down' : loss > 0 ? 'bg-status-warning' : 'bg-status-up'
+          return (
+            <tr
+              key={`${event.run_id}-${String(event.hop)}`}
+              className="transition-colors hover:bg-grid-hover"
+            >
+              <Cell>{event.hop}</Cell>
+              <Cell mono>{event.address ?? '*'}</Cell>
+              <Cell>{`${String(event.received ?? 0)}/${String(event.sent ?? 0)}`}</Cell>
+              <Cell>
+                <div className="flex min-w-20 items-center gap-1.5">
+                  <span className="w-10 shrink-0 tabular-nums">{`${loss.toFixed(1)}%`}</span>
+                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-border">
+                    <span
+                      className={`block h-full rounded-full ${lossTone}`}
+                      style={{ width: `${String(Math.max(loss > 0 ? 10 : 100, Math.min(100, loss || 100)))}%` }}
+                    />
+                  </span>
+                </div>
+              </Cell>
+              <Cell>{formatLatency(event.min_rtt_ms ?? null)}</Cell>
+              <Cell>{formatLatency(event.avg_rtt_ms ?? null)}</Cell>
+              <Cell>{formatLatency(event.max_rtt_ms ?? null)}</Cell>
+              <Cell>{formatLatency(event.jitter_ms ?? null)}</Cell>
+              <Cell>
+                <Status status={event.status_text} outcome={event.outcome} />
+              </Cell>
+              <Cell>
+                {event.outcome === 'timeout'
+                  ? 'No TTL reply'
+                  : event.outcome === 'hop'
+                    ? '-'
+                    : (event.detail ?? '-')}
+              </Cell>
+            </tr>
+          )
+        })
       )}
     </TableShell>
   )
 }
 
-function NslookupTable({ event }: { event: ToolEvent | undefined }) {
+function NslookupTable({
+  event,
+  onPivot,
+}: {
+  event: ToolEvent | undefined
+  onPivot?: ToolPivotHandler
+}) {
   const addresses = event?.addresses ?? []
   return (
     <TableShell
@@ -191,9 +349,17 @@ function NslookupTable({ event }: { event: ToolEvent | undefined }) {
         </tr>
       ) : (
         addresses.map((address, index) => (
-          <tr key={address}>
+          <tr key={address} className="transition-colors hover:bg-grid-hover">
             <Cell>{index + 1}</Cell>
-            <Cell mono>{address}</Cell>
+            <Cell mono>
+              {address}
+              {onPivot ? (
+                <>
+                  <PivotButton label="IP" onClick={() => onPivot('ip_lookup', address)} />
+                  <PivotButton label="Ping" onClick={() => onPivot('ping', address)} />
+                </>
+              ) : null}
+            </Cell>
             <Cell mono>{event?.query ?? '-'}</Cell>
             <Cell>{event?.resolver ?? 'system DNS'}</Cell>
             <Cell>{event?.lookup_ms === undefined ? '-' : `${event.lookup_ms.toFixed(2)} ms`}</Cell>
@@ -222,27 +388,327 @@ function MacLookupTable({ event }: { event: ToolEvent | undefined }) {
   )
 }
 
-function MxLookupTable({ event }: { event: ToolEvent | undefined }) {
-  const records: readonly MxRecord[] = event?.records ?? []
+function DnsLookupTable({
+  event,
+  onPivot,
+}: {
+  event: ToolEvent | undefined
+  onPivot?: ToolPivotHandler
+}) {
+  const records: readonly DnsRecord[] = useMemo(() => event?.dns_records ?? [], [event?.dns_records])
+  const [typeFilter, setTypeFilter] = useState<string>('ALL')
+  const [textFilter, setTextFilter] = useState('')
+
+  const typeCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const rec of records) {
+      counts.set(rec.type, (counts.get(rec.type) ?? 0) + 1)
+    }
+    return [...counts.entries()]
+  }, [records])
+
+  const filteredRecords = useMemo(() => {
+    const q = textFilter.trim().toLowerCase()
+    return records.filter((rec) => {
+      if (typeFilter !== 'ALL' && rec.type !== typeFilter) return false
+      if (!q) return true
+      return (
+        rec.type.toLowerCase().includes(q) ||
+        rec.name.toLowerCase().includes(q) ||
+        rec.value.toLowerCase().includes(q)
+      )
+    })
+  }, [records, typeFilter, textFilter])
+
   return (
-    <TableShell caption="DNS MX records" headings={['#', 'Preference', 'Mail exchanger', 'TTL']}>
-      {records.length === 0 ? (
-        <EmptyRow columns={4} text={event?.error ?? event?.detail ?? 'Waiting for the lookup...'} />
-      ) : (
-        records.map((record, index) => (
-          <tr key={`${String(record.preference)}-${record.exchange}`}>
-            <Cell>{index + 1}</Cell>
-            <Cell>{record.preference}</Cell>
-            <Cell mono>{record.exchange}</Cell>
-            <Cell>{record.ttl} s</Cell>
-          </tr>
-        ))
-      )}
-    </TableShell>
+    <div className="flex flex-col gap-3">
+      {event?.resolver ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <KpiCard
+            label="Records found"
+            value={String(records.length)}
+            tone={records.length > 0 ? 'up' : event.error ? 'down' : undefined}
+          />
+          <KpiCard label="Record type" value={event.record_type ?? '-'} />
+          <KpiCard
+            label="Resolver"
+            value={event.resolver}
+            sub={event.fallback_used ? 'Secondary fallback used' : event.cached ? 'Cached' : undefined}
+            tone={event.fallback_used ? 'warning' : undefined}
+          />
+          <KpiCard
+            label="Lookup time"
+            value={event.lookup_ms !== undefined ? `${event.lookup_ms.toFixed(1)} ms` : '-'}
+          />
+        </div>
+      ) : null}
+
+      {records.length > 1 && (typeCounts.length > 1 || records.length > 4) ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter DNS record types">
+            <button
+              type="button"
+              onClick={() => setTypeFilter('ALL')}
+              className={`rounded-full px-2.5 py-1 text-label font-medium transition-colors ${
+                typeFilter === 'ALL'
+                  ? 'bg-primary text-on-primary'
+                  : 'border border-border bg-surface text-ink hover:bg-background'
+              }`}
+            >
+              All ({records.length})
+            </button>
+            {typeCounts.map(([type, count]) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setTypeFilter(type)}
+                className={`rounded-full px-2.5 py-1 text-label font-medium transition-colors ${
+                  typeFilter === type
+                    ? 'bg-primary text-on-primary'
+                    : 'border border-border bg-surface text-ink hover:bg-background'
+                }`}
+              >
+                {type} ({count})
+              </button>
+            ))}
+          </div>
+          {records.length > 4 ? (
+            <label className="relative flex items-center">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-muted" />
+              <input
+                type="search"
+                aria-label="Filter DNS records"
+                placeholder="Filter records..."
+                value={textFilter}
+                onChange={(e) => setTextFilter(e.target.value)}
+                className="h-8 w-48 rounded-control border border-control-border bg-surface pl-8 pr-2.5 text-label text-ink"
+              />
+            </label>
+          ) : null}
+        </div>
+      ) : null}
+
+      <TableShell caption="DNS lookup records" headings={['Type', 'Name', 'Value', 'TTL']}>
+        {filteredRecords.length === 0 ? (
+          <EmptyRow
+            columns={4}
+            text={
+              records.length > 0
+                ? 'No DNS records match the current filter.'
+                : (event?.error ?? event?.detail ?? 'Waiting for the lookup...')
+            }
+          />
+        ) : (
+          filteredRecords.map((record, index) => (
+            <tr
+              key={`${record.type}-${record.name}-${record.value}-${String(index)}`}
+              className="transition-colors hover:bg-grid-hover"
+            >
+              <Cell>
+                <Badge tone="neutral">{record.type}</Badge>
+              </Cell>
+              <Cell mono>{record.name}</Cell>
+              <Cell mono>
+                <span className="break-all">{record.value}</span>
+                {onPivot && (record.type === 'A' || record.type === 'AAAA') ? (
+                  <PivotButton label="IP" onClick={() => onPivot('ip_lookup', record.value)} />
+                ) : null}
+                {onPivot && record.type === 'MX' ? (
+                  <PivotButton
+                    label="Ping"
+                    onClick={() => onPivot('ping', record.value.split(/\s+/).slice(-1)[0] ?? '')}
+                  />
+                ) : null}
+              </Cell>
+              <Cell>{record.ttl} s</Cell>
+            </tr>
+          ))
+        )}
+      </TableShell>
+    </div>
   )
 }
 
+function MxLookupTable({
+  event,
+  onPivot,
+}: {
+  event: ToolEvent | undefined
+  onPivot?: ToolPivotHandler
+}) {
+  const records: readonly MxRecord[] = event?.records ?? []
+  return (
+    <div className="flex flex-col gap-3">
+      {event?.resolver ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <KpiCard
+            label="Mail exchangers"
+            value={String(records.length)}
+            tone={records.length > 0 ? 'up' : event.error ? 'down' : undefined}
+          />
+          <KpiCard
+            label="Resolver"
+            value={event.resolver}
+            sub={event.fallback_used ? 'Secondary fallback used' : event.cached ? 'Cached' : undefined}
+            tone={event.fallback_used ? 'warning' : undefined}
+          />
+          <KpiCard
+            label="Lookup time"
+            value={event.lookup_ms !== undefined ? `${event.lookup_ms.toFixed(1)} ms` : '-'}
+          />
+        </div>
+      ) : null}
+      <TableShell caption="DNS MX records" headings={['#', 'Preference', 'Mail exchanger', 'TTL']}>
+        {records.length === 0 ? (
+          <EmptyRow
+            columns={4}
+            text={event?.error ?? event?.detail ?? 'Waiting for the lookup...'}
+          />
+        ) : (
+          records.map((record, index) => (
+            <tr
+              key={`${String(record.preference)}-${record.exchange}`}
+              className="transition-colors hover:bg-grid-hover"
+            >
+              <Cell>{index + 1}</Cell>
+              <Cell>{record.preference}</Cell>
+              <Cell mono>
+                {record.exchange}
+                {onPivot ? (
+                  <>
+                    <PivotButton
+                      label="DNS"
+                      onClick={() => onPivot('dns_lookup', record.exchange, { recordType: 'A' })}
+                    />
+                    <PivotButton label="Ping" onClick={() => onPivot('ping', record.exchange)} />
+                  </>
+                ) : null}
+              </Cell>
+              <Cell>{record.ttl} s</Cell>
+            </tr>
+          ))
+        )}
+      </TableShell>
+    </div>
+  )
+}
+
+function isSntpPoolRow(value: unknown): value is SntpPoolRow {
+  const rec = asRecord(value)
+  return rec !== null && typeof rec.server === 'string'
+}
+
+function formatUtcStamp(value: string | null | undefined): string {
+  if (!value) return '-'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const pad = (n: number, len = 2) => String(n).padStart(len, '0')
+  return `${String(date.getUTCFullYear())}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}.${pad(date.getUTCMilliseconds(), 3)} UTC`
+}
+
 function SntpLookupTable({ event }: { event: ToolEvent | undefined }) {
+  const poolRows = (event?.rows ?? []).filter(isSntpPoolRow)
+  if (poolRows.length > 0) {
+    const okRows = poolRows.filter((row) => !row.error && typeof row.delay_ms === 'number')
+    const bestDelay = okRows.length > 0 ? Math.min(...okRows.map((r) => r.delay_ms as number)) : null
+    const avgDelay =
+      okRows.length > 0
+        ? okRows.reduce((sum, r) => sum + (r.delay_ms as number), 0) / okRows.length
+        : null
+    const offsetRows = poolRows.filter((row) => !row.error && typeof row.offset_ms === 'number')
+    const bestAbsOffset =
+      offsetRows.length > 0
+        ? Math.min(...offsetRows.map((r) => Math.abs(r.offset_ms as number)))
+        : null
+
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <KpiCard
+            label="Responded"
+            value={`${String(okRows.length)}/${String(poolRows.length)}`}
+            tone={okRows.length === poolRows.length ? 'up' : okRows.length === 0 ? 'down' : 'warning'}
+          />
+          <KpiCard
+            label="Fastest delay"
+            value={bestDelay !== null ? `${bestDelay.toFixed(3)} ms` : '-'}
+            tone={bestDelay !== null ? 'up' : undefined}
+          />
+          <KpiCard
+            label="Average delay"
+            value={avgDelay !== null ? `${avgDelay.toFixed(3)} ms` : '-'}
+          />
+          <KpiCard
+            label="Closest |offset|"
+            value={bestAbsOffset !== null ? `${bestAbsOffset.toFixed(3)} ms` : '-'}
+          />
+        </div>
+
+        <TableShell
+          caption="SNTP pool results"
+          headings={[
+            'Server',
+            'Endpoint IP',
+            'Network Time',
+            'Local Start Time',
+            'Local End Time',
+            'Round Trip Delay',
+            'Offset',
+            'Status',
+          ]}
+        >
+          {poolRows.map((row) => {
+            const isFastest =
+              okRows.length > 1 && !row.error && row.delay_ms !== null && row.delay_ms === bestDelay
+            return (
+              <tr
+                key={`${row.server}-${row.endpoint_ip ?? 'none'}`}
+                className="transition-colors hover:bg-grid-hover"
+              >
+                <Cell mono>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span>{row.server}</span>
+                    {isFastest ? (
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-status-up-bg px-1.5 py-0.5 font-sans text-[10px] font-semibold text-status-up">
+                        <Zap aria-hidden="true" className="size-2.5" />
+                        Fastest
+                      </span>
+                    ) : null}
+                  </div>
+                </Cell>
+                <Cell mono>{row.endpoint_ip ?? '-'}</Cell>
+                <Cell mono>{formatUtcStamp(row.network_time)}</Cell>
+                <Cell mono>{formatUtcStamp(row.local_start_time)}</Cell>
+                <Cell mono>{formatUtcStamp(row.local_end_time)}</Cell>
+                <Cell>
+                  {row.delay_ms === null || row.delay_ms === undefined
+                    ? '-'
+                    : `${row.delay_ms.toFixed(3)} ms`}
+                </Cell>
+                <Cell>
+                  {row.offset_ms === null || row.offset_ms === undefined
+                    ? '-'
+                    : `${row.offset_ms >= 0 ? '+' : ''}${row.offset_ms.toFixed(3)} ms`}
+                </Cell>
+                <Cell>
+                  {row.error ? (
+                    <Badge tone="down">{row.error}</Badge>
+                  ) : (
+                    <Badge tone="up">
+                      {row.stratum !== null && row.stratum !== undefined
+                        ? `Stratum ${String(row.stratum)}`
+                        : 'OK'}
+                    </Badge>
+                  )}
+                </Cell>
+              </tr>
+            )
+          })}
+        </TableShell>
+      </div>
+    )
+  }
+
   const rows: readonly (readonly [string, string])[] = [
     ['Server', event?.address ?? '-'],
     [
@@ -283,42 +749,113 @@ function isPortScanRow(value: unknown): value is PortScanRow {
 }
 
 function PortScanTable({ event }: { event: ToolEvent | undefined }) {
-  const rows = (event?.rows ?? []).filter(isPortScanRow)
+  const rows = useMemo(() => (event?.rows ?? []).filter(isPortScanRow), [event?.rows])
+  const [stateFilter, setStateFilter] = useState<'all' | 'open' | 'closed' | 'filtered'>('all')
+
+  const counts = useMemo(() => {
+    let open = 0
+    let closed = 0
+    let filtered = 0
+    for (const row of rows) {
+      if (row.state === 'open') open += 1
+      else if (row.state === 'closed') closed += 1
+      else if (row.state === 'filtered') filtered += 1
+    }
+    return { open, closed, filtered }
+  }, [rows])
+
+  const visibleRows = useMemo(
+    () => (stateFilter === 'all' ? rows : rows.filter((row) => row.state === stateFilter)),
+    [rows, stateFilter],
+  )
+
   return (
     <div className="flex flex-col gap-3">
-      <TableShell caption="Port scan summary" headings={['Target', 'Scope', 'Scanned', 'Summary']}>
-        <tr>
-          <Cell mono>{event?.address ?? '-'}</Cell>
-          <Cell>{event?.scope ?? '-'}</Cell>
-          <Cell>{event?.scanned ?? rows.length}</Cell>
-          <Cell>{event?.error ?? event?.detail ?? 'Waiting for scan results...'}</Cell>
-        </tr>
-      </TableShell>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <KpiCard label="Target" value={event?.address ?? '-'} sub={event?.scope} />
+        <KpiCard label="Open" value={String(counts.open)} tone={counts.open > 0 ? 'up' : undefined} />
+        <KpiCard label="Closed" value={String(counts.closed)} />
+        <KpiCard
+          label="Filtered"
+          value={String(counts.filtered)}
+          tone={counts.filtered > 0 ? 'warning' : undefined}
+        />
+      </div>
+
       {rows.length > 0 ? (
-        <TableShell caption="Scanned TCP ports" headings={['Port', 'State', 'RTT', 'Detail']}>
-          {rows.map((row) => (
-            <tr key={row.port}>
-              <Cell mono>{row.port}</Cell>
-              <Cell>
-                <Badge
-                  tone={
-                    row.state === 'open' ? 'up' : row.state === 'filtered' ? 'warning' : 'neutral'
-                  }
-                >
-                  {row.state}
-                </Badge>
-              </Cell>
-              <Cell>{typeof row.rtt_ms === 'number' ? formatLatency(row.rtt_ms) : '-'}</Cell>
-              <Cell>{row.detail ?? '-'}</Cell>
-            </tr>
-          ))}
+        <>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter port states">
+            {(
+              [
+                { id: 'all', label: `All (${String(rows.length)})` },
+                { id: 'open', label: `Open (${String(counts.open)})` },
+                { id: 'closed', label: `Closed (${String(counts.closed)})` },
+                { id: 'filtered', label: `Filtered (${String(counts.filtered)})` },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setStateFilter(item.id)}
+                className={`rounded-full px-2.5 py-1 text-label font-medium transition-colors ${
+                  stateFilter === item.id
+                    ? 'bg-primary text-on-primary'
+                    : 'border border-border bg-surface text-ink hover:bg-background'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <TableShell caption="Scanned TCP ports" headings={['Port', 'State', 'RTT', 'Detail']}>
+            {visibleRows.length === 0 ? (
+              <EmptyRow columns={4} text={`No ${stateFilter} ports.`} />
+            ) : (
+              visibleRows.map((row) => (
+                <tr key={row.port} className="transition-colors hover:bg-grid-hover">
+                  <Cell mono>{row.port}</Cell>
+                  <Cell>
+                    <Badge
+                      tone={
+                        row.state === 'open'
+                          ? 'up'
+                          : row.state === 'filtered'
+                            ? 'warning'
+                            : 'neutral'
+                      }
+                    >
+                      {row.state}
+                    </Badge>
+                  </Cell>
+                  <Cell>{typeof row.rtt_ms === 'number' ? formatLatency(row.rtt_ms) : '-'}</Cell>
+                  <Cell>{row.detail ?? '-'}</Cell>
+                </tr>
+              ))
+            )}
+          </TableShell>
+        </>
+      ) : (
+        <TableShell caption="Port scan summary" headings={['Target', 'Scope', 'Scanned', 'Summary']}>
+          <tr>
+            <Cell mono>{event?.address ?? '-'}</Cell>
+            <Cell>{event?.scope ?? '-'}</Cell>
+            <Cell>{event?.scanned ?? rows.length}</Cell>
+            <Cell>{event?.error ?? event?.detail ?? 'Waiting for scan results...'}</Cell>
+          </tr>
         </TableShell>
-      ) : null}
+      )}
     </div>
   )
 }
 
-function IpLookupTable({ event }: { event: ToolEvent | undefined }) {
+function IpLookupTable({
+  event,
+  onPivot,
+}: {
+  event: ToolEvent | undefined
+  onPivot?: ToolPivotHandler
+}) {
   const sourcesSummary =
     event?.sources && event.sources.length > 0
       ? event.sources
@@ -355,24 +892,51 @@ function IpLookupTable({ event }: { event: ToolEvent | undefined }) {
     ['Note', event?.error ?? event?.detail ?? 'Waiting for the lookup...'],
   ]
   return (
-    <TableShell caption="IP lookup results" headings={['Field', 'Value']}>
-      {rows.map(([label, value]) => (
-        <tr key={label}>
-          <Cell>{label}</Cell>
-          <Cell
-            mono={
-              label === 'Address' ||
-              label === 'Hostname' ||
-              label === 'Coordinates' ||
-              label === 'Network / CIDR' ||
-              label === 'Handle'
-            }
-          >
-            {value}
-          </Cell>
-        </tr>
-      ))}
-    </TableShell>
+    <div className="flex flex-col gap-3">
+      {event?.address ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <KpiCard label="Address" value={event.address} sub={event.scope ?? event.classification} />
+          <KpiCard label="Location" value={location !== '-' ? location : 'Unknown'} sub={event.timezone ?? undefined} />
+          <KpiCard
+            label="ASN"
+            value={event.asn ?? '-'}
+            sub={event.org ?? event.isp ?? undefined}
+          />
+          <div className="flex flex-col justify-between rounded-control border border-border bg-background/60 px-3 py-2">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Quick actions</p>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {onPivot && event.asn ? (
+                <PivotButton
+                  label={`Graph ${event.asn}`}
+                  onClick={() => onPivot('bgp_info', event.asn!, { bgpView: 'graph4' })}
+                />
+              ) : null}
+              {onPivot ? (
+                <PivotButton label="Ping" onClick={() => onPivot('ping', event.address!)} />
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+      <TableShell caption="IP lookup results" headings={['Field', 'Value']}>
+        {rows.map(([label, value]) => (
+          <tr key={label} className="transition-colors hover:bg-grid-hover">
+            <Cell>{label}</Cell>
+            <Cell
+              mono={
+                label === 'Address' ||
+                label === 'Hostname' ||
+                label === 'Coordinates' ||
+                label === 'Network / CIDR' ||
+                label === 'Handle'
+              }
+            >
+              {value}
+            </Cell>
+          </tr>
+        ))}
+      </TableShell>
+    </div>
   )
 }
 
@@ -399,24 +963,102 @@ function DomainWhoisTable({ event }: { event: ToolEvent | undefined }) {
     ['Note', event?.error ?? event?.detail ?? 'Waiting for the lookup...'],
   ]
   return (
-    <TableShell caption="Domain WHOIS results" headings={['Field', 'Value']}>
-      {rows.map(([label, value]) => (
-        <tr key={label}>
-          <Cell>{label}</Cell>
-          <Cell mono={label === 'Domain' || label === 'Name servers'}>{value}</Cell>
-        </tr>
-      ))}
-    </TableShell>
+    <div className="flex flex-col gap-3">
+      {event?.domain || event?.creation_date || event?.expiration_date ? (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <KpiCard label="Created" value={event.creation_date ?? '-'} />
+          <KpiCard label="Updated" value={event.updated_date ?? '-'} />
+          <KpiCard label="Expires" value={event.expiration_date ?? '-'} />
+        </div>
+      ) : null}
+      <TableShell caption="Domain WHOIS results" headings={['Field', 'Value']}>
+        {rows.map(([label, value]) => (
+          <tr key={label} className="transition-colors hover:bg-grid-hover">
+            <Cell>{label}</Cell>
+            <Cell mono={label === 'Domain' || label === 'Name servers'}>{value}</Cell>
+          </tr>
+        ))}
+      </TableShell>
+    </div>
   )
 }
 
-function BgpInfoTable({ event }: { event: ToolEvent | undefined }) {
+function BgpInfoTable({
+  event,
+  onSelectAsn,
+}: {
+  event: ToolEvent | undefined
+  onSelectAsn?: (asn: string) => void
+}) {
   const view = event?.view ?? 'info'
   const heUrl = event?.he_net_url
   const validHeUrl =
     typeof heUrl === 'string' && heUrl.startsWith('https://bgp.he.net/') ? heUrl : null
 
+  const rows = (event?.rows ?? [])
+    .map(asRecord)
+    .filter((r): r is Record<string, unknown> => r !== null)
+
   if (view === 'graph4' || view === 'graph6') {
+    if (event?.graph && event.graph.nodes.length > 0) {
+      return (
+        <div className="flex flex-col gap-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <KpiCard label="Total neighbours" value={String(event.graph.summary.total)} />
+            <KpiCard
+              label="Upstreams"
+              value={String(event.graph.summary.upstreams)}
+              tone="warning"
+            />
+            <KpiCard label="Peers" value={String(event.graph.summary.peers)} />
+            <KpiCard
+              label="Downstreams"
+              value={String(event.graph.summary.downstreams)}
+              tone="up"
+            />
+          </div>
+          {event.note ? <p className="text-label text-muted">{event.note}</p> : null}
+          <BgpGraph graph={event.graph} heNetUrl={validHeUrl} onSelectAsn={onSelectAsn} />
+          {rows.length > 0 ? (
+            <TableShell
+              caption="BGP graph neighbours"
+              headings={['Neighbour ASN', 'Role', 'Family', 'Peers', 'Power']}
+            >
+              {rows.map((row, index) => (
+                <tr
+                  key={`${String(row.peer_asn ?? index)}-${String(index)}`}
+                  className="transition-colors hover:bg-grid-hover"
+                >
+                  <Cell mono>
+                    {String(row.peer_asn ?? '-')}
+                    {onSelectAsn && typeof row.peer_asn === 'string' ? (
+                      <PivotButton label="Graph" onClick={() => onSelectAsn(String(row.peer_asn))} />
+                    ) : null}
+                  </Cell>
+                  <Cell>
+                    <Badge
+                      tone={
+                        row.role === 'downstream'
+                          ? 'up'
+                          : row.role === 'upstream'
+                            ? 'warning'
+                            : 'neutral'
+                      }
+                    >
+                      {String(row.role ?? '-')}
+                    </Badge>
+                  </Cell>
+                  <Cell>{String(row.af ?? '-')}</Cell>
+                  <Cell>{String(row.peers ?? '-')}</Cell>
+                  <Cell>{String(row.power ?? '-')}</Cell>
+                </tr>
+              ))}
+            </TableShell>
+          ) : null}
+        </div>
+      )
+    }
+
     return (
       <TableShell
         caption="BGP propagation graph link"
@@ -445,9 +1087,6 @@ function BgpInfoTable({ event }: { event: ToolEvent | undefined }) {
     )
   }
 
-  const rows = (event?.rows ?? [])
-    .map(asRecord)
-    .filter((r): r is Record<string, unknown> => r !== null)
   if (view === 'prefix4' || view === 'prefix6') {
     return (
       <TableShell
@@ -458,7 +1097,10 @@ function BgpInfoTable({ event }: { event: ToolEvent | undefined }) {
           <EmptyRow columns={4} text={event?.error ?? event?.detail ?? 'No prefixes returned.'} />
         ) : (
           rows.map((row, index) => (
-            <tr key={`${String(row.prefix ?? index)}-${String(index)}`}>
+            <tr
+              key={`${String(row.prefix ?? index)}-${String(index)}`}
+              className="transition-colors hover:bg-grid-hover"
+            >
               <Cell mono>{String(row.prefix ?? '-')}</Cell>
               <Cell>{String(row.af ?? '-')}</Cell>
               <Cell mono>{String(row.origin ?? '-')}</Cell>
@@ -477,8 +1119,16 @@ function BgpInfoTable({ event }: { event: ToolEvent | undefined }) {
           <EmptyRow columns={4} text={event?.error ?? event?.detail ?? 'No peers returned.'} />
         ) : (
           rows.map((row, index) => (
-            <tr key={`${String(row.peer_asn ?? index)}-${String(index)}`}>
-              <Cell mono>{String(row.peer_asn ?? '-')}</Cell>
+            <tr
+              key={`${String(row.peer_asn ?? index)}-${String(index)}`}
+              className="transition-colors hover:bg-grid-hover"
+            >
+              <Cell mono>
+                {String(row.peer_asn ?? '-')}
+                {onSelectAsn && typeof row.peer_asn === 'string' ? (
+                  <PivotButton label="Graph" onClick={() => onSelectAsn(String(row.peer_asn))} />
+                ) : null}
+              </Cell>
               <Cell>{String(row.af ?? '-')}</Cell>
               <Cell>{String(row.name ?? '-')}</Cell>
               <Cell>{String(row.country ?? '-')}</Cell>
@@ -495,7 +1145,10 @@ function BgpInfoTable({ event }: { event: ToolEvent | undefined }) {
         <EmptyRow columns={2} text={event?.error ?? event?.detail ?? 'Waiting for the lookup...'} />
       ) : (
         rows.map((row, index) => (
-          <tr key={`${String(row.field ?? index)}-${String(index)}`}>
+          <tr
+            key={`${String(row.field ?? index)}-${String(index)}`}
+            className="transition-colors hover:bg-grid-hover"
+          >
             <Cell>{String(row.field ?? '-')}</Cell>
             <Cell mono={row.field === 'ASN' || row.field === 'Handle'}>
               {String(row.value ?? '-')}
@@ -511,6 +1164,7 @@ export function ToolResults({
   tool,
   events,
   lookupResult,
+  dnsResult,
   macResult,
   mxResult,
   sntpResult,
@@ -518,10 +1172,13 @@ export function ToolResults({
   ipResult,
   whoisResult,
   bgpResult,
+  onSelectBgpAsn,
+  onPivot,
 }: {
   tool: ToolName | null
   events: readonly ToolEvent[]
   lookupResult: ToolEvent | undefined
+  dnsResult?: ToolEvent | undefined
   macResult?: ToolEvent | undefined
   mxResult?: ToolEvent | undefined
   sntpResult?: ToolEvent | undefined
@@ -529,18 +1186,21 @@ export function ToolResults({
   ipResult?: ToolEvent | undefined
   whoisResult?: ToolEvent | undefined
   bgpResult?: ToolEvent | undefined
+  onSelectBgpAsn?: (asn: string) => void
+  onPivot?: ToolPivotHandler
 }) {
   if (tool === 'ping') return <PingTable events={events} />
-  if (tool === 'traceroute') return <TracerouteTable events={events} />
+  if (tool === 'traceroute') return <TracerouteTable events={events} onPivot={onPivot} />
   if (tool === 'pathping') return <PathpingTable events={events} />
-  if (tool === 'nslookup') return <NslookupTable event={lookupResult} />
+  if (tool === 'nslookup') return <NslookupTable event={lookupResult} onPivot={onPivot} />
+  if (tool === 'dns_lookup') return <DnsLookupTable event={dnsResult} onPivot={onPivot} />
   if (tool === 'mac_lookup') return <MacLookupTable event={macResult} />
-  if (tool === 'mx_lookup') return <MxLookupTable event={mxResult} />
+  if (tool === 'mx_lookup') return <MxLookupTable event={mxResult} onPivot={onPivot} />
   if (tool === 'sntp_lookup') return <SntpLookupTable event={sntpResult} />
   if (tool === 'port_scan') return <PortScanTable event={portResult} />
-  if (tool === 'ip_lookup') return <IpLookupTable event={ipResult} />
+  if (tool === 'ip_lookup') return <IpLookupTable event={ipResult} onPivot={onPivot} />
   if (tool === 'domain_whois') return <DomainWhoisTable event={whoisResult} />
-  if (tool === 'bgp_info') return <BgpInfoTable event={bgpResult} />
+  if (tool === 'bgp_info') return <BgpInfoTable event={bgpResult} onSelectAsn={onSelectBgpAsn} />
   return <p className="text-body text-muted">Waiting for a tool run...</p>
 }
 

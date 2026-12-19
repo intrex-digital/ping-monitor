@@ -5,6 +5,7 @@ export type ToolName =
   | 'traceroute'
   | 'pathping'
   | 'nslookup'
+  | 'dns_lookup'
   | 'mac_lookup'
   | 'mx_lookup'
   | 'port_scan'
@@ -12,6 +13,86 @@ export type ToolName =
   | 'ip_lookup'
   | 'domain_whois'
   | 'bgp_info'
+
+export type DnsRecordType =
+  | 'ALL'
+  | 'A'
+  | 'AAAA'
+  | 'MX'
+  | 'NS'
+  | 'TXT'
+  | 'CNAME'
+  | 'SOA'
+  | 'PTR'
+  | 'SRV'
+  | 'CAA'
+
+export interface DnsRecord {
+  readonly type: string
+  readonly name: string
+  readonly value: string
+  readonly ttl: number
+}
+
+export interface NtpPoolOrganization {
+  readonly id: string
+  readonly label: string
+  readonly description: string
+  readonly servers: readonly string[]
+}
+
+export interface SntpPoolRow {
+  readonly server: string
+  readonly endpoint_ip?: string | null
+  readonly network_time?: string | null
+  readonly local_start_time?: string | null
+  readonly local_end_time?: string | null
+  readonly delay_ms?: number | null
+  readonly offset_ms?: number | null
+  readonly stratum?: number | null
+  readonly reference?: string | null
+  readonly duration_ms?: number | null
+  readonly error?: string | null
+}
+
+export type BgpNodeRole = 'target' | 'upstream' | 'peer' | 'downstream'
+
+export interface BgpGraphNode {
+  readonly id: string
+  readonly asn: string
+  readonly label: string
+  readonly role: BgpNodeRole
+  readonly power?: number
+  readonly peers?: number
+  readonly v4_peers?: number
+  readonly v6_peers?: number
+}
+
+export interface BgpGraphEdge {
+  readonly from: string
+  readonly to: string
+  readonly role: BgpNodeRole
+  readonly power?: number
+  readonly peers?: number
+}
+
+export interface BgpGraphData {
+  readonly root_asn: string
+  readonly root_label: string
+  readonly af: string
+  readonly nodes: readonly BgpGraphNode[]
+  readonly edges: readonly BgpGraphEdge[]
+  readonly summary: {
+    readonly upstreams: number
+    readonly peers: number
+    readonly downstreams: number
+    readonly shown_upstreams?: number
+    readonly shown_peers?: number
+    readonly shown_downstreams?: number
+    readonly total: number
+    readonly truncated: boolean
+  }
+}
 
 export type BgpView =
   'info' | 'graph4' | 'graph6' | 'prefix4' | 'prefix6' | 'peer4' | 'peer6' | 'whois'
@@ -83,13 +164,18 @@ export interface ToolEvent {
   readonly bits?: number | null
   readonly registry?: string | null
   readonly records?: readonly MxRecord[]
+  readonly dns_records?: readonly DnsRecord[]
+  readonly record_type?: string
+  readonly resolvers_tried?: readonly string[]
+  readonly fallback_used?: boolean
+  readonly organization?: string
   readonly cached?: boolean
   readonly stratum?: number | null
   readonly reference?: string | null
   readonly offset_ms?: number | null
   readonly delay_ms?: number | null
   readonly server_time?: string
-  readonly rows?: readonly (PortScanRow | Record<string, unknown>)[]
+  readonly rows?: readonly (PortScanRow | SntpPoolRow | Record<string, unknown>)[]
   readonly open?: number
   readonly closed?: number
   readonly filtered?: number
@@ -125,6 +211,7 @@ export interface ToolEvent {
   readonly name_servers?: readonly string[]
   readonly source?: string | null
   readonly view?: BgpView
+  readonly graph?: BgpGraphData | null
   readonly he_net_url?: string | null
   readonly note?: string | null
   readonly partial?: boolean
@@ -143,5 +230,11 @@ export interface LookupStatusResponse {
     readonly oui: string
     readonly geoip: string
     readonly ipinfo?: string
+  }
+  readonly sntp_pools?: readonly NtpPoolOrganization[]
+  readonly dns_record_types?: readonly DnsRecordType[]
+  readonly dns_resolvers?: {
+    readonly primary: string
+    readonly secondary: string
   }
 }

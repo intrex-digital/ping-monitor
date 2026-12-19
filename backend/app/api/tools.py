@@ -2,7 +2,7 @@
 
 from typing import cast
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import client_key, get_current_user
@@ -58,6 +58,20 @@ class MxLookupRequest(BaseModel):
     """An on-demand DNS MX lookup."""
 
     domain: str = Field(min_length=1, max_length=253)
+
+
+class DnsLookupRequest(BaseModel):
+    """An on-demand multi-record DNS lookup."""
+
+    query: str = Field(min_length=1, max_length=253)
+    record_type: str = Field(default="ALL", min_length=1, max_length=10)
+    resolver: str | None = Field(default=None, max_length=253)
+
+
+class SntpLookupRequest(BaseModel):
+    """An on-demand SNTP time check against the configured server or a curated NTP pool."""
+
+    organization: str | None = Field(default=None, max_length=64)
 
 
 class PortScanRequest(BaseModel):
@@ -289,20 +303,26 @@ async def start_mx_lookup(
 
 
 @router.post(
-    "/sntp-lookup",
+    "/dns-lookup",
     response_model=RunStarted,
     status_code=status.HTTP_202_ACCEPTED,
-    summary="Start a read-only SNTP time check",
+    summary="Start a multi-record DNS lookup and stream the records",
 )
-async def start_sntp_lookup(
+async def start_dns_lookup(
+    payload: DnsLookupRequest,
     request: Request,
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
-    """Begin a time check. The server is configured by the operator, never by the caller."""
+    """Begin a DNS lookup for A, AAAA, MX, NS, TXT, CNAME, SOA, PTR, SRV, CAA, or ALL."""
     client = client_key(request)
     try:
-        run_id = await service.start_sntp_lookup(client=client)
-    except LookupDisabledError as error:
+        run_id = await service.start_dns_lookup(
+            payload.query,
+            payload.record_type,
+            resolver=payload.resolver,
+            client=client,
+        )
+    except (InvalidLookupInputError, LookupDisabledError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
@@ -313,7 +333,49 @@ async def start_sntp_lookup(
             headers={"Retry-After": "5"},
         ) from error
 
-    audit_lookup("sntp_lookup", client=client, target="configured server", outcome="started")
+    audit_lookup(
+        "dns_lookup",
+        client=client,
+        target=payload.query,
+        outcome="started",
+        record_type=payload.record_type,
+    )
+    return RunStarted(run_id=run_id)
+
+
+@router.post(
+    "/sntp-lookup",
+    response_model=RunStarted,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Start a read-only SNTP time check",
+)
+async def start_sntp_lookup(
+    request: Request,
+    payload: SntpLookupRequest | None = Body(default=None),
+    service: ToolService = Depends(get_tools),
+) -> RunStarted:
+    """Begin a time check against the configured server or a curated NTP pool organisation."""
+    client = client_key(request)
+    organization = None if payload is None else payload.organization
+    try:
+        run_id = await service.start_sntp_lookup(organization=organization, client=client)
+    except (InvalidLookupInputError, LookupDisabledError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
+    except ToolBusyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(error),
+            headers={"Retry-After": "5"},
+        ) from error
+
+    audit_lookup(
+        "sntp_lookup",
+        client=client,
+        target=organization or "configured server",
+        outcome="started",
+    )
     return RunStarted(run_id=run_id)
 
 

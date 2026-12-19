@@ -5,6 +5,7 @@ argon2-cffi==25.1.0
 asyncpg==0.32.0
 fastapi==0.167.0
 greenlet==3.5.6
+python-multipart==0.0.37
 sqlalchemy==2.1.10
 uvicorn==0.56.0
 websockets==17.4

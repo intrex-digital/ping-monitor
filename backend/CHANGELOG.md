@@ -2,6 +2,20 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.5] - 2026-12-19
+
+### Added
+- **DNS Lookup Tool**: Added multi-record DNS lookup (`A`, `AAAA`, `MX`, `NS`, `TXT`, `CNAME`, `SOA`, `PTR`, `SRV`, `CAA`, and `ALL`) with resolver presets, custom DNS server override, record type filter pills, and secondary resolver fallback (`app/network/lookup/dns_rr.py`, `DnsLookupRunner`, `POST /api/tools/dns-lookup`).
+- **SNTP Pool Organizations**: Added 10 curated NTP pool organizations (`pool.ntp.org`, `google`, `cloudflare`, `apple`, `microsoft`, `nist`, `meta`, `ubuntu`, `debian`, `aws`) querying all pool endpoints in parallel and reporting `Server`, `Endpoint IP`, `Network Time`, `Local Start Time`, `Local End Time`, `Round Trip Delay`, `Offset`, and `Stratum`.
+- **Interactive BGP Propagation Graph**: Added full IPv4/IPv6 adjacency graph rendering (`BgpGraph.tsx`) backed by RIPEstat `asn-neighbours` and `as-overview` JSON APIs (with RouteViews fallback and `bgp.he.net` link-out), role filters (`All`, `Upstreams`, `Peers`, `Downstreams`), zoom controls, and one-click ASN pivoting.
+- **Secondary MX/DNS Resolver**: Added `dns_resolver_secondary` (`PINGMONITOR_DNS_RESOLVER_SECONDARY`) across Settings, API, and lookup runners for automatic fallback.
+- **Dynamic Tools Switcher & Workspace**: Reorganized `/tools` into a grouped tool switcher with live filtering, recent runs strip, quick-start examples, KPI summary cards, inline RTT/loss bars, Copy JSON / Export CSV actions, and cross-tool pivoting.
+
+### Fixed
+- **MX Lookup Compression Pointer Error**: Fixed `parse_mx_response` slicing `rdata` before calling `parse_name`, which caused Cloudflare and other resolvers compressing MX exchange suffixes back into the packet header/question to fail with `"DNS reply has a looping compression pointer"`.
+- **DNS Lookup & SNTP Runner Dispatch**: Fixed `ToolService._start` argument order for `DnsLookupRunner.run` and `SntpLookupRunner.run` so `emit` is always passed as the final positional argument instead of raising `TypeError` (`"The tool stopped unexpectedly"`).
+- **Logs Page Route**: Restored `LogsPage.tsx` under `frontend/src/features/history/LogsPage.tsx` and updated `App.tsx`.
+
 ## [1.9.4] - 2026-12-18
 
 ### Added
