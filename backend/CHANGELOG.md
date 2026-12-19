@@ -2,6 +2,11 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.7] - 2026-12-19
+
+### Fixed
+- **BGP Graph Single Hover Tooltip (`BgpGraph.tsx`)**: Removed the duplicate browser-native SVG `<title>` tooltip so hovering an ASN node displays only our app's custom tooltip with ASN, role, description, and peer count while preserving all SVG edge and node highlights.
+
 ## [1.9.6] - 2026-12-19
 
 ### Improved
