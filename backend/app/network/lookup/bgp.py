@@ -40,10 +40,13 @@ BgpView = Literal["info", "graph4", "graph6", "prefix4", "prefix6", "peer4", "pe
 ROUTEVIEWS_BASE_URL = "https://api.routeviews.org"
 RIPESTAT_NEIGHBOURS_URL = "https://stat.ripe.net/data/asn-neighbours/data.json"
 RIPESTAT_OVERVIEW_URL = "https://stat.ripe.net/data/as-overview/data.json"
+RIPESTAT_AS_NAMES_URL = "https://stat.ripe.net/data/as-names/data.json"
 MAX_429_RETRY_S = 2.0
 DEFAULT_BGP_TTL_S = 3600
 MAX_GRAPH_NEIGHBOURS_PER_ROLE = 24
 MAX_GRAPH_RESPONSE_BYTES = 524288
+AS_NAMES_BATCH_SIZE = 20
+AS_NAMES_TIMEOUT_S = 12.0
 
 HttpFetcher = Callable[..., TextResponse]
 WhoisFetcher = Callable[..., TextResponse]
@@ -108,7 +111,9 @@ def _fetch_routeviews_json(
             raise LookupResponseError("RouteViews reply was not valid JSON") from error
 
 
-def _extract_prefix_rows(payload: Any, *, af: int) -> tuple[dict[str, object], ...]:
+def _extract_prefix_rows(
+    payload: Any, *, af: int, default_origin: str | None = None
+) -> tuple[dict[str, object], ...]:
     items: list[Any]
     if isinstance(payload, list):
         items = payload
@@ -125,6 +130,7 @@ def _extract_prefix_rows(payload: Any, *, af: int) -> tuple[dict[str, object], .
                 {
                     "prefix": clean_text(item, 64),
                     "af": f"IPv{af}",
+                    "origin": default_origin,
                     "description": None,
                 }
             )
@@ -140,12 +146,12 @@ def _extract_prefix_rows(payload: Any, *, af: int) -> tuple[dict[str, object], .
                 or item.get("holder")
                 or ""
             )
+            origin_val = clean_text(str(item.get("origin") or item.get("asn") or ""), 24)
             rows.append(
                 {
                     "prefix": clean_text(str(prefix), 64),
                     "af": f"IPv{af}",
-                    "origin": clean_text(str(item.get("origin") or item.get("asn") or ""), 24)
-                    or None,
+                    "origin": origin_val or default_origin,
                     "description": clean_text(str(desc), 140) or None,
                     "rpki": clean_text(str(item.get("rpki") or item.get("roa_status") or ""), 32)
                     or None,
@@ -218,19 +224,55 @@ def _lookup_asn_description(
     cached = cache.get(cache_key)
     if isinstance(cached, str):
         return cached or None
-    try:
-        overview = _fetch_ripestat_json(
-            RIPESTAT_OVERVIEW_URL,
-            params={"resource": f"AS{asn}"},
-            fetch=fetch,
-        )
-    except (LookupTransportError, LookupResponseError):
-        return None
+    for attempt in range(2):
+        try:
+            overview = _fetch_ripestat_json(
+                RIPESTAT_OVERVIEW_URL,
+                params={"resource": f"AS{asn}"},
+                fetch=fetch,
+                timeout=8.0,
+            )
+            break
+        except (LookupTransportError, LookupResponseError):
+            if attempt == 0:
+                continue
+            return None
     holder = overview.get("holder")
     desc = clean_text(holder.strip(), 140) if isinstance(holder, str) and holder.strip() else ""
     if max_ttl > 0:
         cache.set(cache_key, desc, max_ttl)
     return desc or None
+
+
+def _fetch_as_names_batch(
+    batch: list[int],
+    *,
+    fetch: HttpFetcher,
+    cache: TtlCache[object],
+    max_ttl: int,
+) -> dict[int, str]:
+    """Fetch descriptions for multiple ASNs in one RIPEstat `as-names` request."""
+    try:
+        data = _fetch_ripestat_json(
+            RIPESTAT_AS_NAMES_URL,
+            params={"resource": ",".join(str(num) for num in batch)},
+            fetch=fetch,
+            timeout=AS_NAMES_TIMEOUT_S,
+        )
+    except (LookupTransportError, LookupResponseError):
+        return {}
+    raw_names = data.get("names")
+    if not isinstance(raw_names, dict):
+        return {}
+    resolved: dict[int, str] = {}
+    for num in batch:
+        raw_val = raw_names.get(str(num))
+        if isinstance(raw_val, str) and raw_val.strip():
+            desc = clean_text(raw_val.strip(), 140)
+            resolved[num] = desc
+            if max_ttl > 0:
+                cache.set(f"asn_desc:{num}", desc, max_ttl)
+    return resolved
 
 
 def _lookup_asn_descriptions(
@@ -239,7 +281,7 @@ def _lookup_asn_descriptions(
     fetch: HttpFetcher,
     cache: TtlCache[object],
     max_ttl: int,
-    limit: int = 25,
+    limit: int = 80,
 ) -> dict[int, str]:
     unique: list[int] = []
     for num in asns:
@@ -249,27 +291,60 @@ def _lookup_asn_descriptions(
             break
     if not unique:
         return {}
-    workers = min(len(unique), 6)
+
     results: dict[int, str] = {}
-    if workers <= 1:
-        for num in unique:
-            desc = _lookup_asn_description(num, fetch=fetch, cache=cache, max_ttl=max_ttl)
-            if desc:
-                results[num] = desc
+    uncached: list[int] = []
+    for num in unique:
+        cached = cache.get(f"asn_desc:{num}")
+        if isinstance(cached, str):
+            if cached:
+                results[num] = cached
+        else:
+            uncached.append(num)
+
+    if not uncached:
         return results
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        fetched = list(
-            pool.map(
-                lambda num: (
-                    num,
-                    _lookup_asn_description(num, fetch=fetch, cache=cache, max_ttl=max_ttl),
-                ),
-                unique,
+
+    # Prefer batched RIPEstat `as-names` calls to avoid throttling/timeouts on many ASNs.
+    if len(uncached) > 1:
+        batches = [
+            uncached[idx : idx + AS_NAMES_BATCH_SIZE]
+            for idx in range(0, len(uncached), AS_NAMES_BATCH_SIZE)
+        ]
+        if len(batches) == 1:
+            results.update(
+                _fetch_as_names_batch(batches[0], fetch=fetch, cache=cache, max_ttl=max_ttl)
             )
-        )
-    for num, desc in fetched:
-        if desc:
-            results[num] = desc
+        else:
+            with ThreadPoolExecutor(max_workers=min(len(batches), 4)) as pool:
+                for batch_res in pool.map(
+                    lambda b: _fetch_as_names_batch(b, fetch=fetch, cache=cache, max_ttl=max_ttl),
+                    batches,
+                ):
+                    results.update(batch_res)
+
+    # Fall back to individual `as-overview` lookups for any ASN still missing a description.
+    missing = [num for num in uncached if num not in results]
+    if missing:
+        workers = min(len(missing), 6)
+        if workers <= 1:
+            desc = _lookup_asn_description(missing[0], fetch=fetch, cache=cache, max_ttl=max_ttl)
+            if desc:
+                results[missing[0]] = desc
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                fetched = list(
+                    pool.map(
+                        lambda num: (
+                            num,
+                            _lookup_asn_description(num, fetch=fetch, cache=cache, max_ttl=max_ttl),
+                        ),
+                        missing,
+                    )
+                )
+            for num, desc in fetched:
+                if desc:
+                    results[num] = desc
     return results
 
 
@@ -327,6 +402,71 @@ def _enrich_routeviews_descriptions(
     return tuple(enriched_peers)
 
 
+def _fetch_ripestat_peer_rows(
+    asn: int,
+    *,
+    af: int,
+    fetch: HttpFetcher,
+    cache: TtlCache[object],
+    max_ttl: int,
+) -> tuple[dict[str, object], ...]:
+    """Fallback for RouteViews `/rib/peers` when it returns an empty list."""
+    data = _fetch_ripestat_json(
+        RIPESTAT_NEIGHBOURS_URL,
+        params={"resource": f"AS{asn}"},
+        fetch=fetch,
+    )
+    raw_neighbours = data.get("neighbours")
+    if not isinstance(raw_neighbours, list):
+        return ()
+
+    candidates: list[dict[str, object]] = []
+    for item in raw_neighbours:
+        if not isinstance(item, dict):
+            continue
+        peer_asn = _safe_int(item.get("asn"))
+        if peer_asn <= 0 or peer_asn == asn:
+            continue
+        v4_peers = _safe_int(item.get("v4_peers"))
+        v6_peers = _safe_int(item.get("v6_peers"))
+        af_peers = v4_peers if af == 4 else v6_peers
+        if (v4_peers > 0 or v6_peers > 0) and af_peers <= 0:
+            continue
+        power = _safe_int(item.get("power"))
+        candidates.append(
+            {
+                "asn_num": peer_asn,
+                "peer_asn": f"AS{peer_asn}",
+                "af": f"IPv{af}",
+                "peers": af_peers if af_peers > 0 else power,
+                "power": power,
+            }
+        )
+
+    candidates.sort(key=lambda entry: (-_safe_int(entry["peers"]), -_safe_int(entry["power"])))
+    top = candidates[:50]
+    descs = _lookup_asn_descriptions(
+        [_safe_int(item["asn_num"]) for item in top],
+        fetch=fetch,
+        cache=cache,
+        max_ttl=max_ttl,
+    )
+    rows: list[dict[str, object]] = []
+    for item in top:
+        num = _safe_int(item["asn_num"])
+        desc = descs.get(num)
+        rows.append(
+            {
+                "peer_asn": item["peer_asn"],
+                "af": item["af"],
+                "name": desc,
+                "description": desc,
+                "country": None,
+            }
+        )
+    return tuple(rows)
+
+
 def query_routeviews(
     asn: int,
     view: Literal["prefix4", "prefix6", "peer4", "peer6"],
@@ -363,6 +503,7 @@ def query_routeviews(
         endpoint = f"{ROUTEVIEWS_BASE_URL}/rib/peers"
         params = {"asn": str(asn), "af": str(af)}
 
+    source = "routeviews"
     try:
         payload = _fetch_routeviews_json(
             endpoint,
@@ -372,6 +513,25 @@ def query_routeviews(
             retry_delay_s=retry_delay_s,
         )
     except (LookupTransportError, LookupResponseError) as error:
+        if enrich_descriptions and view.startswith("peer"):
+            try:
+                rows = _fetch_ripestat_peer_rows(
+                    asn, af=af, fetch=fetch, cache=active_cache, max_ttl=max_ttl
+                )
+                if rows:
+                    result = BgpInfoResult(
+                        asn=asn,
+                        view=view,
+                        rows=rows,
+                        note=f"{len(rows)} peer(s) from RIPEstat IPv{af}",
+                        source="ripestat",
+                        duration_ms=round((time.monotonic() - started) * 1000, 2),
+                    )
+                    if max_ttl > 0:
+                        active_cache.set(cache_key, result, max_ttl)
+                    return result
+            except (LookupTransportError, LookupResponseError):
+                pass
         return BgpInfoResult(
             asn=asn,
             view=view,
@@ -381,21 +541,32 @@ def query_routeviews(
         )
 
     rows = (
-        _extract_prefix_rows(payload, af=af)
+        _extract_prefix_rows(payload, af=af, default_origin=f"AS{asn}")
         if view.startswith("prefix")
         else _extract_peer_rows(payload, af=af)
     )
-    if enrich_descriptions:
+    if enrich_descriptions and view.startswith("peer") and not rows:
+        try:
+            ripestat_rows = _fetch_ripestat_peer_rows(
+                asn, af=af, fetch=fetch, cache=active_cache, max_ttl=max_ttl
+            )
+            if ripestat_rows:
+                rows = ripestat_rows
+                source = "ripestat"
+        except (LookupTransportError, LookupResponseError):
+            pass
+    elif enrich_descriptions:
         rows = _enrich_routeviews_descriptions(
             asn, view, rows, fetch=fetch, cache=active_cache, max_ttl=max_ttl
         )
     kind_label = "prefix" if view.startswith("prefix") else "peer"
+    source_label = "RIPEstat" if source == "ripestat" else "RouteViews"
     result = BgpInfoResult(
         asn=asn,
         view=view,
         rows=rows,
-        note=f"{len(rows)} {kind_label}(es) from RouteViews IPv{af}",
-        source="routeviews",
+        note=f"{len(rows)} {kind_label}(es) from {source_label} IPv{af}",
+        source=source,
         duration_ms=round((time.monotonic() - started) * 1000, 2),
     )
     if max_ttl > 0:
@@ -416,9 +587,10 @@ def _fetch_ripestat_json(
     params: dict[str, str],
     fetch: HttpFetcher,
     max_bytes: int = MAX_GRAPH_RESPONSE_BYTES,
+    timeout: float = 8.0,
 ) -> Any:
     try:
-        response = fetch(endpoint, params=params, max_bytes=max_bytes)
+        response = fetch(endpoint, params=params, max_bytes=max_bytes, timeout=timeout)
         payload = json.loads(response.body.decode("utf-8", "strict"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise LookupResponseError("RIPEstat reply was not valid JSON") from error

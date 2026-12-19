@@ -203,3 +203,54 @@ def test_bgp_prefixes_and_peers_include_descriptions() -> None:
     peer_res = query_bgp_info("AS15169", "peer4", fetch=fake_fetch, cache=cache)
     assert peer_res.rows[0]["peer_asn"] == "AS3356"
     assert peer_res.rows[0]["description"] == "GOOGLE"
+
+
+def test_bgp_peers_falls_back_to_ripestat_when_routeviews_returns_empty() -> None:
+    def fake_fetch(url: str, **_kwargs: Any) -> TextResponse:
+        if "/rib/peers" in url:
+            return TextResponse(source="http", endpoint=url, body=b"[]", status_code=200)
+        if "asn-neighbours" in url:
+            return TextResponse(
+                source="http",
+                endpoint=url,
+                body=json.dumps(
+                    {
+                        "data": {
+                            "neighbours": [
+                                {
+                                    "asn": 3356,
+                                    "type": "left",
+                                    "power": 250,
+                                    "v4_peers": 180,
+                                    "v6_peers": 0,
+                                },
+                                {
+                                    "asn": 13335,
+                                    "type": "uncertain",
+                                    "power": 120,
+                                    "v4_peers": 90,
+                                    "v6_peers": 40,
+                                },
+                            ]
+                        }
+                    }
+                ).encode("utf-8"),
+                status_code=200,
+            )
+        return TextResponse(
+            source="http",
+            endpoint=url,
+            body=json.dumps({"data": {"holder": "CLOUDFLARENET"}}).encode("utf-8"),
+            status_code=200,
+        )
+
+    cache: TtlCache[object] = TtlCache()
+    v4 = query_bgp_info("AS15169", "peer4", fetch=fake_fetch, cache=cache)
+    assert v4.source == "ripestat"
+    assert len(v4.rows) == 2
+    assert v4.rows[0]["peer_asn"] == "AS3356"
+    assert v4.rows[0]["description"] == "CLOUDFLARENET"
+
+    v6 = query_bgp_info("AS15169", "peer6", fetch=fake_fetch, cache=cache)
+    assert len(v6.rows) == 1
+    assert v6.rows[0]["peer_asn"] == "AS13335"

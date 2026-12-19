@@ -434,7 +434,6 @@ export function BgpGraph({
                     onFocus={() => setHoveredId(node.id)}
                     onBlur={() => setHoveredId((prev) => (prev === node.id ? null : prev))}
                   >
-                    <title>{descText ? `${node.asn} — ${descText}` : node.asn}</title>
                     <rect
                       x={-node.width / 2}
                       y={-node.height / 2}
@@ -490,30 +489,65 @@ export function BgpGraph({
           </svg>
 
           {hoveredNode ? (
-            <div
-              role="tooltip"
-              className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-control border border-border bg-surface px-2.5 py-1.5 text-label shadow-md"
-              style={{
-                left: `${String((hoveredNode.x / layout.width) * 100)}%`,
-                top: `${String(Math.max(4, ((hoveredNode.y - hoveredNode.height / 2) / layout.height) * 100 - 10))}%`,
-              }}
-            >
-              <div className="flex items-center gap-1.5 font-mono font-semibold text-ink">
-                <span>{hoveredNode.asn}</span>
-                <Badge tone={ROLE_STYLES[hoveredNode.role].tone}>
-                  {ROLE_STYLES[hoveredNode.role].label}
-                </Badge>
-              </div>
-              <p className="mt-0.5 max-w-60 truncate text-ink">
-                {hoveredNode.description ??
-                  (hoveredNode.label && hoveredNode.label !== hoveredNode.asn
-                    ? hoveredNode.label
-                    : 'No description available')}
-              </p>
-              {hoveredNode.peers !== undefined ? (
-                <p className="text-[11px] text-muted">{hoveredNode.peers} peers</p>
-              ) : null}
-            </div>
+            (() => {
+              const svgW = Math.round(layout.width * zoom)
+              const svgH = Math.round(layout.height * zoom)
+              const estW = 248
+              const estH = 88
+              const pad = 8
+              const nodeLeft = (hoveredNode.x - hoveredNode.width / 2) * zoom
+              const nodeRight = (hoveredNode.x + hoveredNode.width / 2) * zoom
+              const nodeTop = (hoveredNode.y - hoveredNode.height / 2) * zoom
+              const nodeBottom = (hoveredNode.y + hoveredNode.height / 2) * zoom
+              const nodeCenterX = hoveredNode.x * zoom
+              const nodeCenterY = hoveredNode.y * zoom
+
+              let leftPx: number
+              let topPx: number
+
+              if (hoveredNode.role === 'upstream') {
+                leftPx = nodeRight + 10
+                topPx = nodeCenterY - estH / 2
+              } else if (hoveredNode.role === 'downstream') {
+                leftPx = nodeLeft - estW - 10
+                topPx = nodeCenterY - estH / 2
+              } else if (hoveredNode.role === 'peer') {
+                leftPx = nodeCenterX - estW / 2
+                topPx = hoveredNode.y < layout.height / 2 ? nodeBottom + 8 : nodeTop - estH - 8
+              } else {
+                leftPx = nodeCenterX - estW / 2
+                topPx = nodeTop - estH - 8
+                if (topPx < pad) topPx = nodeBottom + 8
+              }
+
+              leftPx = Math.max(pad, Math.min(svgW - estW - pad, Math.round(leftPx)))
+              topPx = Math.max(pad, Math.min(svgH - estH - pad, Math.round(topPx)))
+
+              const tooltipDesc =
+                hoveredNode.description ??
+                (hoveredNode.label && hoveredNode.label !== hoveredNode.asn
+                  ? hoveredNode.label
+                  : 'No description available')
+
+              return (
+                <div
+                  role="tooltip"
+                  className="pointer-events-none absolute z-10 w-[248px] rounded-control border border-border bg-surface px-2.5 py-1.5 text-label shadow-md"
+                  style={{ left: `${String(leftPx)}px`, top: `${String(topPx)}px` }}
+                >
+                  <div className="flex items-center gap-1.5 font-mono font-semibold text-ink">
+                    <span>{hoveredNode.asn}</span>
+                    <Badge tone={ROLE_STYLES[hoveredNode.role].tone}>
+                      {ROLE_STYLES[hoveredNode.role].label}
+                    </Badge>
+                  </div>
+                  <p className="mt-0.5 break-words text-ink">{tooltipDesc}</p>
+                  {hoveredNode.peers !== undefined ? (
+                    <p className="text-[11px] text-muted">{hoveredNode.peers} peers</p>
+                  ) : null}
+                </div>
+              )
+            })()
           ) : null}
         </div>
       </div>

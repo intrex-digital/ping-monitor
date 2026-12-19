@@ -2,6 +2,13 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.8] - 2026-12-19
+
+### Fixed
+- **BGP Peers Fallback (`bgp.py`)**: Added automatic RIPEstat `asn-neighbours` fallback when RouteViews `/rib/peers` returns an empty list, filtered by IPv4/IPv6 peer counts and enriched with ASN descriptions.
+- **Batched BGP ASN Descriptions (`bgp.py`)**: Switched multi-ASN description enrichment to batched RIPEstat `as-names` requests with `as-overview` retry fallback so all upstreams, peers, and downstream ASNs consistently display descriptions.
+- **BGP Graph Single Clamped Tooltip (`BgpGraph.tsx`)**: Removed the duplicate native SVG `<title>` tooltip and anchored the app's `role="tooltip"` card inside the graph container bounds so it never clips or overrides the border.
+
 ## [1.9.7] - 2026-12-19
 
 ### Fixed
