@@ -1,0 +1,260 @@
+"""Lifecycle manager for v2 Target probing, sample ingestion, rollups, and state evaluation."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.database import session_scope
+from app.models import ProbeSample, ProbeWorker, Target, TargetHealthEvent, TargetState
+from app.monitor.alerts import AlertEvaluator
+from app.monitor.ingest import IngestionWriter
+from app.monitor.leases import LOCAL_WORKER_ID, LeaseManager
+from app.monitor.probe_assembly import load_probe_targets
+from app.monitor.probe_scheduler import ProbeScheduler
+from app.monitor.probe_worker import LocalProbeWorker, ProbeOutcome
+from app.network.probes import HostProbe, ProbeExecutor
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_EVAL_INTERVAL_SECONDS = 2.0
+DEFAULT_FALLBACK_DOWN_STREAK = 3
+
+
+class TargetProbeRunner:
+    """Runs v2 Target probes, writes samples/rollups, and keeps TargetState up to date."""
+
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        probe: HostProbe | None = None,
+        eval_interval_seconds: float = DEFAULT_EVAL_INTERVAL_SECONDS,
+    ) -> None:
+        self._session_factory = session_factory
+        self._probe: HostProbe = probe if probe is not None else ProbeExecutor()
+        self._eval_interval = eval_interval_seconds
+
+        self._worker_id = LOCAL_WORKER_ID
+        self._scheduler = ProbeScheduler()
+        self._leases = LeaseManager(session_factory, worker_id=self._worker_id)
+        self._writer = IngestionWriter(session_factory, flush_seconds=1.0)
+        self._evaluator = AlertEvaluator()
+        self._worker: LocalProbeWorker | None = None
+
+        self._running = False
+        self._eval_task: asyncio.Task[None] | None = None
+        self._start_lock = asyncio.Lock()
+
+    @property
+    def running(self) -> bool:
+        return self._running
+
+    @property
+    def scheduled_targets(self) -> int:
+        return len(self._scheduler)
+
+    async def _ensure_local_worker(self) -> int:
+        """Ensure an active ProbeWorker row exists and return its id."""
+        now = datetime.now(UTC)
+        async with session_scope(self._session_factory) as session:
+            worker = (
+                await session.execute(select(ProbeWorker).order_by(ProbeWorker.id).limit(1))
+            ).scalar_one_or_none()
+            if worker is None:
+                worker = ProbeWorker(
+                    name="local",
+                    region_or_site="local",
+                    status="active",
+                    last_heartbeat_at=now,
+                )
+                session.add(worker)
+                await session.flush()
+            else:
+                worker.status = "active"
+                worker.last_heartbeat_at = now
+            return worker.id
+
+    async def _on_outcome(self, outcome: ProbeOutcome) -> None:
+        self._writer.enqueue(
+            ProbeOutcome(
+                target=outcome.target,
+                result=outcome.result,
+                started_at=outcome.started_at,
+                finished_at=outcome.finished_at,
+                worker_id=self._worker_id,
+            )
+        )
+
+    async def start(self) -> None:
+        """Start the v2 Target probe worker, ingestion writer, and state evaluator."""
+        async with self._start_lock:
+            if self._running:
+                return
+
+            try:
+                self._worker_id = await self._ensure_local_worker()
+            except Exception as error:
+                logger.warning("target probe worker could not initialize local worker yet: %s", error)
+                return
+
+            self._leases = LeaseManager(self._session_factory, worker_id=self._worker_id)
+            targets = await load_probe_targets(self._session_factory)
+            self._scheduler.set_targets(targets, now=time.monotonic())
+
+            await self._writer.start()
+            self._worker = LocalProbeWorker(
+                scheduler=self._scheduler,
+                leases=self._leases,
+                probe=self._probe,
+                on_result=self._on_outcome,
+            )
+            await self._worker.start()
+            self._running = True
+            self._eval_task = asyncio.create_task(self._eval_loop(), name="target-state-evaluator")
+            logger.info(
+                "target probe runner started with %d target(s) on worker %d",
+                len(targets),
+                self._worker_id,
+            )
+
+    async def stop(self) -> None:
+        """Stop the evaluator, probe worker, and flush the ingestion writer."""
+        async with self._start_lock:
+            if not self._running:
+                return
+            self._running = False
+            if self._eval_task is not None:
+                self._eval_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self._eval_task
+                self._eval_task = None
+            if self._worker is not None:
+                await self._worker.stop()
+                self._worker = None
+            await self._writer.stop()
+
+    async def reload(self) -> int:
+        """Re-read enabled Targets from the database and update the scheduler."""
+        if not self._running:
+            return 0
+        targets = await load_probe_targets(self._session_factory)
+        self._scheduler.set_targets(targets, now=time.monotonic())
+        logger.info("target probe runner reloaded %d target(s)", len(targets))
+        return len(targets)
+
+    async def _eval_loop(self) -> None:
+        while self._running:
+            try:
+                await self.evaluate_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("target state evaluation pass failed")
+            await asyncio.sleep(self._eval_interval)
+
+    async def evaluate_once(self) -> None:
+        """Run alert rules and sync TargetState for targets without active alert rules."""
+        now = datetime.now(UTC)
+        async with session_scope(self._session_factory) as session:
+            worker = await session.get(ProbeWorker, self._worker_id)
+            if worker is not None:
+                worker.last_heartbeat_at = now
+                worker.status = "active"
+
+            report = await self._evaluator.evaluate(session, now=now)
+            if report.rules == 0:
+                await self._sync_states_from_samples(session, now=now)
+
+    async def _sync_states_from_samples(self, session: AsyncSession, *, now: datetime) -> None:
+        """Update TargetState from recent samples when no AlertRules are configured yet."""
+        targets = (
+            (await session.execute(select(Target).where(Target.enabled.is_(True)))).scalars().all()
+        )
+        if not targets:
+            return
+
+        since_10m = now - timedelta(minutes=10)
+        for target in targets:
+            samples = (
+                (
+                    await session.execute(
+                        select(ProbeSample)
+                        .where(
+                            ProbeSample.target_id == target.id,
+                            ProbeSample.worker_id == self._worker_id,
+                            ProbeSample.ts >= since_10m,
+                        )
+                        .order_by(ProbeSample.ts.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if not samples:
+                latest_sample = (
+                    await session.execute(
+                        select(ProbeSample)
+                        .where(
+                            ProbeSample.target_id == target.id,
+                            ProbeSample.worker_id == self._worker_id,
+                        )
+                        .order_by(ProbeSample.ts.desc())
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                if latest_sample is None:
+                    continue
+                samples = [latest_sample]
+
+            loss_streak = 0
+            for sample in reversed(samples):
+                if sample.status == 0:
+                    break
+                loss_streak += 1
+
+            latest = samples[-1]
+            if latest.status == 0:
+                health = "up"
+            elif loss_streak >= DEFAULT_FALLBACK_DOWN_STREAK:
+                health = "down"
+            else:
+                health = "degraded"
+
+            state = await session.get(TargetState, (target.id, self._worker_id))
+            previous = state.health_state if state is not None else "unknown"
+            if state is None:
+                state = TargetState(
+                    target_id=target.id,
+                    worker_id=self._worker_id,
+                    health_state=health,
+                    state_since=now,
+                )
+                session.add(state)
+            elif state.health_state != health:
+                state.health_state = health
+                state.state_since = now
+                session.add(
+                    TargetHealthEvent(
+                        target_id=target.id,
+                        worker_id=self._worker_id,
+                        from_state=previous,
+                        to_state=health,
+                        at=now,
+                        reason="sample-sync",
+                    )
+                )
+
+            state.last_sample_at = latest.ts
+            state.last_rtt_us = latest.rtt_us
+            state.current_loss_streak = loss_streak
+            state.updated_at = now
+
+
+__all__ = ["TargetProbeRunner"]

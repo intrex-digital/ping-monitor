@@ -8,6 +8,7 @@ from typing import cast
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.api.deps import get_current_user
+from app.monitor.target_runner import TargetProbeRunner
 from app.schemas.targets import (
     SeriesPoint,
     SeriesRead,
@@ -65,8 +66,15 @@ async def list_targets(service: TargetService = Depends(get_target_service)) -> 
     ]
 
 
+async def _reload_target_runner(request: Request) -> None:
+    target_runner = cast(TargetProbeRunner | None, getattr(request.app.state, "target_runner", None))
+    if target_runner is not None:
+        await target_runner.reload()
+
+
 @router.post("", response_model=TargetRead, status_code=status.HTTP_201_CREATED)
 async def create_target(
+    request: Request,
     payload: TargetWrite,
     service: TargetService = Depends(get_target_service),
 ) -> TargetRead:
@@ -74,6 +82,7 @@ async def create_target(
         target = await service.create(payload)
     except TargetError as error:
         raise _problem(error) from error
+    await _reload_target_runner(request)
     return TargetRead.model_validate(target)
 
 
@@ -118,6 +127,7 @@ async def get_target(
 
 @router.patch("/{target_id}", response_model=TargetRead, summary="Edit or pause a target")
 async def update_target(
+    request: Request,
     target_id: int,
     payload: TargetUpdate,
     service: TargetService = Depends(get_target_service),
@@ -126,17 +136,21 @@ async def update_target(
         target = await service.update(target_id, payload.model_dump(exclude_unset=True))
     except TargetError as error:
         raise _problem(error) from error
+    await _reload_target_runner(request)
     return TargetRead.model_validate(target)
 
 
 @router.delete("/{target_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Remove a target")
 async def delete_target(
-    target_id: int, service: TargetService = Depends(get_target_service)
+    request: Request,
+    target_id: int,
+    service: TargetService = Depends(get_target_service),
 ) -> None:
     try:
         await service.delete(target_id)
     except TargetError as error:
         raise _problem(error) from error
+    await _reload_target_runner(request)
 
 
 @router.get("/{target_id}/state", response_model=TargetStateRead | None)

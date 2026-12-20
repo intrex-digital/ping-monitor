@@ -35,6 +35,7 @@ from app.core.database import get_session_factory
 from app.core.http_guard import install_middleware
 from app.monitor.live import LiveHub
 from app.monitor.runner import EngineRunner
+from app.monitor.target_runner import TargetProbeRunner
 from app.network.dns import DnsCache
 from app.network.icmp import IcmpPinger
 from app.services.alerts import AlertQueryService
@@ -69,6 +70,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     and `/healthz` reports `degraded` until the database answers.
     """
     runner: EngineRunner | None = getattr(application.state, "runner", None)
+    target_runner: TargetProbeRunner | None = getattr(application.state, "target_runner", None)
     settings_service: SettingsService | None = getattr(application.state, "settings", None)
 
     if runner is None:
@@ -76,6 +78,8 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         return
 
     await runner.start()
+    if target_runner is not None:
+        await target_runner.start()
 
     # The engine starts on its defaults, so the stored settings are applied straight after, which is
     # why a restart keeps the interval and thresholds that were saved.
@@ -108,6 +112,8 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         diagnostics = getattr(application.state, "diagnostics", None)
         if diagnostics is not None:
             await diagnostics.stop()
+        if target_runner is not None:
+            await target_runner.stop()
         await runner.stop()
 
 
@@ -126,6 +132,7 @@ def create_app(
     alert_service: AlertQueryService | None = None,
     diagnostics_service: PathDiagnosticsService | None = None,
     incident_service: IncidentService | None = None,
+    target_runner: TargetProbeRunner | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -151,6 +158,11 @@ def create_app(
     )
     application.state.throttle = throttle if throttle is not None else LoginThrottle()
     application.state.runner = resolved_runner
+    application.state.target_runner = (
+        target_runner
+        if target_runner is not None
+        else (TargetProbeRunner(session_factory) if runner is None else None)
+    )
     application.state.live = hub
     resolved_tools = (
         tools if tools is not None else ToolService(IcmpPinger(), hub=hub, resolver=DnsCache())

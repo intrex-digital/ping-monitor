@@ -2,6 +2,11 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.12] - 2026-12-20
+
+### Added
+- **Live v2 Targets Probing (`target_runner.py`, `main.py`, `targets.py`)**: Wired `TargetProbeRunner` (`LocalProbeWorker`, `ProbeScheduler`, `IngestionWriter`, `RollupBuilder`, and `AlertEvaluator`) into application startup, Target CRUD reload hooks, and monitoring start/stop controls so enabled Targets automatically probe and populate live RTT, packet loss, 1m/1h latency rollups, incidents, and raw samples.
+
 ## [1.9.11] - 2026-12-20
 
 ### Added

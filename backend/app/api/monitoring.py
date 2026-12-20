@@ -400,6 +400,9 @@ async def start_monitoring(
 ) -> EngineStatusRead:
     """Start background pinging if stopped and re-apply stored monitoring settings."""
     await runner.start()
+    target_runner = getattr(request.app.state, "target_runner", None)
+    if target_runner is not None:
+        await target_runner.start()
     try:
         stored = await settings_service.read()
     except Exception as error:
@@ -426,6 +429,9 @@ async def stop_monitoring(
 ) -> EngineStatusRead:
     """Stop background pinging while keeping the web dashboard available."""
     await runner.stop(dispose_db=False)
+    target_runner = getattr(request.app.state, "target_runner", None)
+    if target_runner is not None:
+        await target_runner.stop()
     audit("monitoring.stopped", client=client_key(request), state=runner.state)
     return EngineStatusRead.from_runner(runner)
 
