@@ -47,6 +47,8 @@ class TargetProbeRunner:
         self._writer = IngestionWriter(session_factory, flush_seconds=1.0)
         self._evaluator = AlertEvaluator()
         self._worker: LocalProbeWorker | None = None
+        self._worker_stop: asyncio.Event | None = None
+        self._worker_task: asyncio.Task[None] | None = None
 
         self._running = False
         self._eval_task: asyncio.Task[None] | None = None
@@ -109,13 +111,18 @@ class TargetProbeRunner:
             self._scheduler.set_targets(targets, now=time.monotonic())
 
             await self._writer.start()
+            self._worker_stop = asyncio.Event()
             self._worker = LocalProbeWorker(
                 scheduler=self._scheduler,
                 leases=self._leases,
                 probe=self._probe,
                 on_result=self._on_outcome,
+                worker_id=self._worker_id,
             )
-            await self._worker.start()
+            self._worker_task = asyncio.create_task(
+                self._worker.run(self._worker_stop),
+                name="target-probe-worker",
+            )
             self._running = True
             self._eval_task = asyncio.create_task(self._eval_loop(), name="target-state-evaluator")
             logger.info(
@@ -135,9 +142,14 @@ class TargetProbeRunner:
                 with contextlib.suppress(asyncio.CancelledError):
                     await self._eval_task
                 self._eval_task = None
-            if self._worker is not None:
-                await self._worker.stop()
-                self._worker = None
+            if self._worker_stop is not None:
+                self._worker_stop.set()
+            if self._worker_task is not None:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self._worker_task
+                self._worker_task = None
+            self._worker_stop = None
+            self._worker = None
             await self._writer.stop()
 
     async def reload(self) -> int:

@@ -119,3 +119,21 @@ async def test_reload_updates_scheduler_when_running() -> None:
 
     assert count == 1
     assert runner.scheduled_targets == 1
+
+
+@pytest.mark.asyncio
+async def test_start_and_stop_runs_local_probe_worker_cleanly() -> None:
+    runner = TargetProbeRunner(session_factory=MagicMock(), eval_interval_seconds=60.0)
+    with (
+        patch.object(runner, "_ensure_local_worker", new=AsyncMock(return_value=1)),
+        patch("app.monitor.target_runner.load_probe_targets", new=AsyncMock(return_value=[])),
+        patch.object(runner._writer, "start", new=AsyncMock()),
+        patch.object(runner._writer, "stop", new=AsyncMock()),
+        patch.object(runner, "evaluate_once", new=AsyncMock()),
+    ):
+        await runner.start()
+        assert runner.running is True
+        assert runner._worker_task is not None
+        await runner.stop()
+        assert runner.running is False
+        assert runner._worker_task is None

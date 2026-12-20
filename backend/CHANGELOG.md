@@ -2,6 +2,11 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.13] - 2026-12-20
+
+### Fixed
+- **TargetProbeRunner Startup (`target_runner.py`)**: Fixed `LocalProbeWorker` task launch/shutdown to use `LocalProbeWorker.run(stop_event)` instead of nonexistent `start()`/`stop()` methods, resolving the `AttributeError` during service startup.
+
 ## [1.9.12] - 2026-12-20
 
 ### Added
