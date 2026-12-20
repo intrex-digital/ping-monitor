@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
+import { ChevronDown, Search } from 'lucide-react'
 
 import { Button, Dialog, Input } from '@/components'
 import { useHosts } from '@/features/hosts/useHosts'
 import { ApiError } from '@/services/api'
+import type { Host } from '@/types/host'
 import type { Target, TargetInput, TargetProtocol } from '@/types/target'
 
 import { useCreateTarget, useTargets, useUpdateTarget } from './useTargets'
@@ -37,29 +39,80 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
     JSON.stringify(target?.alert_overrides_json ?? {}, null, 2),
   )
   const [enabled, setEnabled] = useState(target?.enabled ?? true)
-  const [selectedConsoleHostId, setSelectedConsoleHostId] = useState<string>('')
+  const [selectedConsoleHostIds, setSelectedConsoleHostIds] = useState<readonly number[]>([])
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickerSearch, setPickerSearch] = useState('')
+  const [submittingBatch, setSubmittingBatch] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const consoleHosts = useHosts()
   const existingTargets = useTargets()
   const createTarget = useCreateTarget()
   const updateTarget = useUpdateTarget()
-  const saving = createTarget.isPending || updateTarget.isPending
+  const saving = submittingBatch || createTarget.isPending || updateTarget.isPending
 
-  const existingTargetHosts = new Set(
-    (existingTargets.data ?? []).map((item) => item.host_or_ip.toLowerCase()),
+  const existingTargetHosts = useMemo(
+    () => new Set((existingTargets.data ?? []).map((item) => item.host_or_ip.toLowerCase())),
+    [existingTargets.data],
   )
 
-  function handleSelectConsoleHost(hostIdValue: string) {
-    setSelectedConsoleHostId(hostIdValue)
-    if (!hostIdValue) return
-    const chosen = (consoleHosts.data ?? []).find((item) => String(item.id) === hostIdValue)
-    if (!chosen) return
-    setName(chosen.name)
-    setHost(chosen.address)
-    if (chosen.group_name && !site.trim()) {
-      setSite(chosen.group_name)
+  const allConsoleHosts = useMemo(() => consoleHosts.data ?? [], [consoleHosts.data])
+  const selectedHosts: readonly Host[] = useMemo(
+    () => allConsoleHosts.filter((item) => selectedConsoleHostIds.includes(item.id)),
+    [allConsoleHosts, selectedConsoleHostIds],
+  )
+  const isMultiSelect = target === null && selectedHosts.length > 1
+
+  const filteredConsoleHosts = useMemo(() => {
+    const q = pickerSearch.trim().toLowerCase()
+    if (!q) return allConsoleHosts
+    return allConsoleHosts.filter((item) =>
+      [item.name, item.address, item.group_name ?? ''].join(' ').toLowerCase().includes(q),
+    )
+  }, [allConsoleHosts, pickerSearch])
+
+  function applySelection(nextIds: readonly number[]) {
+    setSelectedConsoleHostIds(nextIds)
+    if (nextIds.length === 1) {
+      const chosen = allConsoleHosts.find((item) => item.id === nextIds[0])
+      if (chosen) {
+        setName(chosen.name)
+        setHost(chosen.address)
+        if (chosen.group_name && !site.trim()) {
+          setSite(chosen.group_name)
+        }
+      }
+    } else if (selectedConsoleHostIds.length === 1) {
+      const previous = allConsoleHosts.find((item) => item.id === selectedConsoleHostIds[0])
+      if (nextIds.length === 0) {
+        setName('')
+        setHost('')
+      }
+      if (previous?.group_name && site === previous.group_name) {
+        setSite('')
+      }
     }
+  }
+
+  function toggleConsoleHost(hostId: number) {
+    const exists = selectedConsoleHostIds.includes(hostId)
+    const nextIds = exists
+      ? selectedConsoleHostIds.filter((id) => id !== hostId)
+      : [...selectedConsoleHostIds, hostId]
+    applySelection(nextIds)
+  }
+
+  function selectAllAvailable() {
+    const available = allConsoleHosts
+      .filter((item) => !existingTargetHosts.has(item.address.toLowerCase()))
+      .map((item) => item.id)
+    applySelection(
+      available.length > 0 ? available : allConsoleHosts.map((item) => item.id),
+    )
+  }
+
+  function clearSelection() {
+    applySelection([])
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -76,15 +129,12 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
       return
     }
 
-    const input: TargetInput = {
-      name: name.trim(),
-      host_or_ip: host.trim(),
+    const baseFields = {
       protocol,
       port: protocol === 'icmp' ? null : Number(port),
       interval_ms: Number(interval),
       timeout_ms: Number(timeout),
       payload_bytes: Number(payload),
-      site: site.trim() || null,
       subnet: subnet.trim() || null,
       tags_json: parsedTags,
       df_flag: dfFlag,
@@ -93,6 +143,41 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
       auto_trace_profile: profile,
       alert_overrides_json: parsedOverrides,
       enabled,
+    }
+
+    if (isMultiSelect) {
+      setSubmittingBatch(true)
+      let remainingIds = [...selectedConsoleHostIds]
+      try {
+        for (const chosen of selectedHosts) {
+          const input: TargetInput = {
+            ...baseFields,
+            name: chosen.name.trim(),
+            host_or_ip: chosen.address.trim(),
+            site: site.trim() || chosen.group_name || null,
+          }
+          await createTarget.mutateAsync(input)
+          remainingIds = remainingIds.filter((id) => id !== chosen.id)
+        }
+        onClose()
+      } catch (caught) {
+        if (remainingIds.length < selectedConsoleHostIds.length) {
+          setSelectedConsoleHostIds(remainingIds)
+        }
+        const failedHost = allConsoleHosts.find((item) => item.id === remainingIds[0])
+        const reason = caught instanceof ApiError ? caught.message : 'Could not save the target.'
+        setError(failedHost ? `Failed on "${failedHost.name}": ${reason}` : reason)
+      } finally {
+        setSubmittingBatch(false)
+      }
+      return
+    }
+
+    const input: TargetInput = {
+      ...baseFields,
+      name: name.trim(),
+      host_or_ip: host.trim(),
+      site: site.trim() || null,
     }
 
     try {
@@ -107,6 +192,21 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
     }
   }
 
+  const canSubmit = isMultiSelect || (name.trim() !== '' && host.trim() !== '')
+  const submitLabel =
+    target !== null
+      ? 'Save changes'
+      : isMultiSelect
+        ? `Add ${String(selectedHosts.length)} targets`
+        : 'Add target'
+
+  const pickerSummary =
+    selectedHosts.length === 0
+      ? 'Enter manually or choose Console devices...'
+      : selectedHosts.length === 1
+        ? `${selectedHosts[0]?.name ?? ''} (${selectedHosts[0]?.address ?? ''})`
+        : `${String(selectedHosts.length)} Console devices selected`
+
   return (
     <Dialog
       open
@@ -117,8 +217,8 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" form="target-form" isLoading={saving} disabled={!name || !host}>
-            {target === null ? 'Add target' : 'Save changes'}
+          <Button type="submit" form="target-form" isLoading={saving} disabled={!canSubmit}>
+            {submitLabel}
           </Button>
         </>
       }
@@ -131,35 +231,130 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
         ) : null}
 
         {target === null ? (
-          <label className="flex flex-col gap-1 text-label font-medium text-ink">
-            Pick from Console device list (optional)
-            <select
-              className={SELECT}
-              value={selectedConsoleHostId}
-              onChange={(event) => handleSelectConsoleHost(event.target.value)}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-label font-medium text-ink">
+              Pick from Console device list (optional)
+            </span>
+            <button
+              type="button"
+              aria-label="Pick from Console device list (optional)"
+              aria-expanded={pickerOpen}
+              onClick={() => setPickerOpen((prev) => !prev)}
+              className="flex h-9 w-full items-center justify-between gap-2 rounded-control border border-border bg-surface px-3 text-left text-body text-ink hover:border-primary focus:border-primary focus:outline-none"
             >
-              <option value="">Enter manually or choose a Console device...</option>
-              {(consoleHosts.data ?? []).map((item) => {
-                const alreadyAdded = existingTargetHosts.has(item.address.toLowerCase())
-                return (
-                  <option key={item.id} value={String(item.id)}>
-                    {item.name} ({item.address})
-                    {item.group_name ? ` [${item.group_name}]` : ''}
-                    {alreadyAdded ? ' — already in Targets' : ''}
-                  </option>
-                )
-              })}
-            </select>
-          </label>
+              <span className="truncate">{pickerSummary}</span>
+              <ChevronDown
+                aria-hidden="true"
+                className={`size-4 shrink-0 text-muted transition-transform ${
+                  pickerOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {pickerOpen ? (
+              <div className="flex flex-col gap-2 rounded-control border border-border bg-background/60 p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="relative flex flex-1 items-center">
+                    <Search
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-2.5 size-3.5 text-muted"
+                    />
+                    <input
+                      type="search"
+                      aria-label="Filter Console devices"
+                      placeholder="Filter Console devices..."
+                      value={pickerSearch}
+                      onChange={(event) => setPickerSearch(event.target.value)}
+                      className="h-8 w-full rounded-control border border-border bg-surface pl-8 pr-2.5 text-label text-ink"
+                    />
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={selectAllAvailable}
+                      className="rounded px-2 py-1 text-label font-medium text-primary hover:bg-surface"
+                    >
+                      Select all
+                    </button>
+                    {selectedConsoleHostIds.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={clearSelection}
+                        className="rounded px-2 py-1 text-label text-muted hover:bg-surface hover:text-ink"
+                      >
+                        Clear
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {filteredConsoleHosts.length === 0 ? (
+                  <p className="py-2 text-center text-label text-muted">
+                    {allConsoleHosts.length === 0
+                      ? 'No devices in Console yet.'
+                      : 'No Console devices match your filter.'}
+                  </p>
+                ) : (
+                  <div className="flex max-h-44 flex-col gap-1 overflow-y-auto pr-1">
+                    {filteredConsoleHosts.map((item) => {
+                      const checked = selectedConsoleHostIds.includes(item.id)
+                      const alreadyAdded = existingTargetHosts.has(item.address.toLowerCase())
+                      return (
+                        <label
+                          key={item.id}
+                          className={`flex cursor-pointer items-center justify-between gap-2 rounded-control px-2 py-1.5 text-label transition-colors ${
+                            checked ? 'bg-surface font-medium text-ink' : 'hover:bg-surface/70'
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleConsoleHost(item.id)}
+                            />
+                            <span className="truncate">{item.name}</span>
+                            <span className="font-mono text-muted">({item.address})</span>
+                            {item.group_name ? (
+                              <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] text-muted">
+                                {item.group_name}
+                              </span>
+                            ) : null}
+                          </span>
+                          {alreadyAdded ? (
+                            <span className="shrink-0 text-[11px] text-status-warning">
+                              already in Targets
+                            </span>
+                          ) : null}
+                        </label>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </div>
         ) : null}
 
-        <Input label="Description" value={name} onChange={(event) => setName(event.target.value)} />
-        <Input
-          label="Host or IP"
-          value={host}
-          onChange={(event) => setHost(event.target.value)}
-          autoComplete="off"
-        />
+        {isMultiSelect ? (
+          <p className="rounded-control border border-border bg-background/50 px-3 py-2 text-label text-muted">
+            Adding {String(selectedHosts.length)} Console devices using their own names and
+            addresses with the shared protocol, timing, and alert settings below.
+          </p>
+        ) : (
+          <>
+            <Input
+              label="Description"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+            <Input
+              label="Host or IP"
+              value={host}
+              onChange={(event) => setHost(event.target.value)}
+              autoComplete="off"
+            />
+          </>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <label className="flex flex-col gap-1 text-label font-medium text-ink">

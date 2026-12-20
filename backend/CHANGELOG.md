@@ -2,6 +2,11 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.10] - 2026-12-20
+
+### Added
+- **Multi-Select Console Device Picker in `+ Add Target` (`TargetFormDialog.tsx`)**: Upgraded **Pick from Console device list (optional)** to a searchable multi-select checkbox dropdown with **Select all**, **Clear**, and `already in Targets` badges so multiple Console devices can be added to Targets in one submission (`Add N targets`) while inheriting each device's group as `site`.
+
 ## [1.9.9] - 2026-12-20
 
 ### Added
