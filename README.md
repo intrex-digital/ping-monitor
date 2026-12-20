@@ -1,89 +1,59 @@
 # PingMonitor
 
-A compact Windows application that monitors many hosts at once with ICMP ping and shows the
-results in a web dashboard. It installs with its own database and runs in the background as a
-Windows service, so monitoring continues when nobody is signed in.
+**Self-hosted Windows network monitoring, path diagnostics, and lookup suite.**
 
-Version 1 targets **Windows** only.
+PingMonitor runs continuous ICMP monitoring as a native Windows service, stores telemetry in a bundled PostgreSQL 17 database, and serves a real-time HTTPS web console with live WebSocket updates, outage history, incident tracking, and 13 built-in network diagnostic and lookup tools.
 
-## Install it
+---
 
-Download **`PingMonitor-Setup.exe`** from the [latest release](../../releases/latest) and run it as
-administrator. It installs everything it needs â€” the dashboard, the monitor service and a private
-PostgreSQL â€” and asks only for the address to listen on, the port and an administrator password.
+## Key Capabilities
 
-When it finishes, the dashboard is at `https://localhost:59698/` and monitoring runs as a Windows
-service, so it continues with nobody signed in and after a reboot.
+### Real-Time Monitoring & Operations
+- **Live Operator Console (`/console`):** Real-time WebSocket host grid (`UP`, `DOWN`, `PAUSED`, `WAITING`), latency, 10-minute/total loss counters, status duration stopwatch, multi-device **Add host** (`Add more` batch entry), CSV/TSV bulk import (up to 2,000 rows with preview), export, and per-host statistics (`1h`, `24h`, `7d`).
+- **Read-Only Public Status Page (`/`):** Unauthenticated, auto-refreshing status board for wall displays and NOC screens.
+- **Version 2 Targets & Telemetry (`/targets` & `/alerts`):** Multi-protocol target definitions (`ICMP`, `TCP`, `UDP`), per-target intervals/timeouts/DSCP/DF settings, **Pick from Console device list** quick-fill, 1-minute & 1-hour latency rollups (avg / p95), firing incident tracking with acknowledgement, and maintenance/dependency suppression.
+- **Outage Logs (`/logs`):** Filterable open/closed outage timeline with exact timestamps and durations.
+- **Bilingual In-App Manual (`/docs`):** Built-in English and Bangla documentation with printable PDF support.
 
-What the first screens look like, what the installer does, and the known limitations are in
-[docs/RELEASE-NOTES-1.9.4.md](docs/RELEASE-NOTES-1.9.4.md). To use the product, read
-[docs/USER-GUIDE.md](docs/USER-GUIDE.md). To build the installer yourself, see
-[docs/RELEASING.md](docs/RELEASING.md).
+### 13 Integrated Network & Lookup Tools (`/tools`)
+Organized into a dynamic grouped tool switcher with live streaming output, KPI summary cards, recent runs strip, Copy JSON / Export CSV actions, and cross-tool pivots (`IP`, `Ping`, `DNS`, `Graph ASxxxx`):
 
-## Documents
+| Category | Tools | Highlights & Mechanisms |
+|---|---|---|
+| **Connectivity** | **Ping**, **Traceroute**, **Pathping**, **Path diagnostics** | Native Windows `IcmpSendEcho` via `ctypes` (no shell calls), per-hop loss & jitter bars, queued **MTR** (path hash, ASN, probable rate-limit detection), **PMTUD** (DF MTU discovery), and **TCP timing** (SYN-to-SYN-ACK). |
+| **DNS & Mail** | **DNS lookup**, **MX lookup**, **NSLookup** | Wire-format UDP/TCP DNS client supporting `ALL`, `A`, `AAAA`, `MX`, `NS`, `TXT`, `CNAME`, `SOA`, `PTR`, `SRV`, `CAA`; full-packet compression pointer resolution; TTL caching; primary → secondary resolver fallback. |
+| **Address & Routing** | **IP lookup**, **Domain Whois**, **BGP information**, **MAC vendor** | Local scope guard (private IPs never leave the host), **IPinfo.io** Lite & Free JSON, **RDAP / port-43 WHOIS**, offline **GeoIP** & **IEEE OUI** (`MA-L`/`MA-M`/`MA-S`), RouteViews + RIPEstat **Prefixes/Peers** with ASN descriptions, and an interactive **BGP Propagation Graph** (`Graph v4`/`v6`) with hover tooltips. |
+| **Time & Security** | **SNTP time check**, **Port scanner** | Read-only SNTPv4 client across 10 curated NTP pool organizations (`pool.ntp.org`, Google, Cloudflare, Apple, Microsoft, NIST, Meta, Ubuntu, Debian, AWS) or configured server; bounded TCP connect scanner (up to 100 ports). |
 
-Read these before writing code. `RULES.md` applies to everyone, human or AI.
+### Security & Architecture
+- **HTTPS by Default:** Automatically generates and persists a 2048-bit RSA self-signed certificate in `%ProgramData%\PingMonitor\certs` (or loads custom PEM files), with `Strict-Transport-Security` and `Secure` session cookies.
+- **Air-Gapped Safe Defaults:** All external lookups (`DNS`, `MX`, `SNTP pools`, `IPinfo`, `RDAP`, `BGP`, `remote Port Scan`) are disabled by default until explicitly enabled in **Settings → Lookup tools**.
+- **Encrypted Secrets:** Database connection strings and optional IPinfo.io API tokens are encrypted at rest with machine-scope Windows DPAPI.
+- **Zero-Shell Network Layer:** ICMP, DNS, SNTP, WHOIS, and port scanning use bounded sockets and Windows APIs directly—never `cmd.exe`, `ping.exe`, or `nslookup.exe`.
+- **Single-Binary Packaging:** Built with Vite + React 19 + Tailwind CSS + FastAPI + Uvicorn + PostgreSQL 17 + WinSW 2.14.2 into a self-contained installer (`PingMonitor-Setup.exe`).
 
-| File | Answers |
-|---|---|
-| [docs/PRD.md](docs/PRD.md) | What we are building and why |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it works |
-| [docs/DESIGN.md](docs/DESIGN.md) | How it looks and feels |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | Why technical choices were made |
-| [docs/PATH-DIAGNOSTICS.md](docs/PATH-DIAGNOSTICS.md) | MTR/PMTUD/TCP path diagnostics design and safety limits (documentation gate) |
-| [docs/INCIDENT-LIFECYCLE.md](docs/INCIDENT-LIFECYCLE.md) | Canonical incident dedup, escalation and notification outbox (documentation gate) |
-| [docs/PROBE-TELEMETRY-AND-ALERTING.md](docs/PROBE-TELEMETRY-AND-ALERTING.md) | Version 2 probe/rollup/alert design (schema, probes, ingestion, alerts, APIs and maintenance tooling landed; 24h soak/cutover pending) |
-| [docs/RULES.md](docs/RULES.md) | How code is written here |
-| [docs/TASKS.md](docs/TASKS.md) | The work, in dependency order |
-| [docs/MEMORY.md](docs/MEMORY.md) | Current state of the project |
-| [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | How to use the installed product |
-| [docs/GAP-ANALYSIS.md](docs/GAP-ANALYSIS.md) | What was missing before 1.1.0, and what closed it |
+---
 
-## Stack
+## Quick Start (End Users)
 
-Python 3.12 with FastAPI and Uvicorn, React with TypeScript and Vite, Tailwind CSS, PostgreSQL,
-and the Windows ICMP API through `ctypes`. Full stack and rationale: `docs/ARCHITECTURE.md` and
-`docs/DECISIONS.md`.
+1. Download **`PingMonitor-Setup.exe`** from the [latest GitHub release](../../releases/latest).
+2. Right-click and choose **Run as administrator**.
+3. Choose the bind address (`0.0.0.0` for LAN access or `127.0.0.1` for local-only), web port (`59698` default), and an administrator password ($\ge 12$ characters).
+4. Open **`https://localhost:59698/`** and sign in.
 
-## Requirements for development
+The installer configures two automatic `LocalService` Windows services—`PingMonitor` and `PingMonitorDatabase`—so monitoring continues without anyone signed in and across reboots. See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [docs/RELEASING.md](docs/RELEASING.md) for upgrade, backup, and clean-VM checklists.
 
+---
+
+## Development Setup
+
+### Prerequisites
 | Tool | Version | Notes |
 |---|---|---|
-| Python | 3.12 (64-bit) | The `py` launcher also lists a 32-bit 3.15; use the 64-bit 3.12 interpreter explicitly |
-| Node.js | 22 or later | Node.js is needed to build the UI only |
-| npm | 11 or later | Ships with Node.js |
-| PostgreSQL | 17 | Development runs a portable instance on `127.0.0.1:15432`; the installed product uses a bundled service |
-
-## Layout
-
-```
-backend/
-  app/
-    api/            # routes and WebSocket
-    services/       # business logic
-    repositories/   # database queries
-    monitor/        # scheduler, state tracker, writer
-    network/        # ICMP, traceroute, DNS
-    models/         # database models
-    schemas/        # request and response types
-    core/           # config, security, logging
-    main.py
-  migrations/       # Alembic
-  tests/
-frontend/
-  src/
-    app/            # routing and providers
-    components/     # reusable UI
-    features/       # auth, dashboard, hosts, import, logs, tools
-    services/       # API and WebSocket clients
-    lib/
-    types/
-    utils/
-installer/          # Inno Setup, service definitions, scripts
-docs/
-```
-
-## Development setup
+| **Python** | 3.12 (64-bit) | Use the 64-bit Python 3.12 interpreter for `backend\.venv`. |
+| **Node.js & npm** | Node 22+ / npm 11+ | Required to build and test the React frontend. |
+| **PostgreSQL** | 17 | Local portable instance on `127.0.0.1:15432` for dev/integration tests. |
+| **Inno Setup** | 6.x | Required only when compiling `PingMonitor-Setup.exe`. |
 
 ### Backend
 
@@ -93,141 +63,104 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
-Run the checks:
+Run checks and start the API server:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m mypy .
-```
 
-Run the API locally:
-
-```powershell
+# Local dev server
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
-### The administrator account
-
-The dashboard is behind a login. Create the account, or reset its password, from the backend folder:
+Create or reset the administrator password in development:
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.create_admin
 ```
 
-There is one account, named `admin`, and the login form asks only for the password. Everything under
-`/api` needs a session except signing in.
-
 ### Frontend
 
 ```powershell
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Run the checks:
+Run checks and build:
 
 ```powershell
 npm run lint
 npm run typecheck
-npm run test
+npm test
 npm run build
 ```
 
-### Database
-
-Development uses a portable PostgreSQL 17 in `%LOCALAPPDATA%\PingMonitorDev`, listening on
-`127.0.0.1:15432`, so nothing has to be installed as a Windows service. Start and stop it with:
+### Building the Release Installer
 
 ```powershell
-$dev = Join-Path $env:LOCALAPPDATA 'PingMonitorDev'
-& "$dev\pgsql\bin\pg_ctl.exe" -D "$dev\pgdata" -l "$dev\postgres.log" -o '-p 15432 -c listen_addresses=127.0.0.1' start
-& "$dev\pgsql\bin\pg_ctl.exe" -D "$dev\pgdata" stop
+powershell -ExecutionPolicy Bypass -File installer/scripts/build-installer.ps1
 ```
 
-The development role, password and database are all `pingmonitor`, on loopback only. Point the
-application somewhere else with `PINGMONITOR_DATABASE_URL`:
+Produces `installer/output/PingMonitor-Setup.exe` (bundles the Vite UI, PyInstaller backend, PostgreSQL 17 `bin`/`lib`/`share`, WinSW, and Visual C++ x64 redistributable).
 
-```powershell
-$env:PINGMONITOR_DATABASE_URL = 'postgresql+asyncpg://user:password@host:5432/database'
+---
+
+## Repository Layout
+
+```text
+backend/
+  app/
+    api/            # FastAPI routes & WebSocket (/api/tools, /api/hosts, /api/targets, ...)
+    core/           # Config, DPAPI credentials, TLS, security, database, audit logging
+    models/         # SQLAlchemy 2.x models (hosts, targets, telemetry, alerting, diagnostics)
+    monitor/        # Probe engine, scheduler, state tracker, rollups, writer, live hub
+    network/        # Windows ctypes ICMP, DNS RR wire client, SNTPv4, BGP, RDAP, IPinfo, OUI
+    repositories/   # Async database access layer
+    services/       # Business logic, lookup policy/rate-limiter, tool runners
+  migrations/       # Alembic schema migrations
+  scripts/          # Admin CLI, OUI/GeoIP builders, QA smoke & load tests
+  tests/            # Unit, API, monitor, network, and PostgreSQL integration tests
+frontend/
+  src/
+    app/            # Router, TopBar, AppLayout, session expiry guard
+    components/     # Design-system primitives (Button, Card, Dialog, Input, Table, Badge)
+    features/       # auth, dashboard, targets, alerts, history, tools, docs, settings, public
+    services/       # Typed API & WebSocket clients
+    types/          # TypeScript domain models
+installer/
+  scripts/          # PowerShell service, database, port/address, and release build scripts
+  services/         # WinSW service definition & binary downloader
+  pingmonitor.iss   # Inno Setup 6 installer script
+docs/               # Architecture, PRD, security, user guide, release notes, QA reports
 ```
 
-Migrations live in `backend/migrations` and are the only way the schema changes:
+---
 
-```powershell
-cd backend
-.\.venv\Scripts\python.exe -m alembic upgrade head
-.\.venv\Scripts\python.exe -m alembic check
-```
+## Operations & Service Commands
 
-The tests marked `integration` use a separate database, `pingmonitor_test`, and run the real
-migrations against it. Override it with `PINGMONITOR_TEST_DATABASE_URL`; when no database is
-reachable those tests skip instead of failing.
+| Task | Command (elevated PowerShell) |
+|---|---|
+| Check services | `Get-Service PingMonitor, PingMonitorDatabase` |
+| Readiness probe | `Invoke-RestMethod https://127.0.0.1:59698/healthz` |
+| Tail service logs | `Get-Content "$env:ProgramData\PingMonitor\logs\service.log" -Tail 40` |
+| Backup database | `& "$env:ProgramFiles\PingMonitor\PingMonitor\PingMonitor.exe" --backup-database --pg-dump "$env:ProgramFiles\PingMonitor\PostgreSQL\bin\pg_dump.exe" --output "D:\backups\pingmonitor.dump"` |
+| Reset admin password | `& "$env:ProgramFiles\PingMonitor\PingMonitor\PingMonitor.exe" --set-admin-password --password-file C:\temp\new-password.txt` |
 
-### Network layer checks
+---
 
-```powershell
-cd backend
-python -m scripts.ping 127.0.0.1 8.8.8.8 --timeout 1000
-python -m scripts.benchmark_ping --hosts 500 --workers 256 --timeout 1000
-```
+## Documentation Index
 
-`scripts.ping` is the quickest way to confirm a machine is allowed to send ICMP at all.
-Unit tests never send packets; the tests that do are marked and run with `pytest -m live`.
-
-## Windows services
-
-The supported installation path is the installer. Under it, the application is the packaged app
-wrapped by WinSW so Windows can run it as `LocalService` with nobody signed in. The database is a
-second WinSW service running the bundled PostgreSQL as the same account, and the application service
-depends on it.
-
-The scripts the installer calls can also be run by hand, in this order, from an elevated shell:
-
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-
-# 1. Build the application folder (no administrator needed)
-.\installer\scripts\build-app.ps1
-
-# 2. Copy it to Program Files and create the database (administrator)
-.\installer\scripts\init-database.ps1 -BinDir "$env:ProgramFiles\PingMonitor\PostgreSQL\bin"
-
-# 3. Register and start the service (administrator)
-.\installer\scripts\install-service.ps1 -Port 59698 -HostAddress 127.0.0.1
-
-# 4. Check both services and the readiness probe
-Get-Service PingMonitor, PingMonitorDatabase
-Invoke-RestMethod http://127.0.0.1:59698/healthz
-Get-Content "$env:ProgramData\PingMonitor\logs\service.log" -Tail 20
-
-# 5. Remove them
-.\installer\scripts\uninstall-service.ps1
-```
-
-`/healthz` answers only from the machine itself and reports whether the database and the engine are
-up. It is what `install-service.ps1` waits for before it reports success.
-
-`get-winsw.ps1` downloads the service wrapper on demand; the download is pinned to WinSW 2.14.2 by
-version and SHA256.
-
-## Continuous integration
-
-`.github/workflows/ci.yml` runs on every push and pull request:
-
-- backend lint, types and the full test suite against PostgreSQL;
-- frontend format, lint, types, tests and a production build;
-- an end-to-end run of `backend/scripts/qa_smoke.py` against a started application;
-- an advisory dependency audit (`pip-audit`, `npm audit`).
-
-## Workflow
-
-Work one task at a time from `docs/TASKS.md`, directly on `main`, and commit with the task ID:
-
-```
-Pick the next task -> Implement -> Test -> Review -> Mark complete -> Next task
-```
-
-Update `docs/MEMORY.md` when a task finishes.
+| Document | Topic |
+|---|---|
+| [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | Installation, UI screens, tools, backup/restore, and troubleshooting |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, process model, and data flow |
+| [docs/LOOKUP-TOOLS.md](docs/LOOKUP-TOOLS.md) | Lookup tools design, egress controls, and caching |
+| [docs/PATH-DIAGNOSTICS.md](docs/PATH-DIAGNOSTICS.md) | MTR, PMTUD, and TCP timing design and bounds |
+| [docs/PROBE-TELEMETRY-AND-ALERTING.md](docs/PROBE-TELEMETRY-AND-ALERTING.md) | Version 2 multi-protocol probing, rollups, and alerting |
+| [docs/INCIDENT-LIFECYCLE.md](docs/INCIDENT-LIFECYCLE.md) | Deterministic incident deduplication, suppression, and outbox |
+| [docs/SECURITY.md](docs/SECURITY.md) | Threat model, DPAPI encryption, TLS, and input validation |
+| [docs/RELEASING.md](docs/RELEASING.md) | Release build pipeline and clean-VM verification checklist |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture Decision Records (`ADR-001` through `ADR-051+`) |

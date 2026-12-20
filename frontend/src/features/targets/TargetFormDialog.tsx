@@ -1,11 +1,12 @@
-﻿import { useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { Button, Dialog, Input } from '@/components'
+import { useHosts } from '@/features/hosts/useHosts'
 import { ApiError } from '@/services/api'
 import type { Target, TargetInput, TargetProtocol } from '@/types/target'
 
-import { useCreateTarget, useUpdateTarget } from './useTargets'
+import { useCreateTarget, useTargets, useUpdateTarget } from './useTargets'
 
 interface TargetFormDialogProps {
   target: Target | null
@@ -36,11 +37,30 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
     JSON.stringify(target?.alert_overrides_json ?? {}, null, 2),
   )
   const [enabled, setEnabled] = useState(target?.enabled ?? true)
+  const [selectedConsoleHostId, setSelectedConsoleHostId] = useState<string>('')
   const [error, setError] = useState<string | null>(null)
 
+  const consoleHosts = useHosts()
+  const existingTargets = useTargets()
   const createTarget = useCreateTarget()
   const updateTarget = useUpdateTarget()
   const saving = createTarget.isPending || updateTarget.isPending
+
+  const existingTargetHosts = new Set(
+    (existingTargets.data ?? []).map((item) => item.host_or_ip.toLowerCase()),
+  )
+
+  function handleSelectConsoleHost(hostIdValue: string) {
+    setSelectedConsoleHostId(hostIdValue)
+    if (!hostIdValue) return
+    const chosen = (consoleHosts.data ?? []).find((item) => String(item.id) === hostIdValue)
+    if (!chosen) return
+    setName(chosen.name)
+    setHost(chosen.address)
+    if (chosen.group_name && !site.trim()) {
+      setSite(chosen.group_name)
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -108,6 +128,29 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
           <p role="alert" className="text-label text-status-down">
             {error}
           </p>
+        ) : null}
+
+        {target === null ? (
+          <label className="flex flex-col gap-1 text-label font-medium text-ink">
+            Pick from Console device list (optional)
+            <select
+              className={SELECT}
+              value={selectedConsoleHostId}
+              onChange={(event) => handleSelectConsoleHost(event.target.value)}
+            >
+              <option value="">Enter manually or choose a Console device...</option>
+              {(consoleHosts.data ?? []).map((item) => {
+                const alreadyAdded = existingTargetHosts.has(item.address.toLowerCase())
+                return (
+                  <option key={item.id} value={String(item.id)}>
+                    {item.name} ({item.address})
+                    {item.group_name ? ` [${item.group_name}]` : ''}
+                    {alreadyAdded ? ' — already in Targets' : ''}
+                  </option>
+                )
+              })}
+            </select>
+          </label>
         ) : null}
 
         <Input label="Description" value={name} onChange={(event) => setName(event.target.value)} />

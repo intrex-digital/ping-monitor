@@ -2,6 +2,15 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.9] - 2026-12-20
+
+### Added
+- **Multi-Device `+ Add Host` (`HostFormDialog.tsx`)**: Added an **Add more** button to queue multiple device entries in a single submission (`Add N hosts`), with per-entry **Remove** controls.
+- **Console Device Picker in `+ Add Target` (`TargetFormDialog.tsx`)**: Added **Pick from Console device list (optional)** to auto-fill `Description`, `Host or IP`, and `Site` from existing Console hosts.
+
+### Improved
+- **Documentation & README (`content.ts`, `USER-GUIDE.md`, `README.md`)**: Updated the bilingual in-app `/docs` manual (`EN`/`BN`), `docs/USER-GUIDE.md`, and `README.md` to cover all 13 network & lookup tools, HTTPS default, top-bar service toggle, Console/Targets workflows, and Settings.
+
 ## [1.9.8] - 2026-12-19
 
 ### Fixed

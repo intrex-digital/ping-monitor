@@ -241,4 +241,47 @@ describe('DashboardPage', () => {
 
     expect(await screen.findByText('No hosts yet. Add one, or import a list.')).toBeInTheDocument()
   })
+
+  it('allows adding multiple devices at once via Add more in the Add host dialog', async () => {
+    createHostMock.mockResolvedValue({
+      id: 10,
+      name: 'Device A',
+      address: '10.0.0.10',
+      group_name: null,
+      notes: null,
+      enabled: true,
+      created_at: '2026-12-20T10:00:00Z',
+      updated_at: '2026-12-20T10:00:00Z',
+    })
+    renderDashboard()
+    await screen.findByText('Google DNS')
+
+    await userEvent.click(screen.getByRole('button', { name: /Add host/i }))
+    await userEvent.click(screen.getByRole('button', { name: /Add more/i }))
+
+    const descInputs = screen.getAllByLabelText('Description')
+    const hostInputs = screen.getAllByLabelText('Host')
+    expect(descInputs).toHaveLength(2)
+
+    await userEvent.type(descInputs[0]!, 'Device A')
+    await userEvent.type(hostInputs[0]!, '10.0.0.10')
+    await userEvent.type(descInputs[1]!, 'Device B')
+    await userEvent.type(hostInputs[1]!, '10.0.0.11')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add 2 hosts' }))
+
+    expect(createHostMock).toHaveBeenCalledTimes(2)
+    expect(createHostMock.mock.calls[0]?.[0]).toEqual({
+      name: 'Device A',
+      address: '10.0.0.10',
+      group_name: null,
+      notes: null,
+    })
+    expect(createHostMock.mock.calls[1]?.[0]).toEqual({
+      name: 'Device B',
+      address: '10.0.0.11',
+      group_name: null,
+      notes: null,
+    })
+  })
 })

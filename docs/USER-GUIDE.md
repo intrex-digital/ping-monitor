@@ -1,154 +1,101 @@
 # PingMonitor User Guide
 
-This is how to install and use PingMonitor 1.1.0. For what it does and why, see `PRD.md`; for how it
-works inside, see `ARCHITECTURE.md`.
+This guide covers how to install, configure, and operate **PingMonitor** (`1.9.x`). For product goals see [PRD.md](PRD.md); for internal architecture see [ARCHITECTURE.md](ARCHITECTURE.md); for lookup tool security boundaries see [LOOKUP-TOOLS.md](LOOKUP-TOOLS.md).
 
 ## Install
 
 1. Run **PingMonitor-Setup.exe** as administrator.
-   Windows SmartScreen warns because the file is not code-signed yet: choose **More info**, then
-   **Run anyway**.
+   Windows SmartScreen may warn because the installer is not code-signed yet: choose **More info**, then **Run anyway**.
 2. Choose the address the dashboard should listen on:
-   - `0.0.0.0` — every network interface, so other machines can open the dashboard.
+   - `0.0.0.0` — every network interface, so other machines on the LAN can open the dashboard.
    - `127.0.0.1` — this computer only.
-   - one of this machine's own IPv4 addresses — that address from the network, and `localhost` on this
-     machine.
+   - one of this machine's own IPv4 addresses — reachable on that address from the network, and `localhost` locally.
 
-   A typo or an address that belongs to another machine is refused before anything is installed.
-3. Choose the port. The default is **59698**; setup refuses a port that is already in use.
-4. Choose an administrator password of at least 12 characters and write it down. There is no way back
-   into the dashboard without it; the reset script runs on the host machine only.
-5. Finish, then open **PingMonitor** from the desktop or the Start menu, or browse to
-   `http://localhost:59698/`.
+   A typo or an address that does not belong to this machine is refused before anything is installed.
+3. Choose the web port. The default is **59698**; setup refuses a port that is already in use.
+4. Choose an administrator password of at least 12 characters and write it down. There is no way back into the dashboard without it; the reset command runs on the host machine only.
+5. Finish, then open **PingMonitor** from the desktop or Start menu, or browse to `https://localhost:59698/`.
 
-Setup creates the database, its credentials and both Windows services, and checks that the dashboard
-reports ready before it finishes. If a step fails, it says which one and shows the last lines of the
-log; nothing is left half-installed.
+Setup creates the private PostgreSQL 17 database, generates a self-signed TLS certificate (`%ProgramData%\PingMonitor\certs`), registers both Windows services (`PingMonitor` and `PingMonitorDatabase`), opens the firewall rule (for non-loopback installs), and verifies `/healthz` reports ready before finishing.
 
-## Sign in
+## Sign in & Top Bar
 
-Enter the administrator password. The session lasts 12 hours; when it expires the page returns to the
-login form on its own. After several wrong passwords the form slows down, then refuses for five
-minutes.
+Enter the administrator password. Sessions last 12 hours; after repeated wrong passwords the login endpoint rate-limits attempts.
 
-## Dashboard
+The top navigation bar provides:
+- **Sections:** `Public`, `Console`, `Targets`, `Alerts`, `Logs`, `Docs`, `Settings`, `Tools`
+- **Theme toggle:** Light / Dark mode
+- **Monitoring Service Toggle:** Live status badge (`Live` / `Service Off` / `Starting` / `Offline`) that lets you start or stop background monitoring without stopping the web UI.
+- **Sign out:** Ends the active session.
 
-The console is one page with no sidebar. The search field and the four buttons — **Add Host**,
-**Import**, **Export**, **Reset All Ping Stats** — sit above the live grid. **Logs**, **Public view**,
-**Settings** and **Tools** are in the top bar; Logs, Settings and Tools are pages, while Add/Edit and
-Import are pop-ups.
+## Console (`/console`)
 
-The landing page at `/` is the public status page. **Go to Console** asks for the password and opens
-the console at `/console`.
+The Console is the primary 1.x operator dashboard backed by the `hosts` table and the live WebSocket channel:
+- **Grid columns:** Description / Host, Status (`UP`, `DOWN`, `PAUSED`, `WAITING`), Latency, Sent / Received / Loss %, Last 10M Sent / Received / Loss %, Status Duration, Time, and Actions (`Edit`, `Delete`, `Reset`).
+- **+ Add Host (`HostFormDialog`):** Add a single device or click **Add more** to queue multiple devices (`Device #1`, `Device #2`, …) and submit them together.
+- **Import:** Upload `.csv` or `.tsv` files (up to 2 MB / 2,000 rows) with `name,address` and optional `group,notes`. Previews valid, duplicate, and invalid rows before writing.
+- **Export / Reset All Ping Stats:** Export the host list or clear counters across all hosts.
+- **Host Detail:** Click any host description for 1h / 24h / 7d statistics, latency charts, and outage history.
 
-The grid shows every host, updated once a second:
+## Targets (`/targets`) & Alerts (`/alerts`)
 
-| Column | Meaning |
-|---|---|
-| Description / Host | The name you gave it and its IPv4 address or hostname |
-| Status | **UP**, **DOWN**, **PAUSED** or **WAITING**, with a coloured dot |
-| Latency | The last reply; `—` when there is none |
-| Sent / Received / Loss % | Totals since the service started or the last reset |
-| Last 10M Sent / Received / Loss % | The same counters for the last ten minutes |
-| Status Duration | How long the displayed state has lasted |
-| Time | When the row was last refreshed |
-| Action | Edit, Delete and Reset |
+**Targets** is the Version 2 target inventory supporting `ICMP`, `TCP`, and `UDP` probes, per-target intervals/timeouts, payload size, DF flag, DSCP, site/subnet/tags, alert profiles (`default`, `clean`, `noisy`), and firing incident counts.
 
-A host that is up but slow or losing packets keeps the **UP** word and turns amber.
+- **+ Add Target (`TargetFormDialog`):** Enter target details manually or use **Pick from Console device list** to auto-fill `Description`, `Host or IP`, and `Site` from an existing Console host.
+- **Target Detail:** Click a target name to view live state, 1-minute / 1-hour rollups (Average & p95 RTT), raw samples, and firing incidents.
+- **Path Diagnostics dependency:** Targets created here populate the target selector in **Tools → Path diagnostics** (`MTR`, `PMTUD`, `TCP timing`).
+- **Note on 1.x/2.0 runtime:** The 1.1.x background engine still pings the Console `hosts` list until the v2 runtime cutover; use Console for active background ICMP monitoring and Targets for v2 staging, rollups, and Path diagnostics.
 
-The dot and the word at the top right say whether the live channel is connected. If it says
-**Offline**, the values are old; the connection retries by itself and a banner shows the last data.
+**Alerts (`/alerts`)** lists deduplicated `AlertIncident` records with `State` (`Firing`, `Resolved`, `All`), `Severity` (`Critical`, `Warning`), suppression status, and an **Acknowledge** action that pauses automatic escalation.
 
-Below 768 pixels wide the grid becomes a list of cards.
+## Logs (`/logs`) & Public View (`/`)
 
-## Host management
+- **Logs (`/logs`):** Lists outage history (`Open` / `Closed`) with Host and State filters, timestamps, and durations.
+- **Public View (`/` or `/view`):** Read-only status page requiring no login, showing host description, address, status, latency, loss, and duration.
 
-Host add, edit and delete are console-only.
+## Network Tools (`/tools`)
 
-- **Add Host** asks for a description (required) and a host (an IPv4 address or hostname); group and
-  notes are optional.
-- **Edit** changes the details.
-- **Delete** removes the host with its results and outage history after a confirmation that names it.
-- **Reset** clears that host's counters and stored results; the host and its outage log stay.
-- **Reset All Ping Stats** does the same for every host after a confirmation.
+The **Tools** workspace features a grouped tool switcher (sidebar on desktop, tabs on mobile), a **Recent** runs strip, KPI summary cards, **Copy JSON** / **Export CSV** / **Clear** actions, and cross-tool pivot buttons (`IP`, `Ping`, `DNS`, `Graph ASxxxx`).
 
-An invalid address and a duplicate address are both refused, the duplicate with the name of the host
-that already uses it.
+| Category | Tool | Mechanism & Capabilities |
+|---|---|---|
+| **Connectivity** | **Ping** | Bounded ICMP echo (1–20 packets), RTT bar, loss %, min/avg/max, jitter, reply/failure filter. |
+| **Connectivity** | **Traceroute** | ICMP TTL-incrementing path trace (up to 30 hops) with IP lookup pivots. |
+| **Connectivity** | **Pathping** | Multi-probe per-hop statistics (4 probes/hop) showing loss % bar, min/avg/max/last RTT, and jitter. |
+| **Connectivity** | **Path diagnostics** | Queued **MTR** (with path hash, ASN, probable rate-limit detection), **PMTUD** (DF MTU discovery), and **TCP timing** (SYN-to-SYN-ACK) against saved **Targets**. |
+| **DNS & Mail** | **DNS lookup** | Wire-format UDP/TCP client supporting `ALL`, `A`, `AAAA`, `MX`, `NS`, `TXT`, `CNAME`, `SOA`, `PTR`, `SRV`, `CAA`; resolver presets (Configured, System, Cloudflare, Google, Quad9, Custom); secondary fallback; type/text filters. |
+| **DNS & Mail** | **MX lookup** | Direct MX query with full-packet compression pointer resolution, UDP/TCP fallback, TTL cache, and primary → secondary resolver fallback. |
+| **DNS & Mail** | **NSLookup** | Fast IPv4 system resolver lookup with IP and Ping pivots. |
+| **Address & Routing** | **IP lookup** | Local scope classification (private/loopback/link-local never leave the machine), concurrent **IPinfo.io** Lite & Free JSON, **RDAP / port-43 WHOIS**, and offline **GeoIP**. |
+| **Address & Routing** | **Domain Whois** | IANA `dns.json` RDAP bootstrap with bounded port-43 WHOIS fallback; masked registrant fields are labelled explicitly. |
+| **Address & Routing** | **BGP information** | **ASN Info** & **Whois** (RDAP); **Prefix v4/v6** & **Peer v4/v6** (RouteViews JSON + RIPEstat `asn-neighbours` fallback + batched `as-names` descriptions); **Graph v4/v6** interactive SVG adjacency graph (Upstreams, Target, Peers, Downstreams, hover tooltip with ASN + description, role filters, zoom, and `bgp.he.net` link). |
+| **Address & Routing** | **MAC vendor** | Offline IEEE OUI (`MA-L` / `MA-M` / `MA-S`) lookup from the bundled `oui.tsv` registry. |
+| **Time & Security** | **SNTP time check** | Strictly read-only SNTPv4 client. Queries 10 curated NTP pool organizations (`pool.ntp.org`, Google, Cloudflare, Apple, Microsoft, NIST, Meta, Ubuntu, Debian, AWS) in parallel or your configured server, showing `Server`, `Endpoint IP`, `Network Time`, `Local Start Time`, `Local End Time`, `Round Trip Delay`, `Offset`, and `Stratum` (`Fastest` badge). |
+| **Time & Security** | **Port scanner** | Bounded TCP connect scan (up to 100 ports; presets `common`, `web`, `mail`, or custom list) with Open/Closed/Filtered KPIs and filters. Local networks allowed by default; public targets require explicit opt-in. |
 
-## Import from a file
+> **Air-gapped default:** External lookups (`DNS`, `MX`, `SNTP pools`, `IPinfo`, `RDAP`, `BGP`, and `remote Port Scan`) are disabled by default. Enable them in **Settings → Lookup tools**.
 
-**Import** opens a pop-up and accepts a `.csv` or `.tsv` file up to 2 MB and 2,000 rows, with the
-columns `name,address` and optionally `group,notes`. A header row is optional and the column names may
-be `name`/`host`/`hostname` and `address`/`ip`/`ip address`.
+## Settings (`/settings`)
 
-Choosing a file previews it: every row is marked **Will be added**, **Duplicate** or **Invalid**, with
-the reason. Nothing is written until you press **Add N hosts**. A sample file is available from the
-same pop-up. Files saved by Excel as Windows-1252 and tab-separated are read correctly.
-
-## Host detail
-
-Select a host's description on the dashboard. A pop-up shows its state, statistics for a time range
-(1 hour, 24 hours or 7 days), a latency chart and its outage history.
-
-- TX is the number of pings sent and RX the number answered.
-- Success and loss are percentages of TX.
-- Min, average and max are for answered pings only.
-- **No reply is shown as `—`, never as `0 ms`.**
-- The chart covers the whole selected range and marks a bucket with no reply at the bottom.
-
-## Logs
-
-**Logs** is the one separate page. It lists outages: which host, when it went down, when it recovered
-and how long it lasted. An outage still running says **Still down** and its duration counts to now.
-Filter by host, by outcome (All, Still down, Recovered) and by date range (All time, last hour, last 24
-hours, last 7 days). The PingMonitor name in the top bar returns to the console.
-
-## Public view
-
-`http://<machine>:59698/` is the landing page: a read-only status page anyone on the network can open
-without a password. It refreshes every five seconds and shows only the description, host, status,
-latency, loss and status duration. It cannot add, edit, pause or delete a host, reset statistics or read
-the outage log; those stay in the console. **Go to Console** asks for the password when needed.
-`/view` is an alias that redirects to `/`.
-
-## Tools
-
-**Tools** is a page in the top bar that runs a ping or a traceroute on demand.
-
-- **Ping** sends 1 to 20 packets to an address or hostname.
-- **Traceroute** walks up to 30 hops.
-- Output arrives a line at a time; search it or filter to replies or failures.
-- At most four runs happen at once; a further request is refused until one finishes.
-- Neither tool runs a shell command, so text such as `8.8.8.8 & whoami` is rejected as an address.
-
-## Settings
-
-**Settings** is a page in the top bar that changes monitoring without a restart:
-
-- **Interval** — how often each host is pinged, at least 1 second.
-- **Retry** — how often a suspect host is retried, at least 1 second.
-- **Timeout** — how long to wait for a reply.
-- **Failures before Down** — consecutive failures that mark a host down.
-- **Warning above (ms)/(%)** — the latency and loss thresholds for the Warning state.
-
-**Password** changes the administrator password. Every session is signed out afterwards, including
-the one that made the change, and the page returns to the login form.
+Organized into tabbed sections (**All settings**, **Monitoring**, **Lookup tools**, **Service & security**):
+- **Monitoring & Thresholds:** Timing presets (`Fast`, `Balanced`, `Low-noise`), probe interval/retry/timeout/failure threshold, warning thresholds, and live **Estimated time to Down** preview.
+- **Lookup Tools:** Master external lookup switch, RDAP/Domain Whois toggle, Remote port scan toggle, **SNTP time server**, **MX DNS resolver (Primary)**, **MX DNS resolver (Secondary)**, and DPAPI-encrypted **IPinfo.io API token**.
+- **Service & Security:** Start/stop the background monitoring engine and change the administrator password (signs out all sessions).
 
 ## Where the data lives
 
 | What | Where |
 |---|---|
 | Program | `%ProgramFiles%\PingMonitor` |
-| Database, settings, encrypted credentials | `%ProgramData%\PingMonitor` |
-| Logs (rotating, 10 MB x 5) | `%ProgramData%\PingMonitor\logs` |
+| Database, settings, encrypted credentials, TLS certs | `%ProgramData%\PingMonitor` |
+| Logs (rotating, 10 MB × 5) | `%ProgramData%\PingMonitor\logs` |
 | Pre-upgrade database dumps | `%ProgramData%\PingMonitor\backup` |
 
-The database listens only on `127.0.0.1`. Nothing is sent off the machine.
+PostgreSQL listens only on `127.0.0.1`.
 
-## Back up and restore
+## Back up, restore, and password reset
 
-An upgrade takes a dump automatically before it changes anything. To take one by hand, in an elevated
-PowerShell:
+Upgrades automatically dump the database before replacing files. To take a manual backup from an elevated PowerShell:
 
 ```powershell
 & "$env:ProgramFiles\PingMonitor\PingMonitor\PingMonitor.exe" `
@@ -157,72 +104,17 @@ PowerShell:
   --output "D:\backups\pingmonitor.dump"
 ```
 
-The password comes from the encrypted configuration; it is never typed on the command line. Restoring
-is a manual operation for an administrator: stop both services, use `pg_restore` from the bundled
-PostgreSQL against the `pingmonitor` database with the superuser password kept in
-`%ProgramData%\PingMonitor\config`, then start the services again. Keep the dump somewhere other than
-the machine being monitored if the hardware itself is what you are protecting against.
-
-## If something looks wrong
-
-1. **Both services are running.**
-   ```powershell
-   Get-Service PingMonitor, PingMonitorDatabase
-   ```
-2. **The application reports ready.**
-   ```powershell
-   Invoke-RestMethod http://127.0.0.1:59698/healthz
-   ```
-   `status: ready` means the database and the engine are working. `degraded` names the half that is
-   not (`database: false` or `engine: false`).
-3. **Read the log.**
-   ```powershell
-   Get-Content "$env:ProgramData\PingMonitor\logs\service.log" -Tail 40
-   ```
-   Login, page and API failures are there, and host changes, imports and tool runs are recorded under
-   `pingmonitor.audit`.
-4. **Hosts show Down but they are up.** The host may block ICMP. Ping it from this machine with
-   `ping.exe`; if that fails too, the host or a firewall is refusing ICMP, which PingMonitor cannot
-   work around.
-5. **The page says Offline.** The service may have stopped, or the browser lost the network. Check
-   `Get-Service PingMonitor`, then reload.
-
-## Reset the administrator password
-
-On the host machine, in an elevated PowerShell, from the program folder:
+To reset the administrator password from an elevated PowerShell:
 
 ```powershell
-& "$env:ProgramFiles\PingMonitor\PingMonitor\PingMonitor.exe" --set-admin-password --password-file C:\temp\new-password.txt
+& "$env:ProgramFiles\PingMonitor\PingMonitor\PingMonitor.exe" `
+  --set-admin-password `
+  --password-file C:\temp\new-password.txt
 ```
 
-Write the new password to that file first, then delete it. The developer equivalent is
-`python -m scripts.create_admin` from `backend/`.
+## Troubleshooting
 
-## Uninstall
-
-Run **Uninstall PingMonitor** from the Start menu. It removes both services and the firewall rule and
-asks whether to keep the monitoring history and settings. Choose **Yes** to keep them so a later
-install finds them; only an explicit **No** deletes the data.
-
-## Version 1 limits
-
-- One administrator account, Windows only, IPv4 only.
-- Plain HTTP on the local network. Do not expose the port to the internet.
-- The executable is not code-signed, so SmartScreen warns on first run.
-- No email, SMS or chat alerts; no SNMP, TCP or HTTP monitoring.
-- Version 2 (probe samples, rollups, TCP/UDP, workers and rolling-window alert incidents) is designed
-  but not available in 1.1.x; see `docs/PROBE-TELEMETRY-AND-ALERTING.md`.
-
-## The PRD success criteria, checked
-
-| # | Criterion | Where it is met |
-|---|---|---|
-| 1 | Install on Windows without installing a database or packages by hand | Setup bundles PostgreSQL, the runtime and the wrapper |
-| 2 | Open the dashboard and sign in | `http://localhost:59698/`, password form |
-| 3 | Add, edit and remove a host | The console's **Add Host** / **Edit** / **Delete** dialogs |
-| 4 | Import 100 hosts from CSV or TSV in one step | **Import** pop-up, preview then one **Add** action |
-| 5 | See live status and latency for all hosts | **Dashboard**, refreshed every second |
-| 6 | See TX, RX, success and loss for any host | Host detail statistics for 1 h / 24 h / 7 d |
-| 7 | Find when a host went down, recovered and for how long | **Logs**, with host, state and date filters |
-| 8 | Run a ping and a traceroute from the dashboard | **Tools** page |
-| 9 | Restart the computer and find monitoring running | Both services start automatically (checked on a clean VM as a release step) |
+1. **Check Windows services:** `Get-Service PingMonitor, PingMonitorDatabase`
+2. **Check health probe:** `Invoke-RestMethod https://127.0.0.1:59698/healthz` (use `-SkipCertificateCheck` in PowerShell 7 for the self-signed cert).
+3. **Read service logs:** `Get-Content "$env:ProgramData\PingMonitor\logs\service.log" -Tail 40`
+4. **Uninstall:** Run **Uninstall PingMonitor** from the Start menu; choose **Yes** to keep history/settings or **No** to remove all data.
