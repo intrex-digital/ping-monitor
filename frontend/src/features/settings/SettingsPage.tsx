@@ -5,10 +5,13 @@ import {
   Activity,
   Check,
   Clock,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
   Globe,
   Power,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
@@ -19,8 +22,14 @@ import { useNavigate } from 'react-router-dom'
 import { Badge, Button, Card, Input } from '@/components'
 import { ApiError } from '@/services/api'
 import { logout } from '@/services/auth'
-import { fetchMonitoringStatus, startMonitoring, stopMonitoring } from '@/services/monitoring'
-import type { Settings } from '@/types/monitoring'
+import {
+  applySystemUpdate,
+  checkForUpdates,
+  fetchMonitoringStatus,
+  startMonitoring,
+  stopMonitoring,
+} from '@/services/monitoring'
+import type { Settings, UpdateApplyResponse, UpdateCheckResponse } from '@/types/monitoring'
 
 import { useChangePassword, useSaveSettings, useSettings } from './useSettings'
 
@@ -282,6 +291,49 @@ export function SettingsPage() {
     mutationFn: (nextOn: boolean) => (nextOn ? startMonitoring() : stopMonitoring()),
     onSuccess: (updated) => {
       queryClient.setQueryData(['monitoring-status'], updated)
+    },
+  })
+
+  const [updateCheck, setUpdateCheck] = useState<UpdateCheckResponse | null>(null)
+  const [updateApply, setUpdateApply] = useState<UpdateApplyResponse | null>(null)
+  const [updateError, setUpdateError] = useState<string | null>(null)
+
+  const checkUpdatesMutation = useMutation({
+    mutationFn: checkForUpdates,
+    onMutate: () => {
+      setUpdateError(null)
+      setUpdateApply(null)
+    },
+    onSuccess: (result) => {
+      setUpdateCheck(result)
+    },
+    onError: (caught) => {
+      setUpdateError(
+        caught instanceof ApiError ? caught.message : 'Could not check GitHub for updates.',
+      )
+    },
+  })
+
+  const applyUpdateMutation = useMutation({
+    mutationFn: applySystemUpdate,
+    onMutate: () => {
+      setUpdateError(null)
+    },
+    onSuccess: (result) => {
+      setUpdateApply(result)
+      if (result.status === 'download_ready' && result.download_url) {
+        const link = document.createElement('a')
+        link.href = result.download_url
+        link.download = result.installer_filename ?? 'PingMonitor-Setup.exe'
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+      }
+    },
+    onError: (caught) => {
+      setUpdateError(
+        caught instanceof ApiError ? caught.message : 'Could not apply the update from GitHub.',
+      )
     },
   })
 
@@ -891,6 +943,104 @@ export function SettingsPage() {
                 <Power aria-hidden="true" className="size-4" />
                 {serviceRunning ? 'Turn monitoring off' : 'Turn monitoring on'}
               </Button>
+            </Card>
+
+            <Card className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-section-title text-ink">
+                    <RefreshCw aria-hidden="true" className="size-5 text-accent" />
+                    Application Updates
+                  </h2>
+                  <p className="mt-0.5 text-label text-muted">
+                    Check GitHub releases for new versions and pull code or download the latest
+                    installer.
+                  </p>
+                </div>
+                {updateCheck ? (
+                  <Badge tone={updateCheck.update_available ? 'warning' : 'up'}>
+                    {updateCheck.update_available
+                      ? `Update available: v${updateCheck.latest_version}`
+                      : `Up to date (v${updateCheck.current_version})`}
+                  </Badge>
+                ) : null}
+              </div>
+
+              {updateCheck ? (
+                <div className="flex flex-col gap-2 rounded-control border border-border bg-background p-3 text-label">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-muted">
+                      Installed:{' '}
+                      <strong className="font-mono text-ink">
+                        v{updateCheck.current_version}
+                      </strong>{' '}
+                      · Latest:{' '}
+                      <strong className="font-mono text-ink">v{updateCheck.latest_version}</strong>
+                    </span>
+                    <a
+                      href={updateCheck.release_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                    >
+                      {updateCheck.release_name}
+                      <ExternalLink aria-hidden="true" className="size-3.5" />
+                    </a>
+                  </div>
+                  {updateCheck.update_available && updateCheck.release_notes ? (
+                    <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap rounded border border-border bg-surface p-2 font-sans text-label text-ink">
+                      {updateCheck.release_notes}
+                    </pre>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {updateApply ? (
+                <div className="flex flex-col gap-2 rounded-control border border-primary/40 bg-background p-3 text-label">
+                  <p className="font-medium text-ink">{updateApply.message}</p>
+                  {updateApply.download_url ? (
+                    <a
+                      href={updateApply.download_url}
+                      download={updateApply.installer_filename ?? 'PingMonitor-Setup.exe'}
+                      className="inline-flex w-fit items-center gap-1.5 font-medium text-primary hover:underline"
+                    >
+                      <Download aria-hidden="true" className="size-4" />
+                      Download {updateApply.installer_filename ?? 'PingMonitor-Setup.exe'}
+                    </a>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {updateError ? (
+                <p role="alert" className="text-label text-status-down">
+                  {updateError}
+                </p>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  isLoading={checkUpdatesMutation.isPending}
+                  onClick={() => checkUpdatesMutation.mutate()}
+                >
+                  <RefreshCw aria-hidden="true" className="size-4" />
+                  Check for updates
+                </Button>
+                {updateCheck?.update_available ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    isLoading={applyUpdateMutation.isPending}
+                    onClick={() => applyUpdateMutation.mutate()}
+                  >
+                    <Download aria-hidden="true" className="size-4" />
+                    {updateCheck.install_mode === 'source'
+                      ? 'Update from GitHub'
+                      : 'Download & update'}
+                  </Button>
+                ) : null}
+              </div>
             </Card>
 
             <Card>

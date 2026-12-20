@@ -71,6 +71,39 @@ function mockSettingsApi(initial: Settings = BASE_SETTINGS) {
         { status: 200 },
       )
     }
+    if (url.endsWith('/api/system/update')) {
+      return new Response(
+        JSON.stringify({
+          current_version: '1.9.10',
+          latest_version: '1.9.11',
+          update_available: true,
+          install_mode: 'source',
+          release_name: 'PingMonitor v1.9.11',
+          release_url: 'https://github.com/intrex-digital/ping-monitor/releases/tag/v1.9.11',
+          published_at: '2026-12-20T15:00:00Z',
+          release_notes: '- Added auto update check',
+          installer_url: 'https://example.com/PingMonitor-Setup.exe',
+          installer_size_bytes: 123456,
+          checked_at: '2026-12-20T15:05:00Z',
+        }),
+        { status: 200 },
+      )
+    }
+    if (url.endsWith('/api/system/update/apply') && init?.method === 'POST') {
+      return new Response(
+        JSON.stringify({
+          status: 'updated',
+          install_mode: 'source',
+          current_version: '1.9.10',
+          target_version: '1.9.11',
+          message: 'Updated source code from GitHub and rebuilt the web UI for v1.9.11.',
+          restart_required: true,
+          download_url: null,
+          installer_filename: null,
+        }),
+        { status: 200 },
+      )
+    }
     return new Response('{}', { status: 404 })
   })
 }
@@ -152,5 +185,24 @@ describe('SettingsPage', () => {
 
     expect(screen.getByText('Passwords do not match')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Change password' })).toBeDisabled()
+  })
+
+  it('checks GitHub for updates and applies the update from Settings', async () => {
+    mockSettingsApi()
+    const user = userEvent.setup()
+    renderSettings()
+
+    const checkBtn = await screen.findByRole('button', { name: /Check for updates/i })
+    await user.click(checkBtn)
+
+    await screen.findByText('Update available: v1.9.11')
+    expect(screen.getByText('- Added auto update check')).toBeInTheDocument()
+
+    const updateBtn = screen.getByRole('button', { name: /Update from GitHub/i })
+    await user.click(updateBtn)
+
+    await screen.findByText(
+      'Updated source code from GitHub and rebuilt the web UI for v1.9.11.',
+    )
   })
 })

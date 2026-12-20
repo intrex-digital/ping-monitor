@@ -2,6 +2,11 @@
 
 All notable changes to PingMonitor will be documented in this file.
 
+## [1.9.11] - 2026-12-20
+
+### Added
+- **In-App GitHub Update Check & Auto-Update (`updates.py`, `SettingsPage.tsx`)**: Added an **Application Updates** card in **Settings → Service & security** to check GitHub releases (`GET /api/system/update`), pull & rebuild from GitHub in source mode or download/stage `PingMonitor-Setup.exe` in packaged Windows service mode (`POST /api/system/update/apply`, `GET /api/system/update/installer`).
+
 ## [1.9.10] - 2026-12-20
 
 ### Added

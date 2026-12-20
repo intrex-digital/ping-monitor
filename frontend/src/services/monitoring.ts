@@ -7,6 +7,8 @@ import type {
   LogEvent,
   Settings,
   StatisticsRange,
+  UpdateApplyResponse,
+  UpdateCheckResponse,
 } from '@/types/monitoring'
 
 export function fetchStatistics(hostId: number, range: StatisticsRange): Promise<HostStatistics> {
@@ -63,4 +65,12 @@ export function startMonitoring(): Promise<EngineStatus> {
 
 export function stopMonitoring(): Promise<EngineStatus> {
   return request<EngineStatus>('/api/monitoring/stop', { method: 'POST' })
+}
+
+export function checkForUpdates(): Promise<UpdateCheckResponse> {
+  return request<UpdateCheckResponse>('/api/system/update')
+}
+
+export function applySystemUpdate(): Promise<UpdateApplyResponse> {
+  return request<UpdateApplyResponse>('/api/system/update/apply', { method: 'POST' })
 }

@@ -79,3 +79,28 @@ export interface EngineStatus {
   readonly hosts: number
   readonly last_error: string | null
 }
+
+export interface UpdateCheckResponse {
+  readonly current_version: string
+  readonly latest_version: string
+  readonly update_available: boolean
+  readonly install_mode: 'source' | 'packaged'
+  readonly release_name: string
+  readonly release_url: string
+  readonly published_at: string | null
+  readonly release_notes: string
+  readonly installer_url: string | null
+  readonly installer_size_bytes: number | null
+  readonly checked_at: string
+}
+
+export interface UpdateApplyResponse {
+  readonly status: 'up_to_date' | 'updated' | 'download_ready' | 'installing'
+  readonly install_mode: 'source' | 'packaged'
+  readonly current_version: string
+  readonly target_version: string
+  readonly message: string
+  readonly restart_required: boolean
+  readonly download_url: string | null
+  readonly installer_filename: string | null
+}

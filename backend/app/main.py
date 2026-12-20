@@ -49,6 +49,7 @@ from app.services.stats import StatsService
 from app.services.targets import TargetService
 from app.services.throttle import LoginThrottle
 from app.services.tools import ToolService
+from app.services.updates import UpdateService
 from app.version import APP_VERSION
 
 __all__ = ["APP_VERSION", "create_app"]
@@ -192,6 +193,7 @@ def create_app(
         if diagnostics_service is not None
         else PathDiagnosticsService(session_factory)
     )
+    application.state.updates = UpdateService()
 
     application.include_router(auth_router, prefix=API_PREFIX)
     application.include_router(live_router, prefix=API_PREFIX)

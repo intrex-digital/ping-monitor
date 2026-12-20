@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app.api.deps import client_key, get_current_user
@@ -25,6 +26,7 @@ from app.services.history import (
     RangeNotAvailableError,
 )
 from app.services.settings import Settings, SettingsService
+from app.services.updates import UpdateError, UpdateService
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +52,14 @@ def get_settings_service(request: Request) -> SettingsService:
     if service is None:
         raise RuntimeError("the application was built without a settings service")
     return cast(SettingsService, service)
+
+
+def get_update_service(request: Request) -> UpdateService:
+    service = getattr(request.app.state, "updates", None)
+    if service is None:
+        service = UpdateService()
+        request.app.state.updates = service
+    return cast(UpdateService, service)
 
 
 class LatencyPointRead(BaseModel):
@@ -418,6 +428,117 @@ async def stop_monitoring(
     await runner.stop(dispose_db=False)
     audit("monitoring.stopped", client=client_key(request), state=runner.state)
     return EngineStatusRead.from_runner(runner)
+
+
+class UpdateCheckRead(BaseModel):
+    """Latest release comparison against GitHub."""
+
+    current_version: str
+    latest_version: str
+    update_available: bool
+    install_mode: str
+    release_name: str
+    release_url: str
+    published_at: str | None = None
+    release_notes: str
+    installer_url: str | None = None
+    installer_size_bytes: int | None = None
+    checked_at: datetime
+
+
+class UpdateApplyRead(BaseModel):
+    """Outcome of applying or staging a GitHub update."""
+
+    status: str
+    install_mode: str
+    current_version: str
+    target_version: str
+    message: str
+    restart_required: bool = False
+    download_url: str | None = None
+    installer_filename: str | None = None
+
+
+@router.get(
+    "/system/update",
+    response_model=UpdateCheckRead,
+    summary="Check GitHub releases for a newer PingMonitor version",
+)
+async def check_system_update(
+    updates: UpdateService = Depends(get_update_service),
+) -> UpdateCheckRead:
+    """Query GitHub for the latest release and compare it with the running version."""
+    try:
+        result = await updates.check_for_updates()
+    except UpdateError as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
+    return UpdateCheckRead(
+        current_version=result.current_version,
+        latest_version=result.latest_version,
+        update_available=result.update_available,
+        install_mode=result.install_mode,
+        release_name=result.release_name,
+        release_url=result.release_url,
+        published_at=result.published_at,
+        release_notes=result.release_notes,
+        installer_url=result.installer_url,
+        installer_size_bytes=result.installer_size_bytes,
+        checked_at=result.checked_at,
+    )
+
+
+@router.post(
+    "/system/update/apply",
+    response_model=UpdateApplyRead,
+    summary="Pull the latest GitHub code or download the Windows installer",
+)
+async def apply_system_update(
+    request: Request,
+    updates: UpdateService = Depends(get_update_service),
+) -> UpdateApplyRead:
+    """Pull & rebuild in source mode, or download/stage PingMonitor-Setup.exe in packaged mode."""
+    try:
+        result = await updates.apply_update()
+    except UpdateError as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
+    audit(
+        "system.update.apply",
+        client=client_key(request),
+        status=result.status,
+        target_version=result.target_version,
+        install_mode=result.install_mode,
+    )
+    return UpdateApplyRead(
+        status=result.status,
+        install_mode=result.install_mode,
+        current_version=result.current_version,
+        target_version=result.target_version,
+        message=result.message,
+        restart_required=result.restart_required,
+        download_url=result.download_url,
+        installer_filename=result.installer_filename,
+    )
+
+
+@router.get(
+    "/system/update/installer",
+    summary="Download the staged PingMonitor-Setup.exe installer",
+)
+async def download_staged_installer(
+    updates: UpdateService = Depends(get_update_service),
+) -> FileResponse:
+    """Serve the most recently downloaded PingMonitor-Setup.exe from GitHub."""
+    staged = updates.get_staged_installer()
+    if staged is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No downloaded installer is staged yet. Run the update first.",
+        )
+    return FileResponse(
+        path=staged,
+        media_type="application/octet-stream",
+        filename=staged.name,
+    )
 
 
 __all__ = ["RANGES", "router"]
