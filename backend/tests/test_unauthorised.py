@@ -246,6 +246,35 @@ class StubPhase6:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
 
 
+class StubObservability:
+    async def profiles(self) -> list[object]:
+        return []
+
+    async def save_profile(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def delete_profile(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def samples(self, *_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    async def traps(self, *_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    async def syslog_events(self, *_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    async def pattern_rules(self) -> list[object]:
+        return []
+
+    async def create_pattern_rule(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def delete_pattern_rule(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+
 class StubInventory:
     async def groups(self) -> list[object]:
         return []
@@ -316,6 +345,7 @@ def make_app() -> FastAPI:
         inventory_service=StubInventory(),  # type: ignore[arg-type]
         report_service=StubReports(),  # type: ignore[arg-type]
         phase6_service=StubPhase6(),  # type: ignore[arg-type]
+        observability_service=StubObservability(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
 

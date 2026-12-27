@@ -10,6 +10,7 @@ import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { DocsPage } from '@/features/docs/DocsPage'
 import { InventoryPage } from '@/features/inventory/InventoryPage'
 import { LogsPage } from '@/features/history/LogsPage'
+import { ObservabilityPage } from '@/features/observability/ObservabilityPage'
 import { PublicViewPage } from '@/features/public/PublicViewPage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -81,6 +82,14 @@ export function App() {
               element={
                 <Console>
                   <ReportsPage />
+                </Console>
+              }
+            />
+            <Route
+              path="/observability"
+              element={
+                <Console>
+                  <ObservabilityPage />
                 </Console>
               }
             />

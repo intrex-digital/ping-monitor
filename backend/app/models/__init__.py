@@ -17,6 +17,13 @@ from app.models.event import StatusEvent
 from app.models.host import Host
 from app.models.inventory import DeviceGroup, Site, TargetGroupMembership
 from app.models.inventory_phase6 import DiscoveryResult, DiscoveryRun, IpReservation
+from app.models.observability import (
+    ObservabilityPatternRule,
+    SnmpProfile,
+    SnmpSample,
+    SnmpTrap,
+    SyslogEvent,
+)
 from app.models.ping import OUTCOME_VALUES, PingHourly, PingRecord
 from app.models.reports import ReportSchedule
 from app.models.setting import Setting
@@ -51,6 +58,7 @@ __all__ = [
     "IpReservation",
     "MaintenanceWindow",
     "NotificationOutbox",
+    "ObservabilityPatternRule",
     "PingHourly",
     "PingRecord",
     "ProbeLease",
@@ -64,7 +72,11 @@ __all__ = [
     "ServiceCheckRollup",
     "Setting",
     "Site",
+    "SnmpProfile",
+    "SnmpSample",
+    "SnmpTrap",
     "StatusEvent",
+    "SyslogEvent",
     "Target",
     "TargetBaseline",
     "TargetDependency",

@@ -37,7 +37,7 @@ class AlertRule(Base):
     __table_args__ = (
         CheckConstraint(
             "metric IN ('consecutive_timeouts','loss_pct','rtt_p95_us','jitter_us',"
-            "'flap_count_1h','service_check_failure')",
+            "'flap_count_1h','service_check_failure','pattern_match')",
             name="metric",
         ),
         CheckConstraint("group_id IS NULL OR site_id IS NULL", name="scope"),

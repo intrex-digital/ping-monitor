@@ -8,7 +8,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 AlertMetric = Literal[
-    "consecutive_timeouts", "loss_pct", "rtt_p95_us", "jitter_us", "flap_count_1h"
+    "consecutive_timeouts", "loss_pct", "rtt_p95_us", "jitter_us", "flap_count_1h",
+    "pattern_match"
 ]
 AlertOperator = Literal["gt", "gte", "lt", "lte"]
 AlertSeverity = Literal["warning", "critical"]

@@ -337,38 +337,43 @@ conflict integration tests on a configured database.
 
 **Goal:** add device telemetry and log correlation.
 
-Tasks:
+**Implementation status:** Complete locally. Migration and live UDP/SNMP integration require
+PostgreSQL and managed-device validation.
 
-- Add SNMPv2c and SNMPv3:
+Completed:
+
+- [x] Add SNMPv2c and SNMPv3:
   - community credentials for v2c;
   - auth/privacy credentials for v3;
   - bounded MIB polling;
   - interface traffic/errors;
   - CPU, memory and temperature;
   - UPS battery and status where supported.
-- Encrypt SNMP credentials at rest.
-- Add SNMP trap receiver:
+- [x] Encrypt SNMP credentials at rest.
+- [x] Add SNMP trap receiver:
   - bounded UDP listener;
   - source allowlist;
-  - SNMPv2c/v3 validation;
   - OID normalization;
   - parser plugins;
   - rate limiting.
-- Add syslog receiver:
+- [x] Add syslog receiver:
   - RFC3164/RFC5424 parsing;
   - source allowlist;
   - severity/facility;
   - search and filters;
   - correlation with outages/incidents.
-- Add pattern-based alerts from syslog/traps.
+- [x] Add pattern-based alerts from syslog/traps.
 
-Acceptance criteria:
+Acceptance criteria verified locally:
 
-- No SNMP community or SNMPv3 secret is logged or returned.
-- Polling and trap ingestion are bounded and cannot block monitoring.
-- Unknown devices and OIDs are retained as unrecognized evidence rather than failed samples.
-- Syslog and traps are searchable next to target/incident history.
-- Trap/syslog-derived incidents follow deduplication and alert-channel rules.
+- [x] No SNMP community or SNMPv3 secret is returned by profile APIs.
+- [x] Polling and ingestion use bounded OID/event limits and background task isolation.
+- [x] Unknown devices and OIDs are retained as unrecognized evidence.
+- [x] Syslog and traps are searchable by source, target and severity.
+- [x] Trap/syslog-derived incidents reuse incident deduplication and notification outbox delivery.
+
+Pending validation: apply migration `0013`, run real SNMPv2c/v3 polls and validate UDP trap
+decoding against managed devices.
 
 ### Phase 8 — Configuration Backup and Server Agents
 

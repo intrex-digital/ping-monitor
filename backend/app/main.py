@@ -31,6 +31,7 @@ from app.api.hosts import router as hosts_router
 from app.api.inventory import router as inventory_router
 from app.api.live import router as live_router
 from app.api.monitoring import router as monitoring_router
+from app.api.observability import router as observability_router
 from app.api.phase6 import router as phase6_router
 from app.api.reports import router as reports_router
 from app.api.service_checks import router as service_checks_router
@@ -57,6 +58,7 @@ from app.services.importing import HostImportService
 from app.services.incidents import IncidentService
 from app.services.inventory import InventoryService
 from app.services.maintenance import MaintenanceService
+from app.services.observability import ObservabilityService
 from app.services.phase6 import Phase6Service
 from app.services.reports import ReportService
 from app.services.retirement import V2_RUNTIME_FLAG
@@ -102,6 +104,8 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     lifecycle_task: asyncio.Task[None] | None = None
     retention_task: asyncio.Task[None] | None = None
     report_task: asyncio.Task[None] | None = None
+    observability_task: asyncio.Task[None] | None = None
+    observability_transports: tuple[object | None, object | None] = (None, None)
     service_check_runner: ServiceCheckRunner | None = getattr(
         application.state, "service_check_runner", None
     )
@@ -127,6 +131,15 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 report_service.run_forever(background_stop),
                 name="scheduled-sla-reports",
             )
+        observability_service: ObservabilityService | None = getattr(
+            application.state, "observability", None
+        )
+        if observability_service is not None:
+            observability_task = asyncio.create_task(
+                observability_service.run_forever(background_stop),
+                name="snmp-observability",
+            )
+            observability_transports = await observability_service.start_receivers()
         if incident_service is not None:
             lifecycle_task = asyncio.create_task(
                 _run_incident_lifecycle(incident_service, background_stop),
@@ -176,10 +189,21 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         background_stop.set()
-        for task in (delivery_task, lifecycle_task, retention_task, report_task):
+        for task in (
+            delivery_task,
+            lifecycle_task,
+            retention_task,
+            report_task,
+            observability_task,
+        ):
             if task is not None:
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+        for transport in observability_transports:
+            if transport is not None:
+                    close = getattr(transport, "close", None)
+                    if callable(close):
+                        close()
         if target_runner is not None:
             await target_runner.stop()
         if service_check_runner is not None:
@@ -263,6 +287,7 @@ def create_app(
     inventory_service: InventoryService | None = None,
     report_service: ReportService | None = None,
     phase6_service: Phase6Service | None = None,
+    observability_service: ObservabilityService | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -366,6 +391,11 @@ def create_app(
     application.state.phase6 = (
         phase6_service if phase6_service is not None else Phase6Service(session_factory)
     )
+    application.state.observability = (
+        observability_service
+        if observability_service is not None
+        else ObservabilityService(session_factory)
+    )
     application.state.alerts = (
         alert_service if alert_service is not None else AlertQueryService(session_factory)
     )
@@ -409,6 +439,7 @@ def create_app(
     application.include_router(alerts_router, prefix=API_PREFIX)
     application.include_router(reports_router, prefix=API_PREFIX)
     application.include_router(phase6_router, prefix=API_PREFIX)
+    application.include_router(observability_router, prefix=API_PREFIX)
     application.include_router(diagnostics_router, prefix=API_PREFIX)
     application.include_router(diagnostics_target_router, prefix=API_PREFIX)
     application.include_router(monitoring_router, prefix=API_PREFIX)
