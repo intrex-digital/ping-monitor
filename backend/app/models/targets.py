@@ -129,6 +129,7 @@ class ProbeWorker(Base):
     __tablename__ = "probe_workers"
     __table_args__ = (
         CheckConstraint("status IN ('active','draining','offline')", name="status"),
+        CheckConstraint("transport IN ('local','remote')", name="transport"),
         UniqueConstraint("name", name="uq_probe_workers_name"),
         PrimaryKeyConstraint("id"),
     )
@@ -137,6 +138,11 @@ class ProbeWorker(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     region_or_site: Mapped[str | None] = mapped_column(String(100))
     source_ip: Mapped[str | None] = mapped_column(INET)
+    remote_token_hash: Mapped[str | None] = mapped_column(String(64))
+    transport: Mapped[str] = mapped_column(String(16), server_default="local", nullable=False)
+    stale_after_seconds: Mapped[int] = mapped_column(
+        Integer, server_default="300", nullable=False
+    )
     status: Mapped[str] = mapped_column(String(16), server_default="active", nullable=False)
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(

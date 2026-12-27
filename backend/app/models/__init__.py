@@ -30,6 +30,7 @@ from app.models.phase8 import (
     ConfigSnapshot,
     ServerAgent,
 )
+from app.models.phase9 import RemoteProbeAssignment, TopologyEdge, TopologyNode
 from app.models.ping import OUTCOME_VALUES, PingHourly, PingRecord
 from app.models.reports import ReportSchedule
 from app.models.setting import Setting
@@ -75,6 +76,7 @@ __all__ = [
     "ProbeRollup1m",
     "ProbeSample",
     "ProbeWorker",
+    "RemoteProbeAssignment",
     "ReportSchedule",
     "ServerAgent",
     "ServiceCheck",
@@ -93,6 +95,8 @@ __all__ = [
     "TargetGroupMembership",
     "TargetHealthEvent",
     "TargetState",
+    "TopologyEdge",
+    "TopologyNode",
     "TraceHop",
     "TraceRun",
     "User",

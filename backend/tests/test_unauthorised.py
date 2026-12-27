@@ -307,6 +307,41 @@ class StubPhase8:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
 
 
+class StubPhase9:
+    async def enroll(self, *_args: object, **_kwargs: object) -> tuple[object, str, list[int]]:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def probes(self, *_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    async def revoke(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def assignments(self, *_args: object, **_kwargs: object) -> list[int]:
+        return []
+
+    async def heartbeat(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def ingest(self, *_args: object, **_kwargs: object) -> int:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def topology(self) -> dict[str, object]:
+        return {"nodes": [], "edges": []}
+
+    async def save_node(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def save_edge(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def delete_edge(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def affected_subtree(self, *_args: object, **_kwargs: object) -> list[int]:
+        return []
+
+
 class StubInventory:
     async def groups(self) -> list[object]:
         return []
@@ -379,6 +414,7 @@ def make_app() -> FastAPI:
         phase6_service=StubPhase6(),  # type: ignore[arg-type]
         observability_service=StubObservability(),  # type: ignore[arg-type]
         phase8_service=StubPhase8(),  # type: ignore[arg-type]
+        phase9_service=StubPhase9(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
 
@@ -390,6 +426,8 @@ def protected_operations() -> list[tuple[str, str]]:
     operations: list[tuple[str, str]] = []
     for path, methods in paths.items():
         if not path.startswith(API_PREFIX) or path in PUBLIC_PATHS:
+            continue
+        if path.startswith(f"{API_PREFIX}/remote-probes/"):
             continue
         if path.startswith("/api/agents/"):
             continue

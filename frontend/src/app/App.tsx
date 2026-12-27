@@ -12,6 +12,7 @@ import { InventoryPage } from '@/features/inventory/InventoryPage'
 import { LogsPage } from '@/features/history/LogsPage'
 import { ObservabilityPage } from '@/features/observability/ObservabilityPage'
 import { Phase8Page } from '@/features/phase8/Phase8Page'
+import { Phase9Page } from '@/features/phase9/Phase9Page'
 import { PublicViewPage } from '@/features/public/PublicViewPage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -99,6 +100,14 @@ export function App() {
               element={
                 <Console>
                   <Phase8Page />
+                </Console>
+              }
+            />
+            <Route
+              path="/topology"
+              element={
+                <Console>
+                  <Phase9Page />
                 </Console>
               }
             />

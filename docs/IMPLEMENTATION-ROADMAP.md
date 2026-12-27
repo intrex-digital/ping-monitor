@@ -421,6 +421,18 @@ Acceptance criteria:
 
 **Goal:** provide branch-office and dependency visibility.
 
+**Implementation status:** Complete locally. Real remote-probe transport and PostgreSQL result
+ingestion require configured branch-office validation.
+
+Completed:
+
+- [x] Remote probe enrollment with bearer-token hashing, source-IP policy and target assignment.
+- [x] Heartbeat, stale/offline status and bounded remote result ingestion.
+- [x] Remote samples write probe telemetry and rollups without granting admin API access.
+- [x] Topology nodes, manual layout and dependency edges.
+- [x] Dependency-cycle rejection and affected-subtree calculation.
+- [x] 500-node/1000-edge graph bounds for usable topology views.
+
 Tasks:
 
 - Define remote-probe enrollment:
