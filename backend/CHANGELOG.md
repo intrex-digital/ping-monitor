@@ -2,6 +2,15 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.0] - 2026-12-27
+
+### Added
+- PulseMonitor 2.0 completes the platform roadmap with enterprise users and roles, LDAP/AD
+  authentication, TOTP, remote probes and topology, API tokens, Prometheus metrics, IPv6 probe
+  support, configuration backup and server agents.
+- Release hardening includes verified update installer SHA-256/size checks, optional public status,
+  encrypted database backups, restore confirmation and bounded log rotation.
+
 ## [1.9.13] - 2026-12-20
 
 ### Fixed
