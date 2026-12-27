@@ -1,7 +1,16 @@
 /** Alert rule and incident endpoints. */
 
 import { request } from './api'
-import type { AlertRule, Incident, IncidentState, Severity } from '@/types/alert'
+import type {
+  AlertChannel,
+  AlertProvider,
+  AlertRoute,
+  AlertRule,
+  DeliveryHealth,
+  Incident,
+  IncidentState,
+  Severity,
+} from '@/types/alert'
 
 export function fetchIncidents(options?: {
   state?: IncidentState
@@ -31,4 +40,38 @@ export function acknowledgeIncident(id: number): Promise<Acknowledgement> {
   return request<Acknowledgement>(`/api/alerts/incidents/${String(id)}/ack`, {
     method: 'POST',
   })
+}
+
+export function fetchAlertChannels(): Promise<AlertChannel[]> {
+  return request<AlertChannel[]>('/api/alerts/channels')
+}
+
+export function saveAlertChannel(
+  route: AlertRoute,
+  channel: {
+    name: string
+    provider: AlertProvider
+    config: Record<string, unknown>
+    enabled: boolean
+    quiet_start: string | null
+    quiet_end: string | null
+    timezone: string
+  },
+): Promise<AlertChannel> {
+  return request<AlertChannel>(`/api/alerts/channels/${route}`, {
+    method: 'PUT',
+    body: JSON.stringify(channel),
+  })
+}
+
+export function deleteAlertChannel(route: AlertRoute): Promise<void> {
+  return request<void>(`/api/alerts/channels/${route}`, { method: 'DELETE' })
+}
+
+export function testAlertChannel(route: AlertRoute): Promise<{ status: 'sent' }> {
+  return request<{ status: 'sent' }>(`/api/alerts/channels/${route}/test`, { method: 'POST' })
+}
+
+export function fetchDeliveryHealth(): Promise<DeliveryHealth> {
+  return request<DeliveryHealth>('/api/alerts/delivery-health')
 }

@@ -22,6 +22,11 @@ def incident_payload(
     threshold: float,
 ) -> dict[str, Any]:
     return {
+        "title": f"[{rule.severity}] {incident.state}: {target.name} - {rule.name}",
+        "message": (
+            f"{target.host_or_ip}: {rule.metric} is {value!s}; "
+            f"threshold {rule.operator} {threshold:g}."
+        ),
         "incident": {
             "id": incident.id,
             "dedup_key": incident.dedup_key,
@@ -102,7 +107,7 @@ def enqueue_recovery_notification(
     session.add(
         NotificationOutbox(
             incident_id=incident.id,
-            channel="chat",
+            channel="recovery",
             urgency="recovery",
             status="pending",
             dedup_key=f"incident:{incident.id}:recovery",

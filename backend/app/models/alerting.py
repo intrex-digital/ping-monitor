@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from datetime import time as datetime_time
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -19,6 +20,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    Time,
     UniqueConstraint,
     text,
 )
@@ -149,7 +151,9 @@ class AlertRuleState(Base):
 class NotificationOutbox(Base):
     __tablename__ = "notification_outbox"
     __table_args__ = (
-        CheckConstraint("status IN ('pending','sent','failed','suppressed')", name="status"),
+        CheckConstraint(
+            "status IN ('pending','sending','sent','failed','suppressed')", name="status"
+        ),
         CheckConstraint("urgency IN ('critical','warning','info','recovery')", name="urgency"),
         UniqueConstraint("dedup_key", name="uq_notification_outbox_dedup"),
         Index("ix_notification_outbox_status_created", "status", "created_at"),
@@ -170,3 +174,42 @@ class NotificationOutbox(Base):
     )
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_detail: Mapped[str | None] = mapped_column(Text)
+    attempt_count: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AlertChannel(Base):
+    """One configured delivery destination for an alert route."""
+
+    __tablename__ = "alert_channels"
+    __table_args__ = (
+        CheckConstraint("route IN ('email','chat','page','recovery')", name="route"),
+        CheckConstraint(
+            "provider IN ('smtp','telegram','teams','slack','webhook','sms_webhook')",
+            name="provider",
+        ),
+        CheckConstraint(
+            "(quiet_start IS NULL AND quiet_end IS NULL) OR "
+            "(quiet_start IS NOT NULL AND quiet_end IS NOT NULL)",
+            name="quiet_hours",
+        ),
+        UniqueConstraint("route", name="uq_alert_channels_route"),
+        PrimaryKeyConstraint("id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    route: Mapped[str] = mapped_column(String(16), nullable=False)
+    provider: Mapped[str] = mapped_column(String(24), nullable=False)
+    encrypted_config: Mapped[str] = mapped_column(Text, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False)
+    quiet_start: Mapped[datetime_time | None] = mapped_column(Time(timezone=False))
+    quiet_end: Mapped[datetime_time | None] = mapped_column(Time(timezone=False))
+    timezone: Mapped[str] = mapped_column(String(64), server_default="UTC", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )

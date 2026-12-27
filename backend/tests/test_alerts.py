@@ -94,13 +94,18 @@ async def test_a_new_incident_invokes_the_auto_trace_hook(
     target = await _target(session)
     now = datetime.now(UTC)
     await _samples(session, target, now=now, statuses=[1, 1, 1, 1, 1])
-    seen: list[tuple[int, int, str]] = []
+    seen: list[tuple[int, int, int, str]] = []
 
-    async def auto_trace(target_id: int, worker_id: int, reason: str) -> None:
-        seen.append((target_id, worker_id, reason))
+    async def auto_trace(
+        target_id: int, worker_id: int, incident_id: int, reason: str
+    ) -> None:
+        seen.append((target_id, worker_id, incident_id, reason))
 
     await AlertEvaluator(auto_trace=auto_trace).evaluate(session, now=now)
-    assert seen == [(target.id, 1, "consecutive_timeouts")]
+    assert len(seen) == 1
+    assert seen[0][0:2] == (target.id, 1)
+    assert seen[0][2] > 0
+    assert seen[0][3] == "consecutive_timeouts"
 
 
 async def test_the_down_rule_needs_five_samples_and_clear_hysteresis(

@@ -4,7 +4,13 @@ Every model is imported here so that `Base.metadata` is complete for Alembic and
 schema in tests.
 """
 
-from app.models.alerting import AlertIncident, AlertRule, AlertRuleState, NotificationOutbox
+from app.models.alerting import (
+    AlertChannel,
+    AlertIncident,
+    AlertRule,
+    AlertRuleState,
+    NotificationOutbox,
+)
 from app.models.base import Base
 from app.models.diagnostics import DiagnosticJob, TraceHop, TraceRun
 from app.models.event import StatusEvent
@@ -26,6 +32,7 @@ from app.models.user import User, UserSession
 
 __all__ = [
     "OUTCOME_VALUES",
+    "AlertChannel",
     "AlertIncident",
     "AlertRule",
     "AlertRuleState",

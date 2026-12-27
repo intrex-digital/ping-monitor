@@ -1,8 +1,9 @@
 # Incident Lifecycle, Deduplication, Escalation and Notifications
 
 **Status:** Partially implemented — dedup keys, upstream/group links, acknowledgement, escalation
-timers, recovery summaries, notification outbox, API and UI acknowledge are in place. Delivery
-adapters and on-call rotations remain later stages.
+timers, recovery summaries, notification outbox, encrypted alert-channel configuration, delivery
+retries, quiet hours, provider adapters and delivery health are implemented. On-call rotations and
+provider-side exactly-once delivery remain future work.
 **Date:** 13 December 2026
 **Related:** `PROBE-TELEMETRY-AND-ALERTING.md`, `PATH-DIAGNOSTICS.md`, ADR-019…038, TASK-077…080.
 
@@ -98,11 +99,11 @@ Default policy (per target tag/site overrides are a later stage):
 
 ## 6. Notifications and payload
 
-`notification_outbox` (migration `0007`):
+`notification_outbox` (migrations `0007` and `0008`):
 
 ```text
 id, incident_id, channel, urgency, status, dedup_key, payload_json,
-created_at, sent_at, error_detail
+created_at, sent_at, error_detail, attempt_count, next_attempt_at, lease_expires_at
 ```
 
 Channels/urgency:
@@ -128,18 +129,25 @@ Payload fields:
 }
 ```
 
-The builder is independent of transport. Stage 1 persists outbox rows and exposes read/ack APIs; SMTP,
-SMS, chat and paging adapters are a later delivery stage. A delivery worker can be added without
-changing incident semantics.
+The builder is independent of transport. A bounded worker pool claims rows with leases, retries
+failures with exponential backoff, and records final delivery state. Channel configuration is
+encrypted at rest and supports SMTP, Telegram, Teams, Slack, generic webhooks and SMS gateway
+webhooks. Warning/recovery notifications can be delayed during configured quiet hours; critical
+notifications bypass those hours. Delivery is at-least-once: a process crash after a provider accepts
+a message but before the database records success can cause a duplicate for providers without
+idempotency support.
 
 ## 7. API and UI
 
 - `POST /api/alerts/incidents/{id}/ack` — authenticated; sets acknowledged fields, pauses escalation.
 - `GET /api/alerts/incidents` — adds dedup/group/ack/escalation fields and group parent.
 - `GET /api/alerts/incidents/{id}` — detail with children/upstream and notification outbox.
+- `GET /api/alerts/channels` and `PUT|DELETE /api/alerts/channels/{route}` — configure encrypted routes.
+- `POST /api/alerts/channels/{route}/test` — send a test message through an enabled route.
+- `GET /api/alerts/delivery-health` — queue counts and last successful delivery time.
 - `POST /api/alerts/incidents/{id}/mute` — future; maintenance windows are the current mute surface.
-- UI: incident row shows ack state, tier, group/upstream, and an **Acknowledge** action; links to target
-  and latest trace.
+- UI: incident row shows ack state and an **Acknowledge** action; channel configuration and delivery
+  health are in **Settings**.
 
 ## 8. Implementation stages
 
@@ -148,7 +156,8 @@ changing incident semantics.
 3. Evaluator dedup/update, parent linking, grouping keys.
 4. Escalation service + acknowledgement API.
 5. Notification builder/outbox and UI acknowledge.
-6. Delivery adapters, on-call rotations and re-escalation SLA (later).
+6. SMTP/chat/SMS delivery adapters, retry worker, quiet hours and channel settings.
+7. On-call rotations and re-escalation SLA (later).
 
 ## 9. Acceptance cases
 

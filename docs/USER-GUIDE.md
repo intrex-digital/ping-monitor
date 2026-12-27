@@ -79,6 +79,7 @@ The **Tools** workspace features a grouped tool switcher (sidebar on desktop, ta
 
 Organized into tabbed sections (**All settings**, **Monitoring**, **Lookup tools**, **Service & security**):
 - **Monitoring & Thresholds:** Timing presets (`Fast`, `Balanced`, `Low-noise`), probe interval/retry/timeout/failure threshold, warning thresholds, and live **Estimated time to Down** preview.
+- **Notification delivery:** Configure one destination for each of `email`, `chat`, `page`, and `recovery` routes. Supported providers are SMTP, Telegram, Microsoft Teams, Slack, generic webhook, and SMS gateway webhook. Enter provider settings as a JSON object (for example, SMTP requires `host`, `sender`, and `recipient`; Telegram requires `bot_token` and `chat_id`; webhooks require `url`). Credentials are encrypted on the server and are not returned to the UI. Use **Test** to verify a saved destination. Optional quiet hours use an IANA time-zone name; critical notifications bypass quiet hours. The status panel shows queued/failed counts and the latest successful send.
 - **Lookup Tools:** Master external lookup switch, RDAP/Domain Whois toggle, Remote port scan toggle, **SNTP time server**, **MX DNS resolver (Primary)**, **MX DNS resolver (Secondary)**, and DPAPI-encrypted **IPinfo.io API token**.
 - **Service & Security:** Start/stop the background monitoring engine and change the administrator password (signs out all sessions).
 

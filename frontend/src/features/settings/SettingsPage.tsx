@@ -20,6 +20,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 
 import { Badge, Button, Card, Input } from '@/components'
+import { AlertChannelSettings } from '@/features/alerts/AlertChannelSettings'
 import { ApiError } from '@/services/api'
 import { logout } from '@/services/auth'
 import {
@@ -971,9 +972,7 @@ export function SettingsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-muted">
                       Installed:{' '}
-                      <strong className="font-mono text-ink">
-                        v{updateCheck.current_version}
-                      </strong>{' '}
+                      <strong className="font-mono text-ink">v{updateCheck.current_version}</strong>{' '}
                       · Latest:{' '}
                       <strong className="font-mono text-ink">v{updateCheck.latest_version}</strong>
                     </span>
@@ -1134,6 +1133,7 @@ export function SettingsPage() {
           </div>
         ) : null}
       </div>
+      {showMonitoring ? <AlertChannelSettings /> : null}
     </div>
   )
 }

@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel
 
 from app.api.deps import get_current_user
 from app.models import User
+from app.services.alert_delivery import AlertDeliveryError, AlertDeliveryService
 from app.services.alerts import AlertQueryService
 from app.services.incidents import IncidentClosedError, IncidentNotFoundError, IncidentService
 
@@ -31,6 +32,13 @@ def get_incident_service(request: Request) -> IncidentService:
     return cast(IncidentService, service)
 
 
+def get_delivery_service(request: Request) -> AlertDeliveryService:
+    service = getattr(request.app.state, "alert_delivery", None)
+    if service is None:
+        raise RuntimeError("the application was built without an alert delivery service")
+    return cast(AlertDeliveryService, service)
+
+
 class RuleRead(BaseModel):
     id: int
     name: str
@@ -44,6 +52,38 @@ class RuleRead(BaseModel):
     severity: str
     enabled: bool
     description: str | None = None
+
+
+class ChannelWrite(BaseModel):
+    name: str
+    provider: Literal["smtp", "telegram", "teams", "slack", "webhook", "sms_webhook"]
+    config: dict[str, Any]
+    enabled: bool = True
+    quiet_start: time | None = None
+    quiet_end: time | None = None
+    timezone: str = "UTC"
+
+
+class ChannelRead(BaseModel):
+    id: int
+    name: str
+    route: str
+    provider: str
+    enabled: bool
+    configured: bool
+    quiet_start: str | None
+    quiet_end: str | None
+    timezone: str
+
+
+class ChannelTestRead(BaseModel):
+    status: Literal["sent"]
+
+
+class DeliveryHealthRead(BaseModel):
+    counts: dict[str, int]
+    latest_sent_at: datetime | None
+    oldest_pending_at: datetime | None
 
 
 class IncidentRead(BaseModel):
@@ -99,6 +139,67 @@ async def list_rules(
         )
         for rule in rules
     ]
+
+
+@router.get("/channels", response_model=list[ChannelRead])
+async def list_channels(
+    service: AlertDeliveryService = Depends(get_delivery_service),
+) -> list[ChannelRead]:
+    return [ChannelRead.model_validate(item) for item in await service.channels()]
+
+
+@router.put("/channels/{route}", response_model=ChannelRead)
+async def save_channel(
+    route: Literal["email", "chat", "page", "recovery"],
+    payload: ChannelWrite,
+    service: AlertDeliveryService = Depends(get_delivery_service),
+) -> ChannelRead:
+    try:
+        result = await service.save_channel(
+            route=route,
+            name=payload.name,
+            provider=payload.provider,
+            config=payload.config,
+            enabled=payload.enabled,
+            quiet_start=payload.quiet_start,
+            quiet_end=payload.quiet_end,
+            timezone=payload.timezone,
+        )
+    except AlertDeliveryError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
+    return ChannelRead.model_validate(result)
+
+
+@router.delete("/channels/{route}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_channel(
+    route: Literal["email", "chat", "page", "recovery"],
+    service: AlertDeliveryService = Depends(get_delivery_service),
+) -> Response:
+    await service.delete_channel(route)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/channels/{route}/test", response_model=ChannelTestRead)
+async def send_channel_test(
+    route: Literal["email", "chat", "page", "recovery"],
+    service: AlertDeliveryService = Depends(get_delivery_service),
+) -> ChannelTestRead:
+    try:
+        await service.test_channel(route)
+    except AlertDeliveryError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
+    return ChannelTestRead(status="sent")
+
+
+@router.get("/delivery-health", response_model=DeliveryHealthRead)
+async def delivery_health(
+    service: AlertDeliveryService = Depends(get_delivery_service),
+) -> DeliveryHealthRead:
+    return DeliveryHealthRead.model_validate(await service.health())
 
 
 @router.get("/incidents", response_model=list[IncidentRead])
@@ -217,4 +318,4 @@ async def list_incident_notifications(
     ]
 
 
-__all__ = ["get_alert_service", "router"]
+__all__ = ["get_alert_service", "get_delivery_service", "router"]

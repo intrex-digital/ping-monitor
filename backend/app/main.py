@@ -7,6 +7,8 @@ The monitor engine is started here too, in the lifespan, because ADR-004 puts th
 in one process: there is no separate service to start, and the engine stops when the API does.
 """
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -38,6 +40,7 @@ from app.monitor.runner import EngineRunner
 from app.monitor.target_runner import TargetProbeRunner
 from app.network.dns import DnsCache
 from app.network.icmp import IcmpPinger
+from app.services.alert_delivery import AlertDeliveryService
 from app.services.alerts import AlertQueryService
 from app.services.auth import Authenticator, AuthService
 from app.services.diagnostics import PathDiagnosticsService
@@ -56,6 +59,7 @@ from app.version import APP_VERSION
 __all__ = ["APP_VERSION", "create_app"]
 
 logger = logging.getLogger(__name__)
+ALERT_LIFECYCLE_INTERVAL_SECONDS = 5.0
 
 # The API lives under /api so the built web UI can own every other path.
 API_PREFIX = "/api"
@@ -77,44 +81,77 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         yield
         return
 
-    await runner.start()
-    if target_runner is not None:
-        await target_runner.start()
-
-    # The engine starts on its defaults, so the stored settings are applied straight after, which is
-    # why a restart keeps the interval and thresholds that were saved.
-    if settings_service is not None:
-        try:
-            stored = await settings_service.read()
-        except Exception as error:  # a database that is down must not stop the dashboard
-            logger.warning("the stored settings could not be read at start up: %s", error)
-        else:
-            runner.apply_settings(
-                interval_seconds=stored.interval_seconds,
-                retry_seconds=stored.retry_seconds,
-                timeout_ms=stored.timeout_ms,
-                failure_threshold=stored.failure_threshold,
-            )
-            tool_service: ToolService | None = getattr(application.state, "tools", None)
-            if tool_service is not None:
-                tool_service.apply_lookup_settings(
-                    external_lookups=stored.external_lookups,
-                    rdap_lookups=stored.rdap_lookups,
-                    port_scan_remote=stored.port_scan_remote,
-                    sntp_server=stored.sntp_server,
-                    dns_resolver=stored.dns_resolver,
-                    dns_resolver_secondary=stored.dns_resolver_secondary,
-                )
-
+    background_stop = asyncio.Event()
+    delivery_task: asyncio.Task[None] | None = None
+    lifecycle_task: asyncio.Task[None] | None = None
     try:
+        await runner.start()
+        if target_runner is not None:
+            await target_runner.start()
+        delivery_service: AlertDeliveryService | None = getattr(
+            application.state, "alert_delivery", None
+        )
+        incident_service: IncidentService | None = getattr(application.state, "incidents", None)
+        if delivery_service is not None:
+            delivery_task = asyncio.create_task(
+                delivery_service.run_forever(background_stop),
+                name="notification-delivery",
+            )
+        if incident_service is not None:
+            lifecycle_task = asyncio.create_task(
+                _run_incident_lifecycle(incident_service, background_stop),
+                name="incident-lifecycle",
+            )
+
+        # Apply saved settings after the engine starts so restart preserves its configuration.
+        if settings_service is not None:
+            try:
+                stored = await settings_service.read()
+            except Exception as error:  # a database that is down must not stop the dashboard
+                logger.warning("the stored settings could not be read at start up: %s", error)
+            else:
+                runner.apply_settings(
+                    interval_seconds=stored.interval_seconds,
+                    retry_seconds=stored.retry_seconds,
+                    timeout_ms=stored.timeout_ms,
+                    failure_threshold=stored.failure_threshold,
+                )
+                tool_service: ToolService | None = getattr(application.state, "tools", None)
+                if tool_service is not None:
+                    tool_service.apply_lookup_settings(
+                        external_lookups=stored.external_lookups,
+                        rdap_lookups=stored.rdap_lookups,
+                        port_scan_remote=stored.port_scan_remote,
+                        sntp_server=stored.sntp_server,
+                        dns_resolver=stored.dns_resolver,
+                        dns_resolver_secondary=stored.dns_resolver_secondary,
+                    )
         yield
     finally:
+        background_stop.set()
+        for task in (delivery_task, lifecycle_task):
+            if task is not None:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+        if target_runner is not None:
+            await target_runner.stop()
         diagnostics = getattr(application.state, "diagnostics", None)
         if diagnostics is not None:
             await diagnostics.stop()
-        if target_runner is not None:
-            await target_runner.stop()
         await runner.stop()
+
+
+async def _run_incident_lifecycle(service: IncidentService, stop: asyncio.Event) -> None:
+    """Advance durable escalation timers independently of alert evaluation."""
+    while not stop.is_set():
+        try:
+            await service.process_escalations()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("incident lifecycle pass failed")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=ALERT_LIFECYCLE_INTERVAL_SECONDS)
 
 
 def create_app(
@@ -133,6 +170,7 @@ def create_app(
     diagnostics_service: PathDiagnosticsService | None = None,
     incident_service: IncidentService | None = None,
     target_runner: TargetProbeRunner | None = None,
+    alert_delivery: AlertDeliveryService | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -152,17 +190,24 @@ def create_app(
     session_factory = get_session_factory()
     hub = live_hub if live_hub is not None else LiveHub()
     resolved_runner = runner if runner is not None else EngineRunner(session_factory, hub=hub)
+    resolved_diagnostics = (
+        diagnostics_service
+        if diagnostics_service is not None
+        else PathDiagnosticsService(session_factory)
+    )
+    resolved_target_runner = target_runner
+    if resolved_target_runner is None and runner is None:
+        resolved_target_runner = TargetProbeRunner(
+            session_factory,
+            diagnostics=resolved_diagnostics,
+        )
 
     application.state.auth = (
         authenticator if authenticator is not None else AuthService(session_factory)
     )
     application.state.throttle = throttle if throttle is not None else LoginThrottle()
     application.state.runner = resolved_runner
-    application.state.target_runner = (
-        target_runner
-        if target_runner is not None
-        else (TargetProbeRunner(session_factory) if runner is None else None)
-    )
+    application.state.target_runner = resolved_target_runner
     application.state.live = hub
     resolved_tools = (
         tools if tools is not None else ToolService(IcmpPinger(), hub=hub, resolver=DnsCache())
@@ -197,14 +242,14 @@ def create_app(
     application.state.alerts = (
         alert_service if alert_service is not None else AlertQueryService(session_factory)
     )
-    application.state.incidents = (
+    resolved_incidents = (
         incident_service if incident_service is not None else IncidentService(session_factory)
     )
-    application.state.diagnostics = (
-        diagnostics_service
-        if diagnostics_service is not None
-        else PathDiagnosticsService(session_factory)
+    application.state.incidents = resolved_incidents
+    application.state.alert_delivery = (
+        alert_delivery if alert_delivery is not None else AlertDeliveryService(session_factory)
     )
+    application.state.diagnostics = resolved_diagnostics
     application.state.updates = UpdateService()
 
     application.include_router(auth_router, prefix=API_PREFIX)

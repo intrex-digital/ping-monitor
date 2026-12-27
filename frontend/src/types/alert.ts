@@ -2,6 +2,26 @@
 
 export type IncidentState = 'firing' | 'resolved'
 export type Severity = 'warning' | 'critical'
+export type AlertRoute = 'email' | 'chat' | 'page' | 'recovery'
+export type AlertProvider = 'smtp' | 'telegram' | 'teams' | 'slack' | 'webhook' | 'sms_webhook'
+
+export interface AlertChannel {
+  readonly id: number
+  readonly name: string
+  readonly route: AlertRoute
+  readonly provider: AlertProvider
+  readonly enabled: boolean
+  readonly configured: boolean
+  readonly quiet_start: string | null
+  readonly quiet_end: string | null
+  readonly timezone: string
+}
+
+export interface DeliveryHealth {
+  readonly counts: Readonly<Record<string, number>>
+  readonly latest_sent_at: string | null
+  readonly oldest_pending_at: string | null
+}
 
 export interface AlertRule {
   readonly id: number

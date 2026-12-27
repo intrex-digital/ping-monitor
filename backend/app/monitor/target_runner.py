@@ -7,6 +7,7 @@ import contextlib
 import logging
 import time
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -27,6 +28,17 @@ DEFAULT_EVAL_INTERVAL_SECONDS = 2.0
 DEFAULT_FALLBACK_DOWN_STREAK = 3
 
 
+class AutoTraceService(Protocol):
+    async def maybe_auto_trace(
+        self,
+        target_id: int,
+        *,
+        worker_id: int,
+        incident_id: int | None,
+        reason: str,
+    ) -> object: ...
+
+
 class TargetProbeRunner:
     """Runs v2 Target probes, writes samples/rollups, and keeps TargetState up to date."""
 
@@ -35,17 +47,20 @@ class TargetProbeRunner:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         probe: HostProbe | None = None,
+        diagnostics: AutoTraceService | None = None,
         eval_interval_seconds: float = DEFAULT_EVAL_INTERVAL_SECONDS,
     ) -> None:
         self._session_factory = session_factory
         self._probe: HostProbe = probe if probe is not None else ProbeExecutor()
         self._eval_interval = eval_interval_seconds
+        self._diagnostics = diagnostics
+        self._auto_trace_requests: list[tuple[int, int, int, str]] = []
 
         self._worker_id = LOCAL_WORKER_ID
         self._scheduler = ProbeScheduler()
         self._leases = LeaseManager(session_factory, worker_id=self._worker_id)
         self._writer = IngestionWriter(session_factory, flush_seconds=1.0)
-        self._evaluator = AlertEvaluator()
+        self._evaluator = AlertEvaluator(auto_trace=self._queue_auto_trace)
         self._worker: LocalProbeWorker | None = None
         self._worker_stop: asyncio.Event | None = None
         self._worker_task: asyncio.Task[None] | None = None
@@ -103,7 +118,9 @@ class TargetProbeRunner:
             try:
                 self._worker_id = await self._ensure_local_worker()
             except Exception as error:
-                logger.warning("target probe worker could not initialize local worker yet: %s", error)
+                logger.warning(
+                    "target probe worker could not initialize local worker yet: %s", error
+                )
                 return
 
             self._leases = LeaseManager(self._session_factory, worker_id=self._worker_id)
@@ -183,6 +200,24 @@ class TargetProbeRunner:
             report = await self._evaluator.evaluate(session, now=now)
             if report.rules == 0:
                 await self._sync_states_from_samples(session, now=now)
+
+        requests, self._auto_trace_requests = self._auto_trace_requests, []
+        if self._diagnostics is not None:
+            for target_id, worker_id, incident_id, reason in requests:
+                try:
+                    await self._diagnostics.maybe_auto_trace(
+                        target_id,
+                        worker_id=worker_id,
+                        incident_id=incident_id,
+                        reason=reason,
+                    )
+                except Exception:
+                    logger.exception("auto-trace trigger failed for target %s", target_id)
+
+    async def _queue_auto_trace(
+        self, target_id: int, worker_id: int, incident_id: int, reason: str
+    ) -> None:
+        self._auto_trace_requests.append((target_id, worker_id, incident_id, reason))
 
     async def _sync_states_from_samples(self, session: AsyncSession, *, now: datetime) -> None:
         """Update TargetState from recent samples when no AlertRules are configured yet."""

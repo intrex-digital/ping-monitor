@@ -136,6 +136,27 @@ class StubAlerts:
         return []
 
 
+class StubAlertDelivery:
+    """The alert delivery service without a database or external notification providers."""
+
+    async def channels(self) -> list[object]:
+        return []
+
+    async def health(self) -> dict[str, object]:
+        return {"counts": {}, "latest_sent_at": None, "oldest_pending_at": None}
+
+    async def save_channel(self, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def delete_channel(self, _route: str) -> bool:
+        return False
+
+    async def send_test(self, _route: str) -> None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    test_channel = send_test
+
+
 class StubRunner:
     is_running = False
     state = "stopped"
@@ -167,6 +188,7 @@ def make_app() -> FastAPI:
         stats_service=StubStats(),  # type: ignore[arg-type]
         target_service=StubTargets(),  # type: ignore[arg-type]
         alert_service=StubAlerts(),  # type: ignore[arg-type]
+        alert_delivery=StubAlertDelivery(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
 

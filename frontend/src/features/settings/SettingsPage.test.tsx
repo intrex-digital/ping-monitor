@@ -46,6 +46,16 @@ function mockSettingsApi(initial: Settings = BASE_SETTINGS) {
       const body = JSON.parse(String(init.body)) as Settings
       return new Response(JSON.stringify(body), { status: 200 })
     }
+    if (url.endsWith('/api/alerts/channels')) {
+      return Response.json([])
+    }
+    if (url.endsWith('/api/alerts/delivery-health')) {
+      return Response.json({
+        counts: {},
+        latest_sent_at: null,
+        oldest_pending_at: null,
+      })
+    }
     if (url.endsWith('/api/monitoring/status')) {
       return new Response(
         JSON.stringify({
@@ -201,8 +211,6 @@ describe('SettingsPage', () => {
     const updateBtn = screen.getByRole('button', { name: /Update from GitHub/i })
     await user.click(updateBtn)
 
-    await screen.findByText(
-      'Updated source code from GitHub and rebuilt the web UI for v1.9.11.',
-    )
+    await screen.findByText('Updated source code from GitHub and rebuilt the web UI for v1.9.11.')
   })
 })

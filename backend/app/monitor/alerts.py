@@ -67,7 +67,7 @@ class AlertEvaluator:
 
     def __init__(
         self,
-        auto_trace: Callable[[int, int, str], Awaitable[None]] | None = None,
+        auto_trace: Callable[[int, int, int, str], Awaitable[None]] | None = None,
     ) -> None:
         self._auto_trace = auto_trace
 
@@ -258,7 +258,7 @@ class AlertEvaluator:
                     suppressed += 1
                 elif self._auto_trace is not None:
                     try:
-                        await self._auto_trace(target.id, worker_id, rule.metric)
+                        await self._auto_trace(target.id, worker_id, incident.id, rule.metric)
                     except Exception:
                         logger.exception("auto-trace trigger failed for target %s", target.id)
         else:
@@ -277,6 +277,7 @@ class AlertEvaluator:
                         incident.resolved_at = now
                         incident.next_escalation_at = None
                         incident.last_seen_at = now
+                        incident.notification_state = "pending"
                         incident.recovery_summary = {
                             "last_value": _optional_float(incident.last_value),
                             "peak_value": _optional_float(incident.peak_value),
