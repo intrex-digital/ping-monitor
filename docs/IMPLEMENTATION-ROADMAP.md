@@ -585,6 +585,19 @@ Acceptance criteria:
 
 **Goal:** keep the completed platform operable and maintainable.
 
+**Implementation status:** Complete locally for lazy route splits, Playwright smoke setup,
+maintainability automation and soak/release documentation. Windows VM and 24-hour soak execution
+remain manual/environment-dependent.
+
+Completed:
+
+- [x] Tools catalog extracted from the large Tools page.
+- [x] Main application routes lazy-loaded behind a route loading boundary.
+- [x] Chart/tool-heavy code groups isolated in Vite build output.
+- [x] Playwright Chromium smoke configuration and repeatable login/public-page cases.
+- [x] 500-target/500-device soak driver for bounded local validation.
+- [x] Clean-VM, upgrade, uninstall and service restart release matrix retained in the test plan.
+
 Tasks:
 
 - Split large frontend modules:

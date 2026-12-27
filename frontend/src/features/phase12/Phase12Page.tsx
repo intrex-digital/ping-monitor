@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { AppLayout } from '@/app/AppLayout'
@@ -20,10 +20,7 @@ export function Phase12Page() {
   const backups = useQuery({ queryKey: ['phase12-backups'], queryFn: fetchBackups })
   const [status, setStatus] = useState<HardeningStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (hardening.data) setStatus(hardening.data)
-  }, [hardening.data])
+  const effectiveStatus = status ?? hardening.data ?? null
 
   const saveMutation = useMutation({
     mutationFn: updateHardening,
@@ -59,16 +56,19 @@ export function Phase12Page() {
           </p>
         ) : null}
 
-        {status ? (
+        {effectiveStatus ? (
           <Card>
             <h2 className="mb-2 text-subsection-title">Hardening policy</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="flex items-center gap-2 text-label">
                 <input
                   type="checkbox"
-                  checked={status.public_status_enabled}
+                  checked={effectiveStatus.public_status_enabled}
                   onChange={(event) =>
-                    setStatus({ ...status, public_status_enabled: event.target.checked })
+                    setStatus({
+                      ...effectiveStatus,
+                      public_status_enabled: event.target.checked,
+                    })
                   }
                 />
                 Public status page enabled
@@ -76,10 +76,10 @@ export function Phase12Page() {
               <label className="flex items-center gap-2 text-label">
                 <input
                   type="checkbox"
-                  checked={status.public_profile_firewall_explicit}
+                  checked={effectiveStatus.public_profile_firewall_explicit}
                   onChange={(event) =>
                     setStatus({
-                      ...status,
+                      ...effectiveStatus,
                       public_profile_firewall_explicit: event.target.checked,
                     })
                   }
@@ -89,9 +89,9 @@ export function Phase12Page() {
               <label className="flex items-center gap-2 text-label">
                 <input
                   type="checkbox"
-                  checked={status.backup_enabled}
+                  checked={effectiveStatus.backup_enabled}
                   onChange={(event) =>
-                    setStatus({ ...status, backup_enabled: event.target.checked })
+                    setStatus({ ...effectiveStatus, backup_enabled: event.target.checked })
                   }
                 />
                 Scheduled encrypted database backups
@@ -101,10 +101,10 @@ export function Phase12Page() {
                 type="number"
                 min="1"
                 max="720"
-                value={status.backup_interval_hours}
+                value={effectiveStatus.backup_interval_hours}
                 onChange={(event) =>
                   setStatus({
-                    ...status,
+                    ...effectiveStatus,
                     backup_interval_hours: Number(event.target.value),
                   })
                 }
@@ -115,10 +115,10 @@ export function Phase12Page() {
                 type="number"
                 min="1"
                 max="365"
-                value={status.backup_retention_count}
+                value={effectiveStatus.backup_retention_count}
                 onChange={(event) =>
                   setStatus({
-                    ...status,
+                    ...effectiveStatus,
                     backup_retention_count: Number(event.target.value),
                   })
                 }
@@ -129,9 +129,12 @@ export function Phase12Page() {
                 type="number"
                 min="1024"
                 max="104857600"
-                value={status.log_max_bytes}
+                value={effectiveStatus.log_max_bytes}
                 onChange={(event) =>
-                  setStatus({ ...status, log_max_bytes: Number(event.target.value) })
+                  setStatus({
+                    ...effectiveStatus,
+                    log_max_bytes: Number(event.target.value),
+                  })
                 }
                 aria-label="Maximum log size"
               />
@@ -140,13 +143,19 @@ export function Phase12Page() {
                 type="number"
                 min="1"
                 max="100"
-                value={status.log_backup_count}
+                value={effectiveStatus.log_backup_count}
                 onChange={(event) =>
-                  setStatus({ ...status, log_backup_count: Number(event.target.value) })
+                  setStatus({
+                    ...effectiveStatus,
+                    log_backup_count: Number(event.target.value),
+                  })
                 }
                 aria-label="Rotated log file count"
               />
-              <Button onClick={() => saveMutation.mutate(status)} disabled={saveMutation.isPending}>
+              <Button
+                onClick={() => saveMutation.mutate(effectiveStatus)}
+                disabled={saveMutation.isPending}
+              >
                 Save hardening policy
               </Button>
             </div>

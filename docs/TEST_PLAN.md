@@ -102,6 +102,8 @@ release.
 | Done | ID | Test | Expected result | Type |
 |---|---|---|---|---|
 | [ ] | LOAD-01 | 500 hosts at 5 seconds for 24 hours | No missed cycles, no steady memory growth | Manual |
+| [ ] | REL-01 | Run `backend/scripts/soak_500.py --duration-seconds 86400` | Reports 500 targets/devices and bounded RSS growth | Auto/Load |
+| [ ] | REL-02 | Windows clean install matrix: 10, 11 and Server | Install, upgrade, uninstall and service restart pass | Manual |
 | [ ] | LOAD-02 | Make most of the 500 hosts unreachable | Interval and 15-second detection still met | Auto |
 | [ ] | RES-01 | Stop the database for 5 minutes | Pinging continues; buffered data is saved or loss is logged | Manual |
 | [ ] | RES-02 | Disconnect the monitoring machine's network, then restore | Service stays running and recovers | Manual |

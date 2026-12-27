@@ -166,6 +166,21 @@ jobs:
       - name: Drive every surface the browser uses
         working-directory: backend
         run: python scripts/qa_smoke.py --base-url http://127.0.0.1:59698 --password "$ADMIN_PASSWORD" --skip-tool
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run browser smoke
+        working-directory: frontend
+        env:
+          PINGMONITOR_E2E_URL: http://127.0.0.1:59698
+        run: npm run test:e2e
       - name: Show the log on failure
         if: failure()
         run: cat /tmp/pingmonitor.log

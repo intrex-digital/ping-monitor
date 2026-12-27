@@ -1,27 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import {
-  Activity,
-  Check,
-  Clock,
-  Copy,
-  Cpu,
-  Download,
-  FileSearch,
-  Globe,
-  History,
-  Loader2,
-  Mail,
-  Network,
-  Radar,
-  Route,
-  Search,
-  Server,
-  Shield,
-  Trash2,
-  Waypoints,
-} from 'lucide-react'
+import { Check, Copy, Download, History, Loader2, Search, Trash2 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { Badge, Button, Card, Input } from '@/components'
@@ -62,146 +42,8 @@ import type {
   ToolName,
 } from '@/types/tools'
 import { formatLatency } from '@/utils/format'
-
-type ActiveToolId = ToolName | 'path_diagnostics'
-
-interface ToolNavItem {
-  readonly id: ActiveToolId
-  readonly label: string
-  readonly group: 'Connectivity' | 'DNS & Mail' | 'Address & Routing' | 'Time & Security'
-  readonly icon: typeof Activity
-  readonly description: string
-  readonly statusKey?: string
-  readonly examples?: readonly string[]
-}
-
-const DEFAULT_TOOL_ITEM: ToolNavItem = {
-  id: 'ping',
-  label: 'Ping',
-  group: 'Connectivity',
-  icon: Activity,
-  description: 'Send bounded ICMP echo requests and inspect per-packet latency and loss.',
-  examples: ['1.1.1.1', '8.8.8.8', 'google.com'],
-}
-
-const TOOL_ITEMS: readonly ToolNavItem[] = [
-  DEFAULT_TOOL_ITEM,
-  {
-    id: 'traceroute',
-    label: 'Traceroute',
-    group: 'Connectivity',
-    icon: Route,
-    description: 'Discover each routing hop to a destination using rising ICMP TTL probes.',
-    examples: ['1.1.1.1', '8.8.8.8', 'cloudflare.com'],
-  },
-  {
-    id: 'pathping',
-    label: 'Pathping',
-    group: 'Connectivity',
-    icon: Waypoints,
-    description: 'Send repeated probes per hop to measure loss, min/avg/max RTT and jitter.',
-    examples: ['1.1.1.1', '8.8.8.8'],
-  },
-  {
-    id: 'path_diagnostics',
-    label: 'Path diagnostics',
-    group: 'Connectivity',
-    icon: Radar,
-    description:
-      'Run queued MTR, Path MTU discovery (PMTUD), or TCP SYN-to-SYN-ACK timing on saved targets.',
-  },
-  {
-    id: 'dns_lookup',
-    label: 'DNS lookup',
-    group: 'DNS & Mail',
-    icon: Search,
-    description:
-      'Query A, AAAA, MX, NS, TXT, CNAME, SOA, PTR, SRV, CAA or ALL records with resolver selection and fallback.',
-    statusKey: 'dns_lookup',
-    examples: ['cloudflare.com', 'google.com', 'github.com'],
-  },
-  {
-    id: 'mx_lookup',
-    label: 'MX lookup',
-    group: 'DNS & Mail',
-    icon: Mail,
-    description:
-      'Query configured primary and secondary DNS resolvers for mail exchangers (UDP with TCP fallback).',
-    statusKey: 'mx_lookup',
-    examples: ['gmail.com', 'cloudflare.com', 'microsoft.com'],
-  },
-  {
-    id: 'nslookup',
-    label: 'NSLookup',
-    group: 'DNS & Mail',
-    icon: Server,
-    description: 'Quick IPv4 hostname resolution through the operating system resolver.',
-    examples: ['example.com', 'dns.google', 'one.one.one.one'],
-  },
-  {
-    id: 'ip_lookup',
-    label: 'IP lookup',
-    group: 'Address & Routing',
-    icon: Globe,
-    description:
-      'Combine local scope classification, IPinfo geolocation/ASN, RDAP/WHOIS registration and offline GeoIP.',
-    statusKey: 'ip_lookup',
-    examples: ['1.1.1.1', '8.8.8.8', 'cloudflare.com'],
-  },
-  {
-    id: 'domain_whois',
-    label: 'Domain Whois',
-    group: 'Address & Routing',
-    icon: FileSearch,
-    description:
-      'Query RDAP via IANA dns.json bootstrap with bounded port-43 fallback. Redacted fields are labelled explicitly.',
-    statusKey: 'domain_whois',
-    examples: ['example.com', 'cloudflare.com', 'github.com'],
-  },
-  {
-    id: 'bgp_info',
-    label: 'BGP information',
-    group: 'Address & Routing',
-    icon: Network,
-    description:
-      'Explore ASN info, full IPv4/IPv6 propagation graphs (RIPEstat), prefixes, peers (RouteViews) and WHOIS.',
-    statusKey: 'bgp_info',
-    examples: ['AS15169', 'AS13335', 'AS3356'],
-  },
-  {
-    id: 'mac_lookup',
-    label: 'MAC vendor',
-    group: 'Address & Routing',
-    icon: Cpu,
-    description:
-      'Resolve IEEE OUI assignments (MA-L/MA-M/MA-S) from the bundled offline registry. Nothing leaves this machine.',
-    statusKey: 'mac_lookup',
-    examples: ['00:1A:2B:3C:4D:5E', 'F0:9F:C2:00:00:01'],
-  },
-  {
-    id: 'sntp_lookup',
-    label: 'SNTP time check',
-    group: 'Time & Security',
-    icon: Clock,
-    description:
-      'Read-only SNTPv4 clock checks across curated NTP pool organizations or your configured server.',
-    statusKey: 'sntp_pool',
-  },
-  {
-    id: 'port_scan',
-    label: 'Port scanner',
-    group: 'Time & Security',
-    icon: Shield,
-    description:
-      'Authorised hosts only. Bounded TCP connect scan (up to 100 ports). Local networks are allowed by default.',
-    statusKey: 'port_scan_local',
-    examples: ['127.0.0.1'],
-  },
-]
-
-const TOOL_GROUPS = ['Connectivity', 'DNS & Mail', 'Address & Routing', 'Time & Security'] as const
-
-const VALID_TOOL_IDS = new Set<ActiveToolId>(TOOL_ITEMS.map((item) => item.id))
+import type { ActiveToolId, ToolNavItem } from '@/features/tools/toolCatalog'
+import { TOOL_GROUPS, TOOL_ITEMS, VALID_TOOL_IDS } from '@/features/tools/toolCatalog'
 
 const DEFAULT_DNS_RECORD_TYPES: readonly DnsRecordType[] = [
   'ALL',
@@ -505,8 +347,7 @@ export function ToolsPage() {
   const sources = lookupStatus.data?.sources
   const ntpPools = lookupStatus.data?.sntp_pools ?? DEFAULT_NTP_POOLS
   const dnsRecordTypes = lookupStatus.data?.dns_record_types ?? DEFAULT_DNS_RECORD_TYPES
-  const activeNav: ToolNavItem =
-    TOOL_ITEMS.find((item) => item.id === activeId) ?? DEFAULT_TOOL_ITEM
+  const activeNav: ToolNavItem = TOOL_ITEMS.find((item) => item.id === activeId) ?? TOOL_ITEMS[0]!
 
   const filteredToolItems = useMemo(() => {
     const q = toolFilter.trim().toLowerCase()
@@ -1568,7 +1409,7 @@ export function ToolsPage() {
             {activeNav.examples && activeNav.examples.length > 0 ? (
               <div className="flex flex-wrap items-center gap-1.5 text-label text-muted">
                 <span>Try:</span>
-                {activeNav.examples.map((sample) => (
+                {activeNav.examples.map((sample: string) => (
                   <button
                     key={sample}
                     type="button"

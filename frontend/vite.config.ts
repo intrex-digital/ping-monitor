@@ -25,6 +25,18 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'charts', test: /node_modules[/\\\\](recharts|d3-[^/\\\\]+)[/\\\\]/ },
+            { name: 'react', test: /node_modules[/\\\\](react|react-dom|react-router)[/\\\\]/ },
+            { name: 'query', test: /node_modules[/\\\\]@tanstack[/\\\\]/ },
+            { name: 'icons', test: /node_modules[/\\\\]lucide-react[/\\\\]/ },
+          ],
+        },
+      },
+    },
   },
   test: {
     environment: 'jsdom',
