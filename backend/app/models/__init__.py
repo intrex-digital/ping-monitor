@@ -49,7 +49,7 @@ from app.models.targets import (
     TargetState,
 )
 from app.models.telemetry import ProbeRollup1h, ProbeRollup1m, ProbeSample
-from app.models.user import User, UserSession
+from app.models.user import DirectoryConfig, User, UserSession, UserSiteScope
 
 __all__ = [
     "OUTCOME_VALUES",
@@ -64,6 +64,7 @@ __all__ = [
     "ConfigSnapshot",
     "DeviceGroup",
     "DiagnosticJob",
+    "DirectoryConfig",
     "DiscoveryResult",
     "DiscoveryRun",
     "Host",
@@ -103,4 +104,5 @@ __all__ = [
     "TraceRun",
     "User",
     "UserSession",
+    "UserSiteScope",
 ]

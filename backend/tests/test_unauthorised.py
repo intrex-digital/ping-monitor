@@ -367,6 +367,43 @@ class StubPhase10:
         return ""
 
 
+class StubPhase11:
+    async def users(self) -> list[object]:
+        return []
+
+    async def create_user(self, *_args: object, **_kwargs: object) -> tuple[object, list[int]]:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def update_user(self, *_args: object, **_kwargs: object) -> tuple[object, list[int]]:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def delete_user(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def totp_setup(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def totp_verify(self, *_args: object, **_kwargs: object) -> bool:
+        return False
+
+    async def disable_totp(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def directory_config(self) -> object:
+        return {
+            "enabled": False,
+            "kind": "ldap",
+            "server": None,
+            "base_dn": None,
+            "bind_user": None,
+            "allowed_group": None,
+            "user_filter": "(sAMAccountName={username})",
+        }
+
+    async def save_directory_config(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+
 class StubInventory:
     async def groups(self) -> list[object]:
         return []
@@ -441,6 +478,7 @@ def make_app() -> FastAPI:
         phase8_service=StubPhase8(),  # type: ignore[arg-type]
         phase9_service=StubPhase9(),  # type: ignore[arg-type]
         phase10_service=StubPhase10(),  # type: ignore[arg-type]
+        phase11_service=StubPhase11(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
 

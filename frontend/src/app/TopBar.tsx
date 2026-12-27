@@ -12,6 +12,7 @@ import {
   Settings,
   Target as TargetIcon,
   Wrench,
+  Users,
 } from 'lucide-react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -42,6 +43,7 @@ const DESTINATIONS: Destination[] = [
   { to: '/configuration', label: 'Configuration', icon: Wrench },
   { to: '/topology', label: 'Topology', icon: Network },
   { to: '/automation', label: 'Automation', icon: Settings },
+  { to: '/users', label: 'Users', icon: Users },
   { to: '/docs', label: 'Docs', icon: BookOpen },
   { to: '/settings', label: 'Settings', icon: Settings },
   { to: '/tools', label: 'Tools', icon: Wrench },

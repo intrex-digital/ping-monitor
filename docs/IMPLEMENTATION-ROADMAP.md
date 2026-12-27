@@ -506,6 +506,18 @@ Acceptance criteria:
 
 **Goal:** move from one administrator to controlled team access.
 
+**Implementation status:** Complete locally. LDAP/AD, TOTP provisioning and database-backed role
+integration require configured enterprise validation.
+
+Completed:
+
+- [x] Multiple users with admin/operator/viewer roles and enabled/disabled state.
+- [x] Server-side mutation denial for viewers and service/user management for operators.
+- [x] Optional site-scoped operator memberships.
+- [x] TOTP secret setup, verification and disable flows.
+- [x] Optional LDAP/AD configuration with encrypted bind credentials.
+- [x] Account lockout counters and password-reset audit hooks.
+
 Tasks:
 
 - Add users and session records.

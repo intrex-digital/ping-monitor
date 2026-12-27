@@ -27,17 +27,21 @@ class LoginRequest(BaseModel):
     """The only thing the login form sends."""
 
     password: str = Field(min_length=1, max_length=1024)
+    username: str | None = Field(default=None, min_length=1, max_length=100)
+    totp_code: str | None = Field(default=None, min_length=6, max_length=8)
 
 
 class SessionResponse(BaseModel):
     """Who is signed in."""
 
     username: str
+    role: str | None = None
 
 
 @router.post(
     "/login",
     response_model=SessionResponse,
+    response_model_exclude_none=True,
     summary="Sign in with the administrator password",
 )
 async def login(
@@ -67,7 +71,14 @@ async def login(
         await asyncio.sleep(decision.delay_seconds)
 
     try:
-        grant = await authenticator.login(payload.password)
+        if payload.username is not None or payload.totp_code is not None:
+            grant = await authenticator.login(
+                payload.password,
+                username=payload.username,
+                totp_code=payload.totp_code,
+            )
+        else:
+            grant = await authenticator.login(payload.password)
     except InvalidCredentialsError as error:
         throttle.record_failure(key)
         audit("login.failed", client=key)
@@ -81,7 +92,8 @@ async def login(
         response, grant.token, grant.expires_at, secure=request.url.scheme == "https"
     )
     audit("login.succeeded", client=key, username=grant.username)
-    return SessionResponse(username=grant.username)
+    role = getattr(grant, "role", None)
+    return SessionResponse(username=grant.username, role=None if role in {None, "admin"} else role)
 
 
 @router.post(
@@ -106,8 +118,10 @@ async def logout(
 @router.get(
     "/session",
     response_model=SessionResponse,
+    response_model_exclude_none=True,
     summary="Report who is signed in",
 )
 async def read_session(user: User = Depends(get_current_user)) -> SessionResponse:
     """The account behind the current session."""
-    return SessionResponse(username=user.username)
+    role = getattr(user, "role", None)
+    return SessionResponse(username=user.username, role=None if role in {None, "admin"} else role)

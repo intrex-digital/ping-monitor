@@ -55,6 +55,27 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="sign in first",
         )
+    role = getattr(user, "role", "admin")
+    if getattr(user, "enabled", True) is False:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="account disabled")
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        path = request.url.path
+        if role == "viewer":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="viewer access is read-only",
+            )
+        if role == "operator":
+            if "/phase11/users" in path or "/phase11/directory" in path:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="operators cannot manage users or directory credentials",
+                )
+            if "/phase8/backups" in path or "/phase10/tokens" in path:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="operators cannot manage service credentials",
+                )
 
     return user
 

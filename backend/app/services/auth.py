@@ -5,11 +5,18 @@ the browser holds in an HttpOnly cookie. Nothing here knows about HTTP, so the A
 and the rules below are testable on their own.
 """
 
+import base64
+import hashlib
+import hmac
+import secrets
+import struct
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final, Protocol, runtime_checkable
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import session_scope
@@ -20,7 +27,7 @@ from app.core.security import (
     new_session_token,
     verify_password,
 )
-from app.models import User
+from app.models import DirectoryConfig, User
 from app.repositories.users import SessionRepository, UserRepository
 
 #: Version 1 has one administrator, and the installer only asks for a password (TASK-035).
@@ -37,6 +44,7 @@ class SessionGrant:
     token: str
     username: str
     expires_at: datetime
+    role: str = "admin"
 
 
 class AuthError(Exception):
@@ -59,7 +67,13 @@ class Authenticator(Protocol):
     database and the sign in flow can gain throttling (TASK-018) without the routes changing.
     """
 
-    async def login(self, password: str) -> SessionGrant:
+    async def login(
+        self,
+        password: str,
+        *,
+        username: str | None = None,
+        totp_code: str | None = None,
+    ) -> SessionGrant:
         """Check the password and start a session."""
         ...
 
@@ -123,7 +137,13 @@ class AuthService:
             await users.set_password(existing.id, password_hash, changed_at=self._now())
             await SessionRepository(session).delete_all_for_user(existing.id)
 
-    async def login(self, password: str) -> SessionGrant:
+    async def login(
+        self,
+        password: str,
+        *,
+        username: str | None = None,
+        totp_code: str | None = None,
+    ) -> SessionGrant:
         """Check the password and start a session.
 
         When there is no account, the password is still checked against a throwaway hash so that a
@@ -131,14 +151,42 @@ class AuthService:
         """
         async with session_scope(self._session_factory) as session:
             users = UserRepository(session)
-            user = await users.get_by_username(self._username)
+            chosen_username = (username or self._username).strip()
+            user = await users.get_by_username(chosen_username)
 
             if user is None:
                 verify_password(password, dummy_password_hash())
                 raise InvalidCredentialsError("there is no administrator account yet")
 
-            if not verify_password(password, user.password_hash):
-                raise InvalidCredentialsError("the password is not correct")
+            if user is None:
+                directory = await session.scalar(select(DirectoryConfig).limit(1))
+                if directory is not None and directory.enabled:
+                    directory_ok = await _directory_login(directory, chosen_username, password)
+                    if directory_ok:
+                        user = await users.add(
+                            username=chosen_username,
+                            password_hash=dummy_password_hash(),
+                        )
+                        user.role = "viewer"
+                        user.directory_subject = chosen_username
+                        await session.flush()
+                if user is None:
+                    verify_password(password, dummy_password_hash())
+                    raise InvalidCredentialsError("the password is not correct")
+            else:
+                if not user.enabled:
+                    raise InvalidCredentialsError("the account is disabled")
+                if user.locked_until is not None and user.locked_until > self._now():
+                    raise InvalidCredentialsError("the account is temporarily locked")
+                if not verify_password(password, user.password_hash):
+                    user.failed_attempts = getattr(user, "failed_attempts", 0) + 1
+                    if user.failed_attempts >= 5:
+                        user.locked_until = self._now() + timedelta(minutes=15)
+                    raise InvalidCredentialsError("the password is not correct")
+            if user.totp_enabled and (
+                totp_code is None or not _verify_totp(user.totp_secret or "", totp_code)
+            ):
+                raise InvalidCredentialsError("the two-factor code is not correct")
 
             token = new_session_token()
             expires_at = self._now() + self._session_lifetime
@@ -148,7 +196,14 @@ class AuthService:
                 token_hash=hash_session_token(token),
                 expires_at=expires_at,
             )
-            return SessionGrant(token=token, username=user.username, expires_at=expires_at)
+            user.failed_attempts = 0
+            user.locked_until = None
+            return SessionGrant(
+                token=token,
+                username=user.username,
+                expires_at=expires_at,
+                role=getattr(user, "role", "admin"),
+            )
 
     async def resolve(self, token: str) -> User | None:
         """The account a session token belongs to, or None when it is not usable.
@@ -210,6 +265,68 @@ class AuthService:
         """Delete expired sessions and report how many went."""
         async with session_scope(self._session_factory) as session:
             return await SessionRepository(session).delete_expired(self._now())
+
+
+def _base32_secret() -> str:
+    return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+
+
+def _verify_totp(secret: str, code: str) -> bool:
+    try:
+        key = base64.b32decode(secret.upper() + "=" * ((8 - len(secret) % 8) % 8), casefold=True)
+        timestamp = int(time.time()) // 30
+        for counter in (timestamp - 1, timestamp, timestamp + 1):
+            message = struct.pack(">Q", counter)
+            digest = hmac.new(key, message, hashlib.sha1).digest()
+            offset = digest[-1] & 0x0F
+            value = (struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF) % 1_000_000
+            if hmac.compare_digest(code, f"{value:06d}"):
+                return True
+    except (ValueError, base64.binascii.Error):
+        return False
+    return False
+
+
+async def _directory_login(
+    directory: DirectoryConfig,
+    username: str,
+    password: str,
+) -> bool:
+    if not directory.server or not directory.base_dn:
+        return False
+    try:
+        from ldap3 import SUBTREE, Connection, Server
+
+        server = Server(directory.server, get_info=None)
+        bind_password = ""
+        if directory.bind_user and directory.encrypted_bind_password:
+            from app.core.credentials import unprotect
+
+            bind_password = unprotect(directory.encrypted_bind_password)
+        bind = Connection(
+            server,
+            user=directory.bind_user,
+            password=bind_password,
+            auto_bind=True,
+        )
+        search_filter = directory.user_filter.replace("{username}", username)
+        found = bind.search(
+            directory.base_dn,
+            search_filter,
+            search_scope=SUBTREE,
+            attributes=["dn"],
+        )
+        if not found or not bind.entries:
+            bind.unbind()
+            return False
+        user_dn = str(bind.entries[0].entry_dn)
+        bind.unbind()
+        user_connection = Connection(server, user=user_dn, password=password, auto_bind=True)
+        authenticated = user_connection.bound
+        user_connection.unbind()
+        return authenticated
+    except Exception:
+        return False
 
 
 __all__ = [

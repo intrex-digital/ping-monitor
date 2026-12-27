@@ -16,6 +16,8 @@ interface LocationState {
 
 export function LoginPage() {
   const [password, setPassword] = useState('')
+  const [username, setUsername] = useState('')
+  const [totpCode, setTotpCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -40,7 +42,11 @@ export function LoginPage() {
     setIsSubmitting(true)
 
     try {
-      await login(password)
+      if (username || totpCode) {
+        await login(password, username || undefined, totpCode || undefined)
+      } else {
+        await login(password)
+      }
       await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
       navigate(destination, { replace: true })
     } catch (caught) {
@@ -62,6 +68,14 @@ export function LoginPage() {
 
           <form className="mt-4 flex flex-col gap-3" onSubmit={handleSubmit} noValidate>
             <Input
+              label="Username (optional)"
+              type="text"
+              autoComplete="username"
+              value={username}
+              disabled={isSubmitting}
+              onChange={(event) => setUsername(event.target.value)}
+            />
+            <Input
               label="Password"
               type="password"
               autoComplete="current-password"
@@ -70,6 +84,15 @@ export function LoginPage() {
               disabled={isSubmitting}
               error={error ?? undefined}
               onChange={(event) => setPassword(event.target.value)}
+            />
+            <Input
+              label="Two-factor code (if enabled)"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={totpCode}
+              disabled={isSubmitting}
+              onChange={(event) => setTotpCode(event.target.value)}
             />
             <Button type="submit" isLoading={isSubmitting} disabled={password.length === 0}>
               Sign in
