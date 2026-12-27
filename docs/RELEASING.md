@@ -1,8 +1,8 @@
 # Releasing PulseMonitor
 
-The release artifact is **`installer/output/PulseMonitor-Setup.exe`** (about 90 MB as built for
-2.0.3). It contains the web UI, the Python application, the monitor engine, PostgreSQL 17, the WinSW
-service wrapper and the Visual C++ redistributable, so a user needs nothing else installed.
+The release artifact is **`installer/output/PulseMonitor-Setup.exe`**. It contains the web UI, the
+Python application, the monitor engine, PostgreSQL 17, the WinSW service wrapper and the Visual C++
+redistributable, so a user needs nothing else installed.
 
 ## Build it
 
@@ -53,11 +53,12 @@ git. `build-installer.ps1` fetches `vc_redist.x64.exe` when it is missing.
 ## Publish it on GitHub
 
 ```powershell
-git tag -a v2.0.3 -m "PulseMonitor 2.0.3"
+$version = "2.0.4" # Set this to the version being released.
+git tag -a "v$version" -m "PulseMonitor $version"
 git push origin main --tags
-gh release create v2.0.3 installer/output/PulseMonitor-Setup.exe `
-  --title "PulseMonitor 2.0.3" `
-  --notes-file docs/RELEASE-NOTES-2.0.3.md
+gh release create "v$version" installer/output/PulseMonitor-Setup.exe `
+  --title "PulseMonitor $version" `
+  --notes-file "docs/RELEASE-NOTES-$version.md"
 ```
 
 Without the GitHub CLI, create the release in the browser and attach the file.

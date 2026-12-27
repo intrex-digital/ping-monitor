@@ -24,6 +24,7 @@ import {
   startDnsLookup,
   startDomainWhois,
   startIpLookup,
+  startIpBlacklist,
   startMacLookup,
   startMxLookup,
   startNslookup,
@@ -32,6 +33,7 @@ import {
   startPortScan,
   startSntpLookup,
   startTraceroute,
+  startWhatIsMyIp,
 } from '@/services/tools'
 import type {
   BgpView,
@@ -195,6 +197,9 @@ function extractExportRows(
   if (tool === 'sntp_lookup' && res.rows) return res.rows.map((r) => ({ ...r }))
   if (tool === 'port_scan' && res.rows) return res.rows.map((r) => ({ ...r }))
   if (tool === 'bgp_info' && res.rows) return res.rows.map((r) => ({ ...r }))
+  if ((tool === 'whatismyip' || tool === 'ip_blacklist') && res.rows) {
+    return res.rows.map((r) => ({ ...r }))
+  }
   if (tool === 'nslookup') {
     return (res.addresses ?? []).map((address) => ({
       query: res.query ?? '',
@@ -309,6 +314,13 @@ export function ToolsPage() {
   const [ipStarting, setIpStarting] = useState(false)
   const [ipError, setIpError] = useState<string | null>(null)
 
+  // Server egress and DNS blocklist state
+  const [ipBlacklistAddress, setIpBlacklistAddress] = useState('')
+  const [ipBlacklistStarting, setIpBlacklistStarting] = useState(false)
+  const [ipBlacklistError, setIpBlacklistError] = useState<string | null>(null)
+  const [whatIsMyIpStarting, setWhatIsMyIpStarting] = useState(false)
+  const [whatIsMyIpError, setWhatIsMyIpError] = useState<string | null>(null)
+
   // Domain Whois state
   const [whoisDomain, setWhoisDomain] = useState('')
   const [whoisStarting, setWhoisStarting] = useState(false)
@@ -415,6 +427,14 @@ export function ToolsPage() {
   )
   const ipResult = useMemo(
     () => runEvents.find((event) => event.tool === 'ip_lookup' && event.event === 'result'),
+    [runEvents],
+  )
+  const whatIsMyIpResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'whatismyip' && event.event === 'result'),
+    [runEvents],
+  )
+  const ipBlacklistResult = useMemo(
+    () => runEvents.find((event) => event.tool === 'ip_blacklist' && event.event === 'result'),
     [runEvents],
   )
   const whoisResult = useMemo(
@@ -603,6 +623,39 @@ export function ToolsPage() {
     }
   }
 
+  async function runWhatIsMyIp() {
+    setWhatIsMyIpError(null)
+    setWhatIsMyIpStarting(true)
+    try {
+      const started = await startWhatIsMyIp()
+      recordRun('whatismyip', 'PulseMonitor server egress', started.run_id)
+    } catch (caught) {
+      setWhatIsMyIpError(
+        caught instanceof ApiError ? caught.message : 'Could not detect the server IP address.',
+      )
+    } finally {
+      setWhatIsMyIpStarting(false)
+    }
+  }
+
+  async function runIpBlacklist(overrideAddress?: string) {
+    const target = (overrideAddress ?? ipBlacklistAddress).trim()
+    if (!target) return
+    if (overrideAddress) setIpBlacklistAddress(target)
+    setIpBlacklistError(null)
+    setIpBlacklistStarting(true)
+    try {
+      const started = await startIpBlacklist(target)
+      recordRun('ip_blacklist', target, started.run_id)
+    } catch (caught) {
+      setIpBlacklistError(
+        caught instanceof ApiError ? caught.message : 'Could not check the IP blocklists.',
+      )
+    } finally {
+      setIpBlacklistStarting(false)
+    }
+  }
+
   async function runWhois(overrideDomain?: string) {
     const domain = (overrideDomain ?? whoisDomain).trim()
     if (!domain) return
@@ -647,6 +700,8 @@ export function ToolsPage() {
       void runConnectivity(tool, cleaned)
     } else if (tool === 'ip_lookup') {
       void runIpLookup(cleaned)
+    } else if (tool === 'ip_blacklist') {
+      void runIpBlacklist(cleaned)
     } else if (tool === 'dns_lookup') {
       const rtype = (extra?.recordType as DnsRecordType | undefined) ?? 'ALL'
       void runDns(cleaned, rtype)
@@ -674,6 +729,8 @@ export function ToolsPage() {
       setMxDomain(example)
     } else if (activeId === 'ip_lookup') {
       setIpAddress(example)
+    } else if (activeId === 'ip_blacklist') {
+      setIpBlacklistAddress(example)
     } else if (activeId === 'domain_whois') {
       setWhoisDomain(example)
     } else if (activeId === 'bgp_info') {
@@ -1001,6 +1058,29 @@ export function ToolsPage() {
               </form>
             ) : null}
 
+            {/* ---- Server public egress ---- */}
+            {activeId === 'whatismyip' ? (
+              <div className="flex flex-col items-start gap-3">
+                <p className="max-w-3xl text-body text-muted">
+                  Detects the public IPv4 and IPv6 addresses used by the PulseMonitor server for
+                  outbound connections. This does not report the address of your browser.
+                </p>
+                <Button
+                  type="button"
+                  isLoading={whatIsMyIpStarting}
+                  disabled={whatIsMyIpStarting}
+                  onClick={() => void runWhatIsMyIp()}
+                >
+                  Detect server IP
+                </Button>
+                {whatIsMyIpError ? (
+                  <p role="alert" className="text-label text-status-down">
+                    {whatIsMyIpError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             {/* ---- DNS Lookup ---- */}
             {activeId === 'dns_lookup' ? (
               <form
@@ -1099,6 +1179,44 @@ export function ToolsPage() {
                 {dnsError ? (
                   <p role="alert" className="text-label text-status-down">
                     {dnsError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+
+            {/* ---- IP Blacklist ---- */}
+            {activeId === 'ip_blacklist' ? (
+              <form
+                className="flex flex-col gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void runIpBlacklist()
+                }}
+              >
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="min-w-60 max-w-sm flex-1">
+                    <Input
+                      label="Public IPv4 or IPv6 address"
+                      value={ipBlacklistAddress}
+                      placeholder="8.8.8.8 or 2606:4700:4700::1111"
+                      onChange={(event) => setIpBlacklistAddress(event.target.value)}
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    isLoading={ipBlacklistStarting}
+                    disabled={ipBlacklistAddress.trim() === '' || ipBlacklistStarting}
+                  >
+                    Check blocklists
+                  </Button>
+                </div>
+                <p className="max-w-3xl text-label text-muted">
+                  Only public IPs are accepted. Checks are sent to the listed DNSBL providers; the
+                  current providers support IPv4 only, so IPv6 checks are reported as unsupported.
+                </p>
+                {ipBlacklistError ? (
+                  <p role="alert" className="text-label text-status-down">
+                    {ipBlacklistError}
                   </p>
                 ) : null}
               </form>
@@ -1615,6 +1733,8 @@ export function ToolsPage() {
                             finished.tool === 'dns_lookup' ||
                             finished.tool === 'sntp_lookup' ||
                             finished.tool === 'ip_lookup' ||
+                            finished.tool === 'whatismyip' ||
+                            finished.tool === 'ip_blacklist' ||
                             finished.tool === 'domain_whois' ||
                             finished.tool === 'bgp_info'
                               ? finished.ok === false
@@ -1731,6 +1851,8 @@ export function ToolsPage() {
                         sntpResult={sntpResult}
                         portResult={portResult}
                         ipResult={ipResult}
+                        whatismyipResult={whatIsMyIpResult}
+                        ipBlacklistResult={ipBlacklistResult}
                         whoisResult={whoisResult}
                         bgpResult={bgpResult}
                         onSelectBgpAsn={(asn) => void runBgpInfo(bgpView, asn)}
@@ -1753,7 +1875,11 @@ export function ToolsPage() {
             ) : null}
           </Card>
 
-          {lookupStatus.data && (activeId === 'mac_lookup' || activeId === 'ip_lookup') ? (
+          {lookupStatus.data &&
+          (activeId === 'mac_lookup' ||
+            activeId === 'ip_lookup' ||
+            activeId === 'whatismyip' ||
+            activeId === 'ip_blacklist') ? (
             <p className="px-1 text-label text-muted">
               Attribution: {lookupStatus.data.attribution.oui} |{' '}
               {lookupStatus.data.attribution.geoip}

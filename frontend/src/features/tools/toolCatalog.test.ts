@@ -7,6 +7,8 @@ describe('tool catalog', () => {
     expect(TOOL_ITEMS.length).toBeGreaterThan(10)
     expect(VALID_TOOL_IDS.has('ping')).toBe(true)
     expect(VALID_TOOL_IDS.has('path_diagnostics')).toBe(true)
+    expect(VALID_TOOL_IDS.has('whatismyip')).toBe(true)
+    expect(VALID_TOOL_IDS.has('ip_blacklist')).toBe(true)
     expect(TOOL_GROUPS).toContain('Connectivity')
   })
 

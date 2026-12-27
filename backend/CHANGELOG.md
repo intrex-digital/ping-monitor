@@ -2,6 +2,14 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.4] - 2026-12-28
+
+### Added
+- **What is my IP**: Reports the PulseMonitor server's public IPv4 and IPv6 egress addresses.
+- **IP blacklist**: Checks public IP addresses against supported DNS blocklists and reports
+  provider-specific outcomes.
+- Added detailed English and Bangla documentation with example screenshots for both tools.
+
 ## [2.0.3] - 2026-12-28
 
 ### Improved

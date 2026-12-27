@@ -21,7 +21,7 @@ export interface DocSection {
   readonly blocks: readonly DocBlock[]
 }
 
-export const DOC_VERSION = '2.0.3'
+export const DOC_VERSION = '2.0.4'
 
 export const EN_SECTIONS: readonly DocSection[] = [
   {
@@ -261,7 +261,8 @@ export const EN_SECTIONS: readonly DocSection[] = [
         kind: 'image',
         src: '/docs/screen-tools.png',
         alt: 'Network tools page',
-        caption: 'Tools page: ping, traceroute, pathping, NSLookup and path diagnostics.',
+        caption:
+          'The Tools workspace and its grouped navigation, including the two IP tools covered below.',
       },
       {
         kind: 'bullets',
@@ -269,7 +270,7 @@ export const EN_SECTIONS: readonly DocSection[] = [
           'Open Tools and choose a category from the sidebar switcher (Connectivity, DNS & Mail, Address & Routing, Time & Security).',
           'Each tool preserves its latest results inline, offers KPI summary cards, and lets you copy JSON or export CSV.',
           'Use pivot buttons (IP, Ping, DNS, Graph ASxxxx) directly inside result tables to jump into follow-up checks.',
-          'External lookups (DNS, MX, SNTP pools, IPinfo, RDAP, BGP, remote Port Scan) are disabled by default for air-gapped safety; enable them in Settings → Lookup tools.',
+          'External lookups (DNS, MX, SNTP pools, IPinfo, RDAP, BGP, What is my IP, IP blacklist and remote Port Scan) are disabled by default for air-gapped safety; enable them in Settings → Lookup tools.',
         ],
       },
       { kind: 'heading', text: 'Tool reference: what each tool answers' },
@@ -327,6 +328,18 @@ export const EN_SECTIONS: readonly DocSection[] = [
               'Scope, hostname, city/region/country, coordinates, ASN, org, CIDR, abuse contact and sources.',
             ],
             [
+              'What is my IP',
+              'Discover the public IPv4 and IPv6 addresses used by this PulseMonitor server for outbound connections.',
+              'No input; click Detect server IP.',
+              'One row per address family, source and timing. Either family can succeed independently; an unavailable family is shown as a partial result.',
+            ],
+            [
+              'IP blacklist',
+              'Check a public address against SpamCop SCBL and PSBL DNS blocklists.',
+              'A public IPv4 or IPv6 address, or use Check blacklist from a server-egress result.',
+              'Listed, not listed, unsupported or unavailable per source; response codes and the resolver used are shown. Current sources support IPv4 only.',
+            ],
+            [
               'Domain Whois',
               'Look up domain registration via IANA RDAP bootstrap with port-43 fallback.',
               'Domain name.',
@@ -358,6 +371,52 @@ export const EN_SECTIONS: readonly DocSection[] = [
             ],
           ],
         },
+      },
+      { kind: 'heading', text: 'What is my IP: server egress address' },
+      {
+        kind: 'paragraph',
+        text: 'This tool reports the public address of the machine running PulseMonitor—not the browser or workstation viewing the console. It makes independent HTTPS requests to ipify’s IPv4 and IPv6 endpoints. This is useful for confirming a server’s NAT egress, validating an outbound firewall change, or checking whether IPv6 is available from the server.',
+      },
+      {
+        kind: 'image',
+        src: '/docs/screen-what-is-my-ip.png',
+        alt: 'What is my IP tool showing the PulseMonitor server egress addresses',
+        caption:
+          'Illustrative sample data (documentation-only IP ranges); the two address families are checked independently.',
+      },
+      {
+        kind: 'bullets',
+        items: [
+          'Open Tools → Address & Routing → What is my IP, then select Detect server IP.',
+          'The IPv4 and IPv6 checks run independently. A working IPv4 route is retained even if IPv6 is unavailable; the result is marked partial.',
+          'Use Check blacklist beside an address to pass it directly to the IP blacklist tool.',
+          'Requires External lookups to be enabled in Settings → Lookup tools and outbound HTTPS access from the PulseMonitor host to api.ipify.org and api6.ipify.org.',
+          'The address returned is the server’s observed internet egress after NAT, VPN, proxy or gateway policy. It is not a list of local interfaces and does not reveal the browser visitor’s IP.',
+        ],
+      },
+      { kind: 'heading', text: 'IP blacklist: DNS blocklist check' },
+      {
+        kind: 'paragraph',
+        text: 'The blacklist tool performs reverse DNS queries for a manually entered public IP address against SpamCop SCBL and PSBL. It is a point-in-time lookup, not a complete reputation verdict or proof that a host is blocked by a particular mail service.',
+      },
+      {
+        kind: 'image',
+        src: '/docs/screen-ip-blacklist.png',
+        alt: 'IP blacklist tool showing per-provider DNSBL outcomes',
+        caption:
+          'Illustrative sample data only—the provider statuses are mocked, not a live listing. Each provider is shown separately so listing, clean response, unsupported family and failure are not conflated.',
+      },
+      {
+        kind: 'bullets',
+        items: [
+          'Open Tools → Time & Security → IP blacklist. Enter a public IPv4 or IPv6 address, or use the Check blacklist pivot from What is my IP.',
+          'Private, loopback, link-local, multicast and other non-public addresses are rejected before any DNSBL query is sent.',
+          'Listed means that provider returned one or more DNSBL answer records. Not listed means that the queried zone returned no listing (including NXDOMAIN).',
+          'Unavailable means the DNS query failed or the resolver/provider could not give a trustworthy answer. Unsupported means the provider does not support the address family; both currently configured DNSBLs are IPv4-only.',
+          'The check sends the reversed IP query name to the configured DNS resolver and the DNSBL zone. Configure resolvers in Settings; provider and resolver operators may observe the query.',
+          'Enable External lookups in Settings → Lookup tools. The app queries only the two named sources, applies its normal per-client lookup limit, and provides a provider documentation link for each result.',
+          'A clean result is not a guarantee that an address is reputable: lists update at different rates, use different criteria and may have false positives. Verify any listing directly with the provider before remediation.',
+        ],
       },
       { kind: 'heading', text: 'Why the tools are needed' },
       {
@@ -810,7 +869,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
             ['Logs', 'আউটেজ স্টেট পরিবর্তনের ইতিহাস।', 'হোস্ট ও open/closed অবস্থা দিয়ে ফিল্টার।'],
             [
               'Tools',
-              '১৩টি নেটওয়ার্ক ও লুকআপ টুলসহ গ্রুপ করা টুল সুইচার।',
+              '১৫টি নেটওয়ার্ক ও লুকআপ টুলসহ গ্রুপ করা টুল সুইচার।',
               'Ping, Traceroute, Pathping, Path diagnostics, DNS, MX, NSLookup, IP, Domain Whois, BGP, MAC, SNTP ও Port scan চালানো এবং CSV/JSON এক্সপোর্ট।',
             ],
             [
@@ -897,7 +956,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
         kind: 'image',
         src: '/docs/screen-tools.png',
         alt: 'নেটওয়ার্ক টুলস পেজ',
-        caption: 'Tools পেজ: ১৩টি নেটওয়ার্ক ও লুকআপ টুলসহ টুল সুইচার।',
+        caption: 'Tools পেজ: ১৫টি নেটওয়ার্ক ও লুকআপ টুলসহ গ্রুপ করা সুইচার।',
       },
       {
         kind: 'bullets',
@@ -905,7 +964,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
           'Tools খুলে সাইডবার সুইচার থেকে ক্যাটাগরি বেছে নিন (Connectivity, DNS & Mail, Address & Routing, Time & Security)।',
           'প্রতিটি টুল নিজের সর্বশেষ ফলাফল সংরক্ষণ করে, KPI কার্ড দেখায় এবং JSON কপি বা CSV এক্সপোর্ট করতে দেয়।',
           'ফলাফল টেবিলের ভেতরের পিভট বাটন (IP, Ping, DNS, Graph ASxxxx) দিয়ে সরাসরি পরবর্তী টুলে যান।',
-          'এক্সটার্নাল লুকআপ (DNS, MX, SNTP পুল, IPinfo, RDAP, BGP, রিমোট Port Scan) ডিফল্টভাবে বন্ধ থাকে; Settings → Lookup tools থেকে চালু করুন।',
+          'এক্সটার্নাল লুকআপ (DNS, MX, SNTP পুল, IPinfo, RDAP, BGP, What is my IP, IP blacklist ও রিমোট Port Scan) ডিফল্টভাবে বন্ধ থাকে; Settings → Lookup tools থেকে চালু করুন।',
         ],
       },
       {
@@ -966,6 +1025,18 @@ export const BN_SECTIONS: readonly DocSection[] = [
               'স্কোপ, হোস্টনেম, শহর/দেশ, স্থানাঙ্ক, ASN, প্রতিষ্ঠান, CIDR ও উৎস।',
             ],
             [
+              'What is my IP',
+              'PulseMonitor সার্ভার থেকে ইন্টারনেটে যাওয়ার সময় ব্যবহৃত পাবলিক IPv4 ও IPv6 ঠিকানা দেখা।',
+              'কোনো ইনপুট নয়; Detect server IP চাপুন।',
+              'প্রতি address family-র ঠিকানা, উৎস ও সময়। দুই family আলাদাভাবে পরীক্ষা হয়; একটি ব্যর্থ হলেও অন্যটির ফল থাকে।',
+            ],
+            [
+              'IP blacklist',
+              'SpamCop SCBL ও PSBL DNS blocklist-এ পাবলিক IP ঠিকানা পরীক্ষা।',
+              'পাবলিক IPv4 বা IPv6 ঠিকানা; সার্ভার IP ফলাফলের Check blacklist পিভটও ব্যবহার করতে পারেন।',
+              'প্রতি উৎসে Listed, Not listed, Unsupported বা Unavailable; response code ও resolver দেখায়। বর্তমান উৎসগুলো শুধু IPv4 সমর্থন করে।',
+            ],
+            [
               'Domain Whois',
               'IANA RDAP বুটস্ট্র্যাপ ও port-43 ফলব্যাকের মাধ্যমে ডোমেইন রেজিস্ট্রেশন দেখা।',
               'ডোমেইন নাম।',
@@ -997,6 +1068,58 @@ export const BN_SECTIONS: readonly DocSection[] = [
             ],
           ],
         },
+      },
+      {
+        kind: 'heading',
+        text: 'What is my IP: সার্ভারের egress ঠিকানা',
+      },
+      {
+        kind: 'paragraph',
+        text: 'এই টুল PulseMonitor চালানো মেশিনের পাবলিক ঠিকানা দেখায়—কনসোল দেখা ব্রাউজার বা ওয়ার্কস্টেশনের ঠিকানা নয়। এটি ipify-এর IPv4 ও IPv6 endpoint-এ আলাদা HTTPS অনুরোধ করে। সার্ভারের NAT egress, outbound firewall পরিবর্তন বা IPv6 সংযোগ যাচাইয়ে এটি কাজে লাগে।',
+      },
+      {
+        kind: 'image',
+        src: '/docs/screen-what-is-my-ip.png',
+        alt: 'PulseMonitor সার্ভারের egress ঠিকানাসহ What is my IP টুল',
+        caption:
+          'শুধু উদাহরণ ডেটা (documentation-এর জন্য সংরক্ষিত IP range); দুই address family আলাদাভাবে পরীক্ষা হয়।',
+      },
+      {
+        kind: 'bullets',
+        items: [
+          'Tools → Address & Routing → What is my IP খুলে Detect server IP চাপুন।',
+          'IPv4 ও IPv6 আলাদা পরীক্ষা হয়। IPv6 না চললেও IPv4 ফলাফল থাকে; ফলাফলটি partial হিসেবে চিহ্নিত হয়।',
+          'ঠিকানার পাশের Check blacklist ব্যবহার করে সরাসরি IP blacklist টুলে যান।',
+          'Settings → Lookup tools-এ External lookups চালু এবং PulseMonitor host থেকে api.ipify.org ও api6.ipify.org-এ outbound HTTPS দরকার।',
+          'দেখানো ঠিকানাটি NAT, VPN, proxy বা gateway পেরিয়ে সার্ভারের পর্যবেক্ষিত internet egress; এটি local interface তালিকা নয় এবং browser visitor-এর IP দেখায় না।',
+        ],
+      },
+      {
+        kind: 'heading',
+        text: 'IP blacklist: DNS blocklist পরীক্ষা',
+      },
+      {
+        kind: 'paragraph',
+        text: 'এই টুল হাতে দেওয়া পাবলিক IP-এর reverse DNS query SpamCop SCBL ও PSBL-এ পরীক্ষা করে। এটি নির্দিষ্ট সময়ের একটি lookup; পূর্ণ reputation verdict নয় এবং কোনো mail service ঠিকানাটি block করবে তার নিশ্চয়তাও নয়।',
+      },
+      {
+        kind: 'image',
+        src: '/docs/screen-ip-blacklist.png',
+        alt: 'প্রতি DNSBL provider-এর ফলাফলসহ IP blacklist টুল',
+        caption:
+          'শুধু উদাহরণ ডেটা—provider-এর status mock, live listing নয়। প্রতিটি provider আলাদা দেখানো হয়, যাতে listing, clean response, unsupported family ও failure গুলিয়ে না যায়।',
+      },
+      {
+        kind: 'bullets',
+        items: [
+          'Tools → Time & Security → IP blacklist খুলুন। পাবলিক IPv4 বা IPv6 দিন, অথবা What is my IP ফলাফলের Check blacklist পিভট ব্যবহার করুন।',
+          'Private, loopback, link-local, multicast ও অন্যান্য non-public ঠিকানায় DNSBL query পাঠানোর আগেই অনুরোধ প্রত্যাখ্যান করা হয়।',
+          'Listed মানে provider এক বা একাধিক DNSBL answer record দিয়েছে। Not listed মানে queried zone-এ listing পাওয়া যায়নি (NXDOMAIN-সহ)।',
+          'Unavailable মানে DNS query ব্যর্থ বা resolver/provider নির্ভরযোগ্য উত্তর দিতে পারেনি। Unsupported মানে address family provider সমর্থন করে না; বর্তমানে দুইটি DNSBL-ই শুধু IPv4 সমর্থন করে।',
+          'Reversed IP query name configured DNS resolver ও DNSBL zone-এ পাঠানো হয়। Settings থেকে resolver কনফিগার করুন; resolver ও provider query দেখতে পারে।',
+          'Settings → Lookup tools-এ External lookups চালু করুন। অ্যাপ শুধু নামযুক্ত দুইটি source query করে, স্বাভাবিক per-client lookup limit মানে এবং ফলাফলে provider documentation দেয়।',
+          'Clean ফলাফল ঠিকানাটি সুনামসম্পন্ন—এমন নিশ্চয়তা নয়। তালিকার আপডেট, মানদণ্ড ও false positive হতে পারে; ব্যবস্থা নেওয়ার আগে provider-এর কাছে যাচাই করুন।',
+        ],
       },
       {
         kind: 'heading',

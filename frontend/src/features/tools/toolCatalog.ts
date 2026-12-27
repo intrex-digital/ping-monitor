@@ -6,11 +6,13 @@ import {
   Globe,
   Mail,
   Network,
+  LocateFixed,
   Radar,
   Route,
   Search,
   Server,
   Shield,
+  ShieldAlert,
   Waypoints,
 } from 'lucide-react'
 
@@ -96,6 +98,14 @@ export const TOOL_ITEMS: readonly ToolNavItem[] = [
     examples: ['1.1.1.1', '8.8.8.8', 'cloudflare.com'],
   },
   {
+    id: 'whatismyip',
+    label: 'What is my IP',
+    group: 'Address & Routing',
+    icon: LocateFixed,
+    description: 'Discover the public IPv4 and IPv6 egress addresses of this PulseMonitor server.',
+    statusKey: 'whatismyip',
+  },
+  {
     id: 'domain_whois',
     label: 'Domain Whois',
     group: 'Address & Routing',
@@ -138,6 +148,15 @@ export const TOOL_ITEMS: readonly ToolNavItem[] = [
     description: 'Run a bounded TCP connect scan on authorized hosts.',
     statusKey: 'port_scan_local',
     examples: ['127.0.0.1'],
+  },
+  {
+    id: 'ip_blacklist',
+    label: 'IP blacklist',
+    group: 'Time & Security',
+    icon: ShieldAlert,
+    description: 'Check a public IP against supported DNS blocklists.',
+    statusKey: 'ip_blacklist',
+    examples: ['8.8.8.8', '1.1.1.1'],
   },
 ]
 

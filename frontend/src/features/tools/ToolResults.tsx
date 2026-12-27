@@ -7,9 +7,11 @@ import { BgpGraph } from '@/features/tools/BgpGraph'
 import { statusLabel } from '@/features/tools/toolStatus'
 import type { DiagnosticJob } from '@/types/diagnostics'
 import type {
+  DnsblRow,
   DnsRecord,
   MxRecord,
   PortScanRow,
+  PublicIpRow,
   SntpPoolRow,
   ToolEvent,
   ToolName,
@@ -393,6 +395,147 @@ function MacLookupTable({ event }: { event: ToolEvent | undefined }) {
         <Cell>{event?.detail ?? event?.error ?? 'Waiting for the lookup...'}</Cell>
       </tr>
     </TableShell>
+  )
+}
+
+function isPublicIpRow(value: unknown): value is PublicIpRow {
+  const row = asRecord(value)
+  return (
+    row !== null &&
+    (row.family === 'IPv4' || row.family === 'IPv6') &&
+    (row.status === 'available' || row.status === 'unavailable')
+  )
+}
+
+function WhatIsMyIpTable({
+  event,
+  onPivot,
+}: {
+  event: ToolEvent | undefined
+  onPivot?: ToolPivotHandler
+}) {
+  const rows = useMemo(() => (event?.rows ?? []).filter(isPublicIpRow), [event?.rows])
+  return (
+    <TableShell
+      caption="PulseMonitor server public egress addresses"
+      headings={['Family', 'Public address', 'Status', 'Source', 'Duration', 'Action']}
+    >
+      {rows.length === 0 ? (
+        <EmptyRow columns={6} text={event?.error ?? 'Waiting for the egress lookup...'} />
+      ) : (
+        rows.map((row) => (
+          <tr key={row.family} className="transition-colors hover:bg-grid-hover">
+            <Cell>{row.family}</Cell>
+            <Cell mono>{row.address ?? '-'}</Cell>
+            <Cell>
+              <Badge tone={row.status === 'available' ? 'up' : 'warning'}>
+                {row.status === 'available' ? 'Available' : 'Unavailable'}
+              </Badge>
+            </Cell>
+            <Cell>{row.source}</Cell>
+            <Cell>{row.duration_ms.toFixed(2)} ms</Cell>
+            <Cell>
+              {row.address && onPivot ? (
+                <PivotButton
+                  label="Check blacklist"
+                  onClick={() => onPivot('ip_blacklist', row.address!)}
+                />
+              ) : (
+                (row.error ?? '-')
+              )}
+            </Cell>
+          </tr>
+        ))
+      )}
+    </TableShell>
+  )
+}
+
+function isDnsblRow(value: unknown): value is DnsblRow {
+  const row = asRecord(value)
+  return (
+    row !== null &&
+    typeof row.name === 'string' &&
+    typeof row.zone === 'string' &&
+    (row.status === 'listed' ||
+      row.status === 'clear' ||
+      row.status === 'unsupported' ||
+      row.status === 'unavailable')
+  )
+}
+
+function IpBlacklistTable({ event }: { event: ToolEvent | undefined }) {
+  const rows = useMemo(() => (event?.rows ?? []).filter(isDnsblRow), [event?.rows])
+  const listedCount = rows.filter((row) => row.status === 'listed').length
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <KpiCard label="Checked address" value={event?.address ?? '-'} />
+        <KpiCard
+          label="Listed sources"
+          value={String(listedCount)}
+          tone={listedCount > 0 ? 'warning' : 'up'}
+        />
+        <KpiCard
+          label="Sources checked"
+          value={String(
+            rows.filter((row) => row.status === 'listed' || row.status === 'clear').length,
+          )}
+        />
+        <KpiCard
+          label="Overall"
+          value={event?.detail ?? 'Waiting for the lookup...'}
+          tone={event?.ok === false ? 'warning' : undefined}
+        />
+      </div>
+      <TableShell
+        caption="IP blacklist lookup results"
+        headings={['DNS blocklist', 'Status', 'DNS response', 'Resolver', 'Duration', 'Details']}
+      >
+        {rows.length === 0 ? (
+          <EmptyRow columns={6} text={event?.error ?? 'Waiting for DNS blocklist results...'} />
+        ) : (
+          rows.map((row) => (
+            <tr key={row.source} className="transition-colors hover:bg-grid-hover">
+              <Cell>
+                <a
+                  href={row.documentation_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-primary underline hover:no-underline"
+                >
+                  {row.name}
+                </a>
+                <p className="font-mono text-[11px] text-muted">{row.zone}</p>
+              </Cell>
+              <Cell>
+                <Badge
+                  tone={
+                    row.status === 'clear' ? 'up' : row.status === 'listed' ? 'warning' : 'neutral'
+                  }
+                >
+                  {row.status === 'clear'
+                    ? 'Not listed'
+                    : row.status === 'listed'
+                      ? 'Listed'
+                      : row.status === 'unsupported'
+                        ? 'Unsupported'
+                        : 'Unavailable'}
+                </Badge>
+              </Cell>
+              <Cell mono>{row.response_codes.length ? row.response_codes.join(', ') : '-'}</Cell>
+              <Cell mono>{row.resolver ?? '-'}</Cell>
+              <Cell>{row.duration_ms.toFixed(2)} ms</Cell>
+              <Cell>{row.error ?? '-'}</Cell>
+            </tr>
+          ))
+        )}
+      </TableShell>
+      <p className="text-label text-muted">
+        A “not listed” response applies only to these sources at this time. DNSBL data can be
+        delayed or inaccurate; verify a listing with the provider before taking action.
+      </p>
+    </div>
   )
 }
 
@@ -948,6 +1091,12 @@ function IpLookupTable({
               {onPivot ? (
                 <PivotButton label="Ping" onClick={() => onPivot('ping', event.address!)} />
               ) : null}
+              {onPivot && (event.scope ?? event.classification) === 'public' ? (
+                <PivotButton
+                  label="Blacklist"
+                  onClick={() => onPivot('ip_blacklist', event.address!)}
+                />
+              ) : null}
             </div>
           </div>
         </div>
@@ -1211,6 +1360,8 @@ export function ToolResults({
   ipResult,
   whoisResult,
   bgpResult,
+  whatismyipResult,
+  ipBlacklistResult,
   onSelectBgpAsn,
   onPivot,
 }: {
@@ -1225,6 +1376,8 @@ export function ToolResults({
   ipResult?: ToolEvent | undefined
   whoisResult?: ToolEvent | undefined
   bgpResult?: ToolEvent | undefined
+  whatismyipResult?: ToolEvent | undefined
+  ipBlacklistResult?: ToolEvent | undefined
   onSelectBgpAsn?: (asn: string) => void
   onPivot?: ToolPivotHandler
 }) {
@@ -1238,6 +1391,8 @@ export function ToolResults({
   if (tool === 'sntp_lookup') return <SntpLookupTable event={sntpResult} />
   if (tool === 'port_scan') return <PortScanTable event={portResult} />
   if (tool === 'ip_lookup') return <IpLookupTable event={ipResult} onPivot={onPivot} />
+  if (tool === 'whatismyip') return <WhatIsMyIpTable event={whatismyipResult} onPivot={onPivot} />
+  if (tool === 'ip_blacklist') return <IpBlacklistTable event={ipBlacklistResult} />
   if (tool === 'domain_whois') return <DomainWhoisTable event={whoisResult} />
   if (tool === 'bgp_info') return <BgpInfoTable event={bgpResult} onSelectAsn={onSelectBgpAsn} />
   return <p className="text-body text-muted">Waiting for a tool run...</p>

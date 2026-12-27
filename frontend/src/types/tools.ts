@@ -13,6 +13,8 @@ export type ToolName =
   | 'ip_lookup'
   | 'domain_whois'
   | 'bgp_info'
+  | 'whatismyip'
+  | 'ip_blacklist'
 
 export type DnsRecordType =
   'ALL' | 'A' | 'AAAA' | 'MX' | 'NS' | 'TXT' | 'CNAME' | 'SOA' | 'PTR' | 'SRV' | 'CAA'
@@ -103,6 +105,29 @@ export interface PortScanRow {
   readonly detail?: string | null
 }
 
+export interface PublicIpRow {
+  readonly family: 'IPv4' | 'IPv6'
+  readonly address: string | null
+  readonly status: 'available' | 'unavailable'
+  readonly source: string
+  readonly duration_ms: number
+  readonly error?: string | null
+}
+
+export interface DnsblRow {
+  readonly source: string
+  readonly name: string
+  readonly zone: string
+  readonly documentation_url: string
+  readonly address: string
+  readonly listed: boolean | null
+  readonly response_codes: readonly string[]
+  readonly resolver: string | null
+  readonly duration_ms: number
+  readonly error?: string | null
+  readonly status: 'listed' | 'clear' | 'unsupported' | 'unavailable'
+}
+
 export interface LookupSourceStatus {
   readonly source: string
   readonly ok: boolean
@@ -166,7 +191,9 @@ export interface ToolEvent {
   readonly offset_ms?: number | null
   readonly delay_ms?: number | null
   readonly server_time?: string
-  readonly rows?: readonly (PortScanRow | SntpPoolRow | Record<string, unknown>)[]
+  readonly rows?: readonly (
+    PortScanRow | SntpPoolRow | PublicIpRow | DnsblRow | Record<string, unknown>
+  )[]
   readonly open?: number
   readonly closed?: number
   readonly filtered?: number

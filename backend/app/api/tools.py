@@ -92,6 +92,12 @@ class IpLookupRequest(BaseModel):
     address: str = Field(min_length=1, max_length=253)
 
 
+class IpBlacklistRequest(BaseModel):
+    """An on-demand DNSBL check for a public IPv4 or IPv6 address."""
+
+    address: str = Field(min_length=1, max_length=45)
+
+
 class DomainWhoisRequest(BaseModel):
     """An on-demand domain WHOIS/RDAP lookup."""
 
@@ -447,6 +453,70 @@ async def start_ip_lookup(
         ) from error
 
     audit_lookup("ip_lookup", client=client, target=payload.address, outcome="started")
+    return RunStarted(run_id=run_id)
+
+
+@router.post(
+    "/whatismyip",
+    response_model=RunStarted,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Discover the PulseMonitor server's public IPv4 and IPv6 egress addresses",
+)
+async def start_whatismyip(
+    request: Request,
+    service: ToolService = Depends(get_tools),
+) -> RunStarted:
+    """Begin an on-demand egress lookup. The browser user's address is not queried."""
+    client = client_key(request)
+    try:
+        run_id = await service.start_whatismyip(client=client)
+    except LookupDisabledError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
+    except ToolBusyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(error),
+            headers={"Retry-After": "5"},
+        ) from error
+
+    audit_lookup(
+        "whatismyip",
+        client=client,
+        target="PulseMonitor server egress",
+        outcome="started",
+    )
+    return RunStarted(run_id=run_id)
+
+
+@router.post(
+    "/ip-blacklist",
+    response_model=RunStarted,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Check a public IP against supported DNS blocklists",
+)
+async def start_ip_blacklist(
+    payload: IpBlacklistRequest,
+    request: Request,
+    service: ToolService = Depends(get_tools),
+) -> RunStarted:
+    """Begin a DNSBL check; non-public addresses are refused before any DNS query."""
+    client = client_key(request)
+    try:
+        run_id = await service.start_ip_blacklist(payload.address, client=client)
+    except (InvalidLookupInputError, LookupDisabledError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
+    except ToolBusyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(error),
+            headers={"Retry-After": "5"},
+        ) from error
+
+    audit_lookup("ip_blacklist", client=client, target=payload.address, outcome="started")
     return RunStarted(run_id=run_id)
 
 

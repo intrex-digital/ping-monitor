@@ -37,6 +37,8 @@ _LOOKUP_SOURCES = frozenset(
         "mx",
         "dns",
         "port-scan",
+        "public-ip",
+        "ip-blacklist",
     }
 )
 

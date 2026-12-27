@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { ToolResults } from '@/features/tools/ToolResults'
 import type { ToolEvent } from '@/types/tools'
@@ -89,6 +89,103 @@ describe('ToolResults', () => {
     expect(screen.getByText('IEEE Demo Vendor')).toBeInTheDocument()
     expect(screen.getByText(/aabbccdde/)).toBeInTheDocument()
     expect(screen.getByText('AA:BB:CC:DD:EE:FF')).toBeInTheDocument()
+  })
+
+  it('renders server egress by family and pivots an address into the blacklist check', () => {
+    const onPivot = vi.fn()
+    render(
+      <ToolResults
+        tool="whatismyip"
+        events={[]}
+        lookupResult={undefined}
+        whatismyipResult={event({
+          tool: 'whatismyip',
+          event: 'result',
+          rows: [
+            {
+              family: 'IPv4',
+              address: '203.0.113.10',
+              status: 'available',
+              source: 'ipify',
+              duration_ms: 12.5,
+            },
+            {
+              family: 'IPv6',
+              address: null,
+              status: 'unavailable',
+              source: 'ipify',
+              duration_ms: 100,
+              error: 'IPv6 is unavailable',
+            },
+          ],
+        })}
+        onPivot={onPivot}
+      />,
+    )
+
+    expect(screen.getByText('203.0.113.10')).toBeInTheDocument()
+    expect(screen.getByText('IPv6 is unavailable')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /check blacklist/i }))
+    expect(onPivot).toHaveBeenCalledWith('ip_blacklist', '203.0.113.10')
+  })
+
+  it('distinguishes listed, clear, and unsupported DNSBL outcomes', () => {
+    render(
+      <ToolResults
+        tool="ip_blacklist"
+        events={[]}
+        lookupResult={undefined}
+        ipBlacklistResult={event({
+          tool: 'ip_blacklist',
+          event: 'result',
+          address: '8.8.8.8',
+          found: 1,
+          rows: [
+            {
+              source: 'spamcop',
+              name: 'SpamCop SCBL',
+              zone: 'bl.spamcop.net',
+              documentation_url: 'https://www.spamcop.net/bl.shtml',
+              address: '8.8.8.8',
+              listed: true,
+              response_codes: ['127.0.0.2'],
+              resolver: '1.1.1.1',
+              duration_ms: 5,
+              status: 'listed',
+            },
+            {
+              source: 'psbl',
+              name: 'Passive Spam Block List (PSBL)',
+              zone: 'psbl.surriel.com',
+              documentation_url: 'https://psbl.org/howto',
+              address: '8.8.8.8',
+              listed: false,
+              response_codes: [],
+              resolver: '1.1.1.1',
+              duration_ms: 8,
+              status: 'clear',
+            },
+            {
+              source: 'ipv6-only',
+              name: 'Example IPv6 DNSBL',
+              zone: 'example.test',
+              documentation_url: 'https://example.test',
+              address: '8.8.8.8',
+              listed: null,
+              response_codes: [],
+              resolver: null,
+              duration_ms: 0,
+              status: 'unsupported',
+            },
+          ],
+        })}
+      />,
+    )
+
+    expect(screen.getByText('Listed')).toBeInTheDocument()
+    expect(screen.getByText('Not listed')).toBeInTheDocument()
+    expect(screen.getByText('Unsupported')).toBeInTheDocument()
+    expect(screen.getByText('127.0.0.2')).toBeInTheDocument()
   })
 
   it('renders MX records with preference and TTL', () => {

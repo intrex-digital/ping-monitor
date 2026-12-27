@@ -52,11 +52,13 @@ from app.services.lookup_tools import (
     BgpInfoRunner,
     DnsLookupRunner,
     DomainWhoisRunner,
+    IpBlacklistRunner,
     IpLookupRunner,
     MacLookupRunner,
     MxLookupRunner,
     PortScanRunner,
     SntpLookupRunner,
+    WhatIsMyIpRunner,
 )
 from app.services.lookups import LookupPolicy, LookupRateLimiter
 
@@ -240,6 +242,8 @@ class ToolService:
         ip_lookup: IpLookupRunner | None = None,
         domain_whois: DomainWhoisRunner | None = None,
         bgp_info: BgpInfoRunner | None = None,
+        whatismyip: WhatIsMyIpRunner | None = None,
+        ip_blacklist: IpBlacklistRunner | None = None,
     ) -> None:
         if max_concurrent < 1:
             raise ValueError("at least one tool run must be allowed")
@@ -266,6 +270,8 @@ class ToolService:
         self._ip_lookup = ip_lookup
         self._domain_whois = domain_whois
         self._bgp_info = bgp_info
+        self._whatismyip = whatismyip
+        self._ip_blacklist = ip_blacklist
 
     @property
     def running(self) -> int:
@@ -349,6 +355,8 @@ class ToolService:
         self._ip_lookup = None
         self._domain_whois = None
         self._bgp_info = None
+        self._whatismyip = None
+        self._ip_blacklist = None
 
     def _lookup_runner(self) -> MacLookupRunner:
         """Build the lookup runner on first use, from the application settings."""
@@ -465,6 +473,37 @@ class ToolService:
         runner.check_policy(normalised)
         return self._start("ip_lookup", runner.run, normalised, client)
 
+    def _whatismyip_runner(self) -> WhatIsMyIpRunner:
+        if self._whatismyip is None:
+            self._whatismyip = WhatIsMyIpRunner(
+                self._lookup_policy or LookupPolicy(self._settings()),
+                self._lookup_limiter or LookupRateLimiter(),
+            )
+        return self._whatismyip
+
+    async def start_whatismyip(self, *, client: str = "unknown") -> str:
+        """Begin a public IPv4/IPv6 egress lookup for the PulseMonitor server."""
+        runner = self._whatismyip_runner()
+        runner.check_policy()
+        return self._start("whatismyip", runner.run, client)
+
+    def _ip_blacklist_runner(self) -> IpBlacklistRunner:
+        if self._ip_blacklist is None:
+            settings = self._settings()
+            self._ip_blacklist = IpBlacklistRunner(
+                self._lookup_policy or LookupPolicy(settings),
+                self._lookup_limiter or LookupRateLimiter(),
+                resolver=settings.dns_resolver,
+                fallback_resolver=settings.dns_resolver_secondary,
+            )
+        return self._ip_blacklist
+
+    async def start_ip_blacklist(self, address: str, *, client: str = "unknown") -> str:
+        """Begin a DNSBL check for a public IPv4 or IPv6 address."""
+        runner = self._ip_blacklist_runner()
+        target = runner.check_policy(address)
+        return self._start("ip_blacklist", runner.run, target, client)
+
     def _domain_whois_runner(self) -> DomainWhoisRunner:
         if self._domain_whois is None:
             settings = self._settings()
@@ -551,6 +590,8 @@ class ToolService:
             ip_reason = ipinfo_reason or rdap_reason
         domain_reason = None if (rdap_reason is None or whois_reason is None) else rdap_reason
         bgp_reason = policy.reason("bgp", scope="external")
+        public_ip_reason = policy.reason("public-ip", scope="external")
+        ip_blacklist_reason = policy.reason("ip-blacklist", scope="external")
         return {
             "external_lookups": settings.external_lookups,
             "sources": {
@@ -602,6 +643,14 @@ class ToolService:
                 "bgp_info": {
                     "enabled": bgp_reason is None,
                     "reason": bgp_reason,
+                },
+                "whatismyip": {
+                    "enabled": public_ip_reason is None,
+                    "reason": public_ip_reason,
+                },
+                "ip_blacklist": {
+                    "enabled": ip_blacklist_reason is None,
+                    "reason": ip_blacklist_reason,
                 },
                 "rdap": {
                     "enabled": rdap_reason is None,

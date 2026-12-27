@@ -90,6 +90,19 @@ export function startIpLookup(address: string): Promise<RunStarted> {
   })
 }
 
+export function startWhatIsMyIp(): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/whatismyip', {
+    method: 'POST',
+  })
+}
+
+export function startIpBlacklist(address: string): Promise<RunStarted> {
+  return request<RunStarted>('/api/tools/ip-blacklist', {
+    method: 'POST',
+    body: JSON.stringify({ address }),
+  })
+}
+
 export function startDomainWhois(domain: string): Promise<RunStarted> {
   return request<RunStarted>('/api/tools/domain-whois', {
     method: 'POST',

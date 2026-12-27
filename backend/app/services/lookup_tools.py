@@ -12,7 +12,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from app.network.dns import DnsCache, Resolution, Resolver
 from app.network.lookup.bgp import (
@@ -30,6 +30,7 @@ from app.network.lookup.dns_rr import (
     query_mx,
     validate_dns_record_type,
 )
+from app.network.lookup.dnsbl import DNSBL_SOURCES, DnsblSource, reverse_query_name
 from app.network.lookup.errors import (
     LookupDisabledError,
     LookupRateLimitError,
@@ -39,6 +40,11 @@ from app.network.lookup.errors import (
 from app.network.lookup.geolocation import GeoIpLookup, GeoIpRegistry
 from app.network.lookup.ipinfo import IPINFO_ATTRIBUTION, IpInfoResult, lookup_ipinfo
 from app.network.lookup.oui import OuiRegistry, OuiRegistryError, is_locally_administered
+from app.network.lookup.public_ip import (
+    PUBLIC_IP_ENDPOINTS,
+    PublicIpObservation,
+    query_public_ip,
+)
 from app.network.lookup.rdap import (
     DomainWhoisResult,
     RdapIpResult,
@@ -68,6 +74,20 @@ from app.network.tcp import TcpProbe
 from app.services.lookups import LookupPolicy, LookupRateLimiter, audit_lookup
 
 Emit = Callable[[dict[str, Any]], None]
+
+
+class IpBlacklistRow(TypedDict):
+    source: str
+    name: str
+    zone: str
+    documentation_url: str
+    address: str
+    listed: bool | None
+    response_codes: list[str]
+    resolver: str | None
+    duration_ms: float
+    error: str | None
+    status: Literal["listed", "clear", "unsupported", "unavailable"]
 
 
 class MacLookupRunner:
@@ -1775,13 +1795,409 @@ class BgpInfoRunner:
         )
 
 
+class WhatIsMyIpRunner:
+    """Discover the PulseMonitor server's IPv4 and IPv6 public egress addresses."""
+
+    def __init__(
+        self,
+        policy: LookupPolicy,
+        limiter: LookupRateLimiter,
+        *,
+        lookup: Callable[[str], PublicIpObservation] = query_public_ip,
+    ) -> None:
+        self._policy = policy
+        self._limiter = limiter
+        self._lookup = lookup
+
+    def check_policy(self) -> None:
+        self._policy.allow("public-ip", scope="external")
+
+    async def run(self, run_id: str, client: str, emit: Emit) -> None:
+        started = time.monotonic()
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "whatismyip",
+                "event": "started",
+                "query": "PulseMonitor server egress",
+                "at": datetime.now(UTC).isoformat(),
+            }
+        )
+        try:
+            self._policy.allow("public-ip", scope="external")
+            self._limiter.check(f"whatismyip:{client}")
+        except (LookupDisabledError, LookupRateLimitError) as error:
+            self._refused(run_id, client, str(error), emit, started)
+            return
+
+        observations = await asyncio.gather(
+            *(asyncio.to_thread(self._lookup, family) for family in PUBLIC_IP_ENDPOINTS)
+        )
+        rows = [
+            {
+                "family": item.family,
+                "address": item.address,
+                "status": item.status,
+                "source": item.source,
+                "duration_ms": item.duration_ms,
+                "error": item.error,
+            }
+            for item in observations
+        ]
+        addresses = [item.address for item in observations if item.address is not None]
+        source_statuses = [
+            SourceStatus(
+                source=f"ipify-{item.family.lower()}",
+                ok=item.address is not None,
+                status=item.status,
+                error=item.error,
+                duration_ms=item.duration_ms,
+            )
+            for item in observations
+        ]
+        ok = bool(addresses)
+        partial = any(item.address is None for item in observations)
+        duration_ms = round((time.monotonic() - started) * 1000, 2)
+        detail = (
+            f"{len(addresses)} address family/families detected"
+            if ok
+            else "No public egress address could be detected"
+        )
+        result = LookupResult(
+            tool="whatismyip",
+            target="PulseMonitor server egress",
+            sections={"addresses": addresses, "rows": rows},
+            sources=tuple(source_statuses),
+            duration_ms=duration_ms,
+        )
+        emit(
+            {
+                **result.as_event(),
+                "run_id": run_id,
+                "event": "result",
+                "query": "PulseMonitor server egress",
+                "addresses": addresses,
+                "rows": rows,
+                "ok": ok,
+                "partial": partial,
+                "detail": detail,
+            }
+        )
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "whatismyip",
+                "event": "finished",
+                "ok": ok,
+                "partial": partial,
+                "error": None if ok else detail,
+                "duration_ms": duration_ms,
+            }
+        )
+        audit_lookup(
+            "whatismyip",
+            client=client,
+            target="PulseMonitor server egress",
+            outcome="partial" if partial else ("ok" if ok else "unavailable"),
+        )
+
+    def _refused(
+        self,
+        run_id: str,
+        client: str,
+        reason: str,
+        emit: Emit,
+        started: float,
+    ) -> None:
+        message = clean_text(reason, 200)
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "whatismyip",
+                "event": "result",
+                "query": "PulseMonitor server egress",
+                "rows": [],
+                "error": message,
+                "detail": message,
+                "at": datetime.now(UTC).isoformat(),
+            }
+        )
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "whatismyip",
+                "event": "finished",
+                "ok": False,
+                "error": message,
+                "duration_ms": round((time.monotonic() - started) * 1000, 2),
+            }
+        )
+        audit_lookup(
+            "whatismyip",
+            client=client,
+            target="PulseMonitor server egress",
+            outcome="refused",
+            reason=message,
+        )
+
+
+class IpBlacklistRunner:
+    """Check a public IP against the supported, low-volume DNSBL sources."""
+
+    def __init__(
+        self,
+        policy: LookupPolicy,
+        limiter: LookupRateLimiter,
+        *,
+        query: Callable[..., DnsLookup] = query_dns,
+        resolver: str | None = None,
+        fallback_resolver: str | None = None,
+        timeout: float = 3.0,
+    ) -> None:
+        self._policy = policy
+        self._limiter = limiter
+        self._query = query
+        self._resolver = resolver.strip() if resolver and resolver.strip() else None
+        self._fallback_resolver = (
+            fallback_resolver.strip() if fallback_resolver and fallback_resolver.strip() else None
+        )
+        self._timeout = timeout
+
+    def check_policy(self, address: str) -> str:
+        """Validate the target and enforce external-lookup policy before a run is queued."""
+        normalised = validate_ip_address(address)
+        scope = classify_address(normalised)
+        if scope != "public":
+            raise InvalidLookupInputError("Only public IP addresses can be checked against DNSBLs")
+        self._policy.allow("ip-blacklist", scope="external")
+        return normalised
+
+    async def _query_source(
+        self, address: str, source: DnsblSource, ip_version: int
+    ) -> IpBlacklistRow:
+        supports_family = source.supports_ipv4 if ip_version == 4 else source.supports_ipv6
+        base: IpBlacklistRow = {
+            "source": source.id,
+            "name": source.name,
+            "zone": source.zone,
+            "documentation_url": source.documentation_url,
+            "address": address,
+            "listed": None,
+            "response_codes": [],
+            "resolver": None,
+            "duration_ms": 0.0,
+            "error": None,
+            "status": "unavailable",
+        }
+        if not supports_family:
+            return {
+                **base,
+                "status": "unsupported",
+                "error": f"{source.name} does not support IPv{ip_version}",
+            }
+
+        query_name = reverse_query_name(address, source.zone)
+        try:
+            lookup = await asyncio.to_thread(
+                self._query,
+                query_name,
+                "A",
+                self._resolver,
+                fallback_resolver=self._fallback_resolver,
+                timeout=self._timeout,
+            )
+        except (
+            LookupTransportError,
+            LookupResponseError,
+            DnsResponseError,
+            InvalidLookupInputError,
+        ) as error:
+            return {
+                **base,
+                "status": "unavailable",
+                "error": clean_text(str(error), 200),
+            }
+
+        response_codes = [record.value for record in lookup.records]
+        if lookup.error is None:
+            status_text: Literal["listed", "clear", "unavailable"] = (
+                "listed" if response_codes else "clear"
+            )
+            listed: bool | None = bool(response_codes)
+            error_text = None
+        elif lookup.error == "the domain does not exist":
+            status_text = "clear"
+            listed = False
+            error_text = None
+        else:
+            status_text = "unavailable"
+            listed = None
+            error_text = clean_text(lookup.error, 200)
+        return {
+            **base,
+            "status": status_text,
+            "listed": listed,
+            "response_codes": response_codes,
+            "resolver": lookup.resolver,
+            "duration_ms": lookup.duration_ms,
+            "error": error_text,
+        }
+
+    async def run(self, run_id: str, address: str, client: str, emit: Emit) -> None:
+        started = time.monotonic()
+        try:
+            target = self.check_policy(address)
+        except (InvalidLookupInputError, LookupDisabledError) as error:
+            self._refused(
+                run_id,
+                clean_text(address, 253),
+                client,
+                str(error),
+                emit,
+                started,
+            )
+            return
+        ip_version = 6 if ":" in target else 4
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "ip_blacklist",
+                "event": "started",
+                "address": target,
+                "at": datetime.now(UTC).isoformat(),
+            }
+        )
+        try:
+            self._limiter.check(f"ip_blacklist:{client}")
+        except LookupRateLimitError as error:
+            self._refused(run_id, target, client, str(error), emit, started)
+            return
+
+        rows = list(
+            await asyncio.gather(
+                *(self._query_source(target, source, ip_version) for source in DNSBL_SOURCES)
+            )
+        )
+        checked = sum(row["status"] in {"listed", "clear"} for row in rows)
+        listed = [str(row["name"]) for row in rows if row["status"] == "listed"]
+        failures = sum(row["status"] == "unavailable" for row in rows)
+        unsupported = sum(row["status"] == "unsupported" for row in rows)
+        ok = checked > 0
+        partial = failures > 0 or unsupported > 0
+        if listed:
+            detail = f"Listed by {len(listed)} of {checked} checked DNSBL sources"
+        elif checked:
+            detail = f"Not listed by {checked} checked DNSBL sources"
+        else:
+            detail = f"No configured DNSBL source supports IPv{ip_version}"
+        if failures:
+            detail += f"; {failures} source(s) unavailable"
+
+        source_statuses = [
+            SourceStatus(
+                source=row["name"],
+                ok=row["status"] in {"listed", "clear"},
+                status=row["status"],
+                error=row["error"],
+                duration_ms=row["duration_ms"],
+            )
+            for row in rows
+        ]
+        duration_ms = round((time.monotonic() - started) * 1000, 2)
+        result = LookupResult(
+            tool="ip_blacklist",
+            target=target,
+            sections={"rows": rows, "listed_by": listed, "checked": checked},
+            sources=tuple(source_statuses),
+            duration_ms=duration_ms,
+        )
+        emit(
+            {
+                **result.as_event(),
+                "run_id": run_id,
+                "event": "result",
+                "address": target,
+                "rows": rows,
+                "found": len(listed),
+                "ok": ok,
+                "partial": partial,
+                "detail": detail,
+            }
+        )
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "ip_blacklist",
+                "event": "finished",
+                "address": target,
+                "found": len(listed),
+                "checked": checked,
+                "ok": ok,
+                "partial": partial,
+                "error": None if ok else detail,
+                "duration_ms": duration_ms,
+            }
+        )
+        audit_lookup(
+            "ip_blacklist",
+            client=client,
+            target=target,
+            outcome="partial" if partial else ("listed" if listed else "clear"),
+            listed_count=len(listed),
+            checked_count=checked,
+        )
+
+    def _refused(
+        self,
+        run_id: str,
+        target: str,
+        client: str,
+        reason: str,
+        emit: Emit,
+        started: float,
+    ) -> None:
+        message = clean_text(reason, 200)
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "ip_blacklist",
+                "event": "result",
+                "address": target,
+                "rows": [],
+                "error": message,
+                "detail": message,
+                "at": datetime.now(UTC).isoformat(),
+            }
+        )
+        emit(
+            {
+                "run_id": run_id,
+                "tool": "ip_blacklist",
+                "event": "finished",
+                "address": target,
+                "ok": False,
+                "error": message,
+                "duration_ms": round((time.monotonic() - started) * 1000, 2),
+            }
+        )
+        audit_lookup(
+            "ip_blacklist",
+            client=client,
+            target=target,
+            outcome="refused",
+            reason=message,
+        )
+
+
 __all__ = [
     "BgpInfoRunner",
     "DnsLookupRunner",
     "DomainWhoisRunner",
+    "IpBlacklistRunner",
     "IpLookupRunner",
     "MacLookupRunner",
     "MxLookupRunner",
     "PortScanRunner",
     "SntpLookupRunner",
+    "WhatIsMyIpRunner",
 ]
