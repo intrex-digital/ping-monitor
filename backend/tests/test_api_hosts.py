@@ -75,6 +75,12 @@ async def api(database_url: str) -> AsyncIterator[Api]:
         yield Api(client=client, monitor=monitor, factory=factory)
     finally:
         async with session_scope(factory) as session:
+            await session.execute(
+                text(
+                    "DELETE FROM targets WHERE legacy_host_id IN "
+                    "(SELECT id FROM hosts)"
+                )
+            )
             await session.execute(text("DELETE FROM hosts"))
         await engine.dispose()
 
@@ -104,6 +110,54 @@ async def test_a_host_can_be_added_and_then_listed(api: Api) -> None:
 
     listed = api.client.get("/api/hosts").json()
     assert [host["address"] for host in listed] == ["10.0.0.1"]
+
+
+async def test_host_crud_manages_one_linked_target(api: Api) -> None:
+    created = api.client.post(
+        "/api/hosts",
+        json={
+            "name": "web-1",
+            "address": "10.0.0.10",
+            "protocol": "tcp",
+            "port": 443,
+            "interval_ms": 7000,
+            "timeout_ms": 900,
+            "payload_bytes": 32,
+            "df_flag": True,
+            "dscp": 12,
+            "dns_check_enabled": True,
+        },
+    )
+    assert created.status_code == 201
+    host = created.json()
+    assert host["target_id"] is not None
+    assert (host["protocol"], host["port"], host["interval_ms"]) == ("tcp", 443, 7000)
+
+    async with session_scope(api.factory) as session:
+        target = await session.execute(
+            text(
+                "SELECT protocol, port, interval_ms, timeout_ms, legacy_host_id "
+                "FROM targets WHERE id = :target_id"
+            ),
+            {"target_id": host["target_id"]},
+        )
+        assert tuple(target.one()) == ("tcp", 443, 7000, 900, host["id"])
+
+    updated = api.client.patch(
+        f"/api/hosts/{host['id']}",
+        json={"protocol": "udp", "port": 53, "enabled": False},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["enabled"] is False
+    assert (updated.json()["protocol"], updated.json()["port"]) == ("udp", 53)
+
+    assert api.client.delete(f"/api/hosts/{host['id']}").status_code == 204
+    async with session_scope(api.factory) as session:
+        remaining = await session.scalar(
+            text("SELECT count(*) FROM targets WHERE id = :target_id"),
+            {"target_id": host["target_id"]},
+        )
+        assert remaining == 0
 
 
 async def test_adding_a_host_tells_the_engine(api: Api) -> None:

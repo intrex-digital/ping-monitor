@@ -18,6 +18,7 @@ export interface Target {
   readonly name: string
   readonly host_or_ip: string
   readonly site: string | null
+  readonly notes: string | null
   readonly subnet: string | null
   readonly tags_json: Record<string, unknown>
   readonly protocol: TargetProtocol
@@ -46,6 +47,7 @@ export interface TargetInput {
   name: string
   host_or_ip: string
   site?: string | null
+  notes?: string | null
   subnet?: string | null
   tags_json?: Record<string, unknown>
   protocol?: TargetProtocol

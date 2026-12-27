@@ -6,6 +6,7 @@ import { Badge, Button, Card, Dialog } from '@/components'
 import { TargetDetailPanel } from '@/features/targets/TargetDetailPanel'
 import { TargetFormDialog } from '@/features/targets/TargetFormDialog'
 import { useDeleteTarget, useTargets } from '@/features/targets/useTargets'
+import type { StatisticsRange } from '@/types/monitoring'
 import type { Target, TargetSummary } from '@/types/target'
 
 function stateWord(target: TargetSummary): string {
@@ -29,7 +30,7 @@ export function TargetsPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Target | null>(null)
   const [detail, setDetail] = useState<TargetSummary | null>(null)
-  const [range, setRange] = useState('24h')
+  const [range, setRange] = useState<StatisticsRange>('24h')
   const [removing, setRemoving] = useState<TargetSummary | null>(null)
 
   const visible = useMemo(() => {
@@ -48,8 +49,7 @@ export function TargetsPage() {
           <div>
             <h1 className="text-section-title">Targets</h1>
             <p className="text-label text-muted">
-              Protocol, interval, state and incidents. The 1.1.x engine still uses the legacy host
-              list until the cutover.
+              Protocol, interval, state and incidents for Console-linked and standalone targets.
             </p>
           </div>
           <Button

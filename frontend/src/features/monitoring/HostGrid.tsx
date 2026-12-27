@@ -176,7 +176,10 @@ export function HostGrid({
                     row.host.name
                   )}
                 </p>
-                <p className="truncate font-mono text-label text-muted">{row.host.address}</p>
+                <p className="truncate font-mono text-label text-muted">
+                  {row.host.address} | {row.host.protocol.toUpperCase()}
+                  {row.host.port === null ? '' : `:${String(row.host.port)}`}
+                </p>
               </div>
               <Status state={row.state} />
             </div>
@@ -278,7 +281,11 @@ export function HostGrid({
                 )}
               </td>
               <td className={`${CELL} max-w-48 truncate font-mono`} title={row.host.address}>
-                {row.host.address}
+                {row.host.address}{' '}
+                <span className="text-label text-muted">
+                  {row.host.protocol.toUpperCase()}
+                  {row.host.port === null ? '' : `:${String(row.host.port)}`}
+                </span>
               </td>
               <td className={CELL}>
                 <Status state={row.state} />

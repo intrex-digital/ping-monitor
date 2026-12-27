@@ -64,11 +64,16 @@ async def test_backfill_maps_rows_and_verifies(session: AsyncSession) -> None:
 
     target = (
         await session.execute(
-            text("SELECT id, name, host_or_ip, protocol FROM targets WHERE id = :id"),
+            text(
+                "SELECT id, name, host_or_ip, protocol FROM targets WHERE legacy_host_id = :id"
+            ),
             {"id": host_id},
         )
     ).one()
-    assert target == (host_id, "legacy-backfill", "10.20.30.40", "icmp")
+    target_id = target.id
+    assert target.name == "legacy-backfill"
+    assert target.host_or_ip == "10.20.30.40"
+    assert target.protocol == "icmp"
 
     samples = (
         await session.execute(
@@ -76,7 +81,7 @@ async def test_backfill_maps_rows_and_verifies(session: AsyncSession) -> None:
                 "SELECT status, rtt_us, error_detail FROM probe_samples "
                 "WHERE target_id = :id ORDER BY ts"
             ),
-            {"id": host_id},
+            {"id": target_id},
         )
     ).all()
     assert [row.status for row in samples] == [0, 1, 2]
@@ -89,7 +94,7 @@ async def test_backfill_maps_rows_and_verifies(session: AsyncSession) -> None:
                 "SELECT sent_count, ok_count FROM probe_rollups_1m "
                 "WHERE target_id = :id ORDER BY bucket_start LIMIT 1"
             ),
-            {"id": host_id},
+            {"id": target_id},
         )
     ).one()
     assert tuple(rollup) == (1, 1)
@@ -100,14 +105,14 @@ async def test_backfill_maps_rows_and_verifies(session: AsyncSession) -> None:
                 "SELECT from_state, to_state FROM target_health_events "
                 "WHERE target_id = :id ORDER BY at"
             ),
-            {"id": host_id},
+            {"id": target_id},
         )
     ).all()
     assert [tuple(event) for event in events] == [("up", "down"), ("down", "up")]
     assert (
         await session.scalar(
             text("SELECT health_state FROM target_states WHERE target_id = :id"),
-            {"id": host_id},
+            {"id": target_id},
         )
         == "up"
     )
@@ -126,3 +131,44 @@ async def test_backfill_is_idempotent_and_can_verify_only(session: AsyncSession)
     assert await session.scalar(text("SELECT count(*) FROM probe_samples")) == 3
     assert await session.scalar(text("SELECT count(*) FROM target_health_events")) == 2
     assert await session.scalar(text("SELECT count(*) FROM targets")) == 1
+
+
+async def test_target_id_collision_does_not_overwrite_existing_target(
+    session: AsyncSession,
+) -> None:
+    host_id = 9_000_000_000_000
+    await session.execute(
+        text(
+            "INSERT INTO hosts (id, name, address) "
+            "VALUES (:id, 'legacy-collision', '10.20.30.41')"
+        ),
+        {"id": host_id},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO targets (id, name, host_or_ip) OVERRIDING SYSTEM VALUE "
+            "VALUES (:id, 'unrelated-target', '10.20.30.99')"
+        ),
+        {"id": host_id},
+    )
+
+    await BackfillService(session)._copy_targets()
+
+    unrelated = (
+        await session.execute(
+            text("SELECT name, host_or_ip, legacy_host_id FROM targets WHERE id = :id"),
+            {"id": host_id},
+        )
+    ).one()
+    mapped = (
+        await session.execute(
+            text("SELECT id, host_or_ip FROM targets WHERE legacy_host_id = :id"),
+            {"id": host_id},
+        )
+    ).one()
+    assert tuple(unrelated) == ("unrelated-target", "10.20.30.99", None)
+    assert mapped.id != host_id
+    assert mapped.host_or_ip == "10.20.30.41"
+
+    await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": host_id})
+    await session.execute(text("DELETE FROM hosts WHERE id = :id"), {"id": host_id})

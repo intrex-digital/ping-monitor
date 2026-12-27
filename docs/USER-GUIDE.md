@@ -44,7 +44,7 @@ The Console is the primary 1.x operator dashboard backed by the `hosts` table an
 - **+ Add Target (`TargetFormDialog`):** Enter target details manually or use **Pick from Console device list** to auto-fill `Description`, `Host or IP`, and `Site` from an existing Console host.
 - **Target Detail:** Click a target name to view live state, 1-minute / 1-hour rollups (Average & p95 RTT), raw samples, and firing incidents.
 - **Path Diagnostics dependency:** Targets created here populate the target selector in **Tools → Path diagnostics** (`MTR`, `PMTUD`, `TCP timing`).
-- **Note on 1.x/2.0 runtime:** The 1.1.x background engine still pings the Console `hosts` list until the v2 runtime cutover; use Console for active background ICMP monitoring and Targets for v2 staging, rollups, and Path diagnostics.
+- **Host/target integration:** Console hosts are linked to canonical targets and receive target-runner state and telemetry. Console preserves the host ID and legacy history; configure protocol-specific options in the host editor or Targets. Standalone targets remain separate from Console hosts.
 
 **Alerts (`/alerts`)** lists deduplicated `AlertIncident` records with `State` (`Firing`, `Resolved`, `All`), `Severity` (`Critical`, `Warning`), suppression status, and an **Acknowledge** action that pauses automatic escalation.
 

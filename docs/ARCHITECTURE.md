@@ -93,15 +93,16 @@ as Up. A host removed from the list leaves the tracker and its queued results ar
 Hostnames are resolved before pinging and cached for 5 minutes. A resolution failure is recorded as a
 failed ping with its reason. Version 1 supports IPv4.
 
-### Planned version 2: probe workers, samples and alerts
+### Version 2: probe workers, samples and alerts
 
-The v1 engine above remains the shipped path. Version 2 replaces its storage and adds an evaluator; the
-full design is in [`PROBE-TELEMETRY-AND-ALERTING.md`](PROBE-TELEMETRY-AND-ALERTING.md) with
-ADR-019…025. Migration `0002` has added the schema and seeded the local worker/rules; the
-`--backfill-v2` command copies the legacy data. The v2 scheduler, local worker, lease manager,
-ICMP/TCP/UDP protocol executors, ingestion/rollup builder, alert evaluator, target/incident API/UI and
-maintenance/shadow tooling are implemented and tested but not started by the service; the writer
-cutover and 24-hour soak are still to come, so 1.1.x keeps writing the old tables.
+The v2 scheduler, local worker, lease manager, ICMP/TCP/UDP protocol executors, ingestion/rollup
+builder, alert evaluator, target/incident API/UI and maintenance/shadow tooling run in the service.
+The target runner is the source of current state for linked Console hosts and the public view. In
+compatibility/shadow mode the legacy runner remains active for legacy telemetry; setting
+`PINGMONITOR_V2_RUNTIME=1` disables that runner. The migration and cutover procedure, including the
+required backfill and shadow validation, is in
+[`PROBE-TELEMETRY-AND-ALERTING.md`](PROBE-TELEMETRY-AND-ALERTING.md) and
+[`RELEASING.md`](RELEASING.md).
 
 The pipeline separates four responsibilities:
 
@@ -115,9 +116,11 @@ The pipeline separates four responsibilities:
    trigger/clear timers, minimum samples, maintenance windows and dependency suppression; it opens and
    resolves `alert_incidents`.
 
-`hosts` becomes a compatibility view over `targets`; legacy `ping_results`, `ping_hourly` and
-`status_events` are backfilled and then retired. That migration is staged in the design document and is
-not part of 1.1.x.
+`targets` is canonical for monitor configuration. The physical `hosts` table remains the stable ID
+surface for `/api/hosts` and legacy history; `targets.legacy_host_id` explicitly maps each compatible
+target to its host. IDs are not assumed to match. Backfill, history reads and parity checks use that
+mapping. Legacy telemetry tables may be archived after verified cutover; `hosts` itself is retained
+(ADR-052).
 
 ## Network tools
 

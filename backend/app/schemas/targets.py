@@ -18,6 +18,7 @@ class TargetRead(BaseModel):
     name: str
     host_or_ip: str
     site: str | None = None
+    notes: str | None = None
     subnet: str | None = None
     tags_json: dict[str, object] = Field(default_factory=dict)
     protocol: Protocol
@@ -39,12 +40,13 @@ class TargetWrite(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     host_or_ip: str = Field(min_length=1, max_length=253)
     site: str | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=2000)
     subnet: str | None = Field(default=None, max_length=64)
     tags_json: dict[str, object] = Field(default_factory=dict)
     protocol: Protocol = "icmp"
     port: int | None = Field(default=None, ge=1, le=65535)
     interval_ms: int = Field(default=5000, ge=1000, le=3600000)
-    timeout_ms: int = Field(default=1000, ge=1, le=60000)
+    timeout_ms: int = Field(default=1000, ge=50, le=60000)
     payload_bytes: int = Field(default=56, ge=0, le=65507)
     df_flag: bool = False
     dscp: int = Field(default=0, ge=0, le=63)
@@ -71,7 +73,7 @@ class TargetUpdate(BaseModel):
     protocol: Protocol | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
     interval_ms: int | None = Field(default=None, ge=1000, le=3600000)
-    timeout_ms: int | None = Field(default=None, ge=1, le=60000)
+    timeout_ms: int | None = Field(default=None, ge=50, le=60000)
     payload_bytes: int | None = Field(default=None, ge=0, le=65507)
     df_flag: bool | None = None
     dscp: int | None = Field(default=None, ge=0, le=63)

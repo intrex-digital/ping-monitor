@@ -10,9 +10,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
+from sqlalchemy import func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import session_scope
+from app.models import ProbeRollup1m, Target, TargetHealthEvent
 from app.repositories import HostRepository, PingResultRepository, StatusEventRepository
 from app.repositories.ping_results import DEFAULT_BUCKETS
 
@@ -89,6 +91,40 @@ class HistoryService:
         start, end = window_for(range_key, now)
 
         async with session_scope(self._session_factory) as session:
+            target_id = await self._target_id(session, host_id)
+            if target_id is not None:
+                row = (
+                    await session.execute(
+                        select(
+                            func.coalesce(func.sum(ProbeRollup1m.sent_count), 0),
+                            func.coalesce(func.sum(ProbeRollup1m.ok_count), 0),
+                            func.min(ProbeRollup1m.rtt_min_us),
+                            func.sum(ProbeRollup1m.rtt_avg_us * ProbeRollup1m.ok_count)
+                            / func.nullif(func.sum(ProbeRollup1m.ok_count), 0),
+                            func.max(ProbeRollup1m.rtt_max_us),
+                        ).where(
+                            ProbeRollup1m.target_id == target_id,
+                            ProbeRollup1m.worker_id == 1,
+                            ProbeRollup1m.bucket_start >= start,
+                            ProbeRollup1m.bucket_start < end,
+                        )
+                    )
+                ).one()
+                sent = int(row[0])
+                received = int(row[1])
+                success = received / sent * 100 if sent else 0.0
+                return HostStatistics(
+                    host_id=host_id,
+                    start=start,
+                    end=end,
+                    sent=sent,
+                    received=received,
+                    success_percent=round(success, 2),
+                    loss_percent=round(100 - success if sent else 0.0, 2),
+                    min_rtt_ms=None if row[2] is None else float(row[2]) / 1000,
+                    avg_rtt_ms=None if row[3] is None else round(float(row[3]) / 1000, 2),
+                    max_rtt_ms=None if row[4] is None else float(row[4]) / 1000,
+                )
             summary = await PingResultRepository(session).summary_between(
                 host_id, start=start, end=end
             )
@@ -122,6 +158,39 @@ class HistoryService:
         start, end = window_for(range_key, now)
 
         async with session_scope(self._session_factory) as session:
+            target_id = await self._target_id(session, host_id)
+            if target_id is not None:
+                width = max((end - start).total_seconds() / limit, 1.0)
+                bucket = func.date_bin(
+                    func.make_interval(0, 0, 0, 0, 0, 0, literal(width)),
+                    ProbeRollup1m.bucket_start,
+                    literal(start, type_=ProbeRollup1m.bucket_start.type),
+                ).label("bucket")
+                result = await session.execute(
+                    select(
+                        bucket,
+                        func.sum(ProbeRollup1m.sent_count).label("sent"),
+                        func.sum(ProbeRollup1m.ok_count).label("received"),
+                        func.sum(ProbeRollup1m.rtt_avg_us * ProbeRollup1m.ok_count)
+                        / func.nullif(func.sum(ProbeRollup1m.ok_count), 0),
+                    )
+                    .where(
+                        ProbeRollup1m.target_id == target_id,
+                        ProbeRollup1m.worker_id == 1,
+                        ProbeRollup1m.bucket_start >= start,
+                        ProbeRollup1m.bucket_start < end,
+                    )
+                    .group_by(bucket)
+                    .order_by(bucket)
+                )
+                return [
+                    LatencyPointRead(
+                        sent_at=row.bucket,
+                        outcome="reply" if int(row.received) > 0 else "timeout",
+                        rtt_ms=None if row[3] is None else round(float(row[3]) / 1000, 2),
+                    )
+                    for row in result.all()
+                ]
             points = await PingResultRepository(session).latency_between(
                 host_id, start=start, end=end, limit=limit
             )
@@ -145,6 +214,42 @@ class HistoryService:
         current = now if now is not None else datetime.now(UTC)
 
         async with session_scope(self._session_factory) as session:
+            target_query = select(Target).where(Target.legacy_host_id.is_not(None))
+            if host_id is not None:
+                target_query = target_query.where(Target.legacy_host_id == host_id)
+            targets = (await session.execute(target_query)).scalars().all()
+            if targets:
+                target_ids = [target.id for target in targets]
+                statement = (
+                    select(TargetHealthEvent, Target.name, Target.legacy_host_id)
+                    .join(Target, Target.id == TargetHealthEvent.target_id)
+                    .where(
+                        TargetHealthEvent.target_id.in_(target_ids),
+                        TargetHealthEvent.worker_id == 1,
+                        (
+                            (TargetHealthEvent.to_state == "down")
+                            | (TargetHealthEvent.from_state == "down")
+                        ),
+                    )
+                    .order_by(TargetHealthEvent.target_id, TargetHealthEvent.at)
+                )
+                if start is not None:
+                    statement = statement.where(TargetHealthEvent.at >= start)
+                if end is not None:
+                    statement = statement.where(TargetHealthEvent.at < end)
+                transitions = [
+                    (event, name, linked_host_id)
+                    for event, name, linked_host_id in (await session.execute(statement)).all()
+                ]
+                target_entries = _events_from_transitions(transitions, current)
+                if open_only is not None:
+                    target_entries = [
+                        entry for entry in target_entries if (entry.up_at is None) is open_only
+                    ]
+                return sorted(
+                    target_entries, key=lambda entry: entry.down_at, reverse=True
+                )[:limit]
+
             events = await StatusEventRepository(session).list_filtered(
                 host_id=host_id,
                 open_only=open_only,
@@ -171,6 +276,51 @@ class HistoryService:
             )
 
         return entries
+
+    @staticmethod
+    async def _target_id(session: AsyncSession, host_id: int) -> int | None:
+        return await session.scalar(
+            select(Target.id).where(Target.legacy_host_id == host_id)
+        )
+
+
+def _events_from_transitions(
+    rows: list[tuple[TargetHealthEvent, str, int | None]],
+    current: datetime,
+) -> list[EventRead]:
+    entries: list[EventRead] = []
+    opened: dict[int, tuple[TargetHealthEvent, str, int]] = {}
+    for event, name, host_id in rows:
+        if host_id is None:
+            continue
+        if event.to_state == "down":
+            opened[event.target_id] = (event, name, host_id)
+        elif event.from_state == "down":
+            outage = opened.pop(event.target_id, None)
+            if outage is not None:
+                down, host_name, stable_host_id = outage
+                entries.append(
+                    EventRead(
+                        id=down.id,
+                        host_id=stable_host_id,
+                        host_name=host_name,
+                        down_at=down.at,
+                        up_at=event.at,
+                        duration_seconds=round((event.at - down.at).total_seconds(), 1),
+                    )
+                )
+    for down, host_name, stable_host_id in opened.values():
+        entries.append(
+            EventRead(
+                id=down.id,
+                host_id=stable_host_id,
+                host_name=host_name,
+                down_at=down.at,
+                up_at=None,
+                duration_seconds=round((current - down.at).total_seconds(), 1),
+            )
+        )
+    return entries
 
 
 __all__ = [

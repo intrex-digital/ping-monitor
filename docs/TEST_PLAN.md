@@ -152,7 +152,7 @@ tests (`tests/test_shadow_retirement.py`) exist; the 24-hour soak and UI cases r
 | [ ] | ALERT-13 | Active maintenance window | New incidents suppressed; existing marked suppressed | Auto |
 | [ ] | ALERT-14 | Restart the evaluator mid-hysteresis | Timers and firing incident survive; no duplicate | Auto |
 | [ ] | MIG-01 | Replay 1.1.x data into the new schema | Row counts, status mapping and RTT conversion match | Manual |
-| [ ] | MIG-02 | Run old and new writers in parallel in shadow mode | No dual writes; incident decisions match old transitions | Manual |
+| [ ] | MIG-02 | Run legacy and target runners in parallel in shadow mode | Each writes only its own telemetry tables; linked-host state and incident decisions are compared | Manual |
 | [ ] | UI-10 | Target with high loss but replies | Shows **Degraded**, not **Down**; public page shows the same state | Auto |
 | [ ] | UI-11 | Open Alerts page with firing/resolved incidents | State, target, rule, start, end and peak are shown; resolved is distinguishable | Auto |
 | [ ] | UI-12 | 7-day chart | Served from rollups in under 300 ms | Manual |

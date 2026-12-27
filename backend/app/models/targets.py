@@ -17,6 +17,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -48,6 +49,18 @@ class Target(Base):
         PrimaryKeyConstraint("id"),
         Index("ix_targets_enabled_name", "enabled", "name"),
         Index(
+            "uq_targets_legacy_host_id",
+            "legacy_host_id",
+            unique=True,
+            postgresql_where=text("legacy_host_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_targets_legacy_address",
+            "host_or_ip",
+            unique=True,
+            postgresql_where=text("legacy_host_id IS NOT NULL"),
+        ),
+        Index(
             "ix_targets_site",
             "site",
             postgresql_where=text("site IS NOT NULL"),
@@ -70,9 +83,13 @@ class Target(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    legacy_host_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("hosts.id", ondelete="SET NULL")
+    )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     host_or_ip: Mapped[str] = mapped_column(String(253), nullable=False)
     site: Mapped[str | None] = mapped_column(String(100))
+    notes: Mapped[str | None] = mapped_column(Text)
     subnet: Mapped[str | None] = mapped_column(String(64))
     tags_json: Mapped[dict[str, object]] = mapped_column(
         JSONB, server_default=text("'{}'::jsonb"), nullable=False

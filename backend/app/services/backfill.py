@@ -1,12 +1,14 @@
-"""Backfill the version 2 tables from the 1.1.x host and ping data.
+"""Backfill the version 2 tables from legacy host and ping data.
 
 The command runs in one database transaction. With `freeze=True` it first takes a
-`SHARE ROW EXCLUSIVE` lock on the legacy tables (and the ping partitions), so the running monitor
-cannot write while the copy and checksum verification happen. The lock is released when the
-transaction commits or rolls back.
+`SHARE ROW EXCLUSIVE` lock on the legacy tables (and ping partitions), blocking legacy writes during
+the copy and checksum verification. This does not lock v2 telemetry; stop the service for a
+consistent backfill and verification. The lock is released when the transaction commits or
+rolls back.
 
 The backfill is additive and idempotent:
-- targets keep the host id; samples use the natural `(target, worker, ts)` key and `DO NOTHING`;
+- targets map to legacy hosts through `legacy_host_id`; samples use the natural
+  `(target, worker, ts)` key and `DO NOTHING`;
 - hourly rollups are upserted from `ping_hourly`; 1-minute rollups are recomputed from raw samples;
 - legacy health events are replaced by the rows derived from `status_events`, marked `legacy-v1`.
 
@@ -99,6 +101,17 @@ class BackfillService:
             raise BackfillError(
                 "the version 2 schema is missing; run --migrate first: " + ", ".join(missing)
             )
+        has_mapping = await self._session.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = 'targets' "
+                "AND column_name = 'legacy_host_id')"
+            )
+        )
+        if not has_mapping:
+            raise BackfillError(
+                "the host-target mapping is missing; run --migrate to revision 0009"
+            )
 
     async def _freeze(self) -> None:
         """Block writes to the legacy tables for the duration of this transaction."""
@@ -125,19 +138,47 @@ class BackfillService:
         await self._session.execute(
             text(
                 """
-                INSERT INTO targets
-                    (id, name, host_or_ip, site, subnet, tags_json, protocol, port,
-                     interval_ms, timeout_ms, payload_bytes, df_flag, dscp,
-                     dns_check_enabled, enabled, created_at, updated_at)
-                OVERRIDING SYSTEM VALUE
-                SELECT id, name, address, NULL, NULL, '{}'::jsonb, 'icmp', NULL,
-                       5000, 1000, 56, false, 0, false, enabled, created_at, updated_at
-                FROM hosts
-                ON CONFLICT (id) DO UPDATE SET
-                    name = EXCLUDED.name,
-                    host_or_ip = EXCLUDED.host_or_ip,
-                    enabled = EXCLUDED.enabled,
+                UPDATE targets AS t
+                SET legacy_host_id = h.id
+                FROM hosts AS h
+                WHERE t.legacy_host_id IS NULL
+                  AND t.protocol = 'icmp'
+                  AND t.host_or_ip = h.address
+                  AND NOT EXISTS (
+                      SELECT 1 FROM targets AS linked
+                      WHERE linked.legacy_host_id = h.id
+                  )
+                """
+            )
+        )
+        await self._session.execute(
+            text(
+                """
+                UPDATE targets AS t
+                SET name = h.name,
+                    host_or_ip = h.address,
+                    site = h.group_name,
+                    notes = h.notes,
+                    enabled = h.enabled,
                     updated_at = now()
+                FROM hosts AS h
+                WHERE t.legacy_host_id = h.id
+                """
+            )
+        )
+        await self._session.execute(
+            text(
+                """
+                INSERT INTO targets
+                    (name, host_or_ip, site, notes, protocol, port, interval_ms, timeout_ms,
+                     payload_bytes, df_flag, dscp, dns_check_enabled, enabled, created_at,
+                     updated_at, legacy_host_id)
+                SELECT h.name, h.address, h.group_name, h.notes, 'icmp', NULL, 5000, 1000,
+                       56, false, 0, false, h.enabled, h.created_at, h.updated_at, h.id
+                FROM hosts AS h
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM targets AS t WHERE t.legacy_host_id = h.id
+                )
                 """
             )
         )
@@ -198,13 +239,15 @@ class BackfillService:
                 await self._session.execute(
                     text(
                         """
-                        SELECT id, host_id, sent_at, outcome, rtt_ms, error
-                        FROM ping_results
-                        WHERE (sent_at, id) > (
+                        SELECT p.id, p.host_id, t.id AS target_id, p.sent_at,
+                               p.outcome, p.rtt_ms, p.error
+                        FROM ping_results AS p
+                        JOIN targets AS t ON t.legacy_host_id = p.host_id
+                        WHERE (p.sent_at, p.id) > (
                             CAST(:last_ts AS timestamptz),
                             CAST(:last_id AS bigint)
                         )
-                        ORDER BY sent_at, id
+                        ORDER BY p.sent_at, p.id
                         LIMIT :batch
                         """
                     ),
@@ -244,7 +287,7 @@ class BackfillService:
             rtt_us = None
 
         return {
-            "target_id": row.host_id,
+            "target_id": row.target_id,
             "worker_id": 1,
             "ts": row.sent_at,
             "status": status,
@@ -286,6 +329,7 @@ class BackfillService:
                        0
                 FROM probe_samples
                 WHERE worker_id = 1
+                  AND target_id IN (SELECT id FROM targets WHERE legacy_host_id IS NOT NULL)
                 GROUP BY target_id, worker_id, date_trunc('minute', ts)
                 ON CONFLICT (target_id, worker_id, bucket_start) DO UPDATE SET
                     sent_count = EXCLUDED.sent_count,
@@ -310,20 +354,21 @@ class BackfillService:
                     (target_id, worker_id, bucket_start, sent_count, ok_count, loss_pct,
                      rtt_min_us, rtt_avg_us, rtt_p95_us, rtt_p99_us, rtt_max_us,
                      jitter_us, consecutive_loss_max)
-                SELECT host_id, 1, bucket_start, sent, received,
+                SELECT t.id, 1, h.bucket_start, h.sent, h.received,
                        round(
-                           ((sent - received)::numeric / NULLIF(sent, 0) * 100),
+                           ((h.sent - h.received)::numeric / NULLIF(h.sent, 0) * 100),
                            3
                        ),
-                       round(min_rtt_ms * 1000)::integer,
-                       CASE WHEN received > 0
-                            THEN round((sum_rtt_ms * 1000 / received)::numeric, 2)
+                       round(h.min_rtt_ms * 1000)::integer,
+                       CASE WHEN h.received > 0
+                            THEN round((h.sum_rtt_ms * 1000 / h.received)::numeric, 2)
                             ELSE NULL END,
                        NULL, NULL,
-                       round(max_rtt_ms * 1000)::integer,
+                       round(h.max_rtt_ms * 1000)::integer,
                        NULL, 0
-                FROM ping_hourly
-                WHERE sent > 0
+                FROM ping_hourly AS h
+                JOIN targets AS t ON t.legacy_host_id = h.host_id
+                WHERE h.sent > 0
                 ON CONFLICT (target_id, worker_id, bucket_start) DO UPDATE SET
                     sent_count = EXCLUDED.sent_count,
                     ok_count = EXCLUDED.ok_count,
@@ -349,12 +394,14 @@ class BackfillService:
                 """
                 INSERT INTO target_health_events
                     (target_id, worker_id, from_state, to_state, at, reason)
-                SELECT host_id, 1, 'up', 'down', down_at, :reason
-                FROM status_events
+                SELECT t.id, 1, 'up', 'down', e.down_at, :reason
+                FROM status_events AS e
+                JOIN targets AS t ON t.legacy_host_id = e.host_id
                 UNION ALL
-                SELECT host_id, 1, 'down', 'up', up_at, :reason
-                FROM status_events
-                WHERE up_at IS NOT NULL
+                SELECT t.id, 1, 'down', 'up', e.up_at, :reason
+                FROM status_events AS e
+                JOIN targets AS t ON t.legacy_host_id = e.host_id
+                WHERE e.up_at IS NOT NULL
                 """
             ),
             {"reason": LEGACY_REASON},
@@ -374,14 +421,14 @@ class BackfillService:
                         WHEN NOT t.enabled THEN 'unknown'
                         WHEN EXISTS (
                             SELECT 1 FROM status_events e
-                            WHERE e.host_id = t.id AND e.up_at IS NULL
+                            WHERE e.host_id = t.legacy_host_id AND e.up_at IS NULL
                         ) THEN 'down'
                         ELSE 'up'
                     END,
                     COALESCE(
                         (
                             SELECT e.down_at FROM status_events e
-                            WHERE e.host_id = t.id AND e.up_at IS NULL
+                            WHERE e.host_id = t.legacy_host_id AND e.up_at IS NULL
                             ORDER BY e.down_at DESC LIMIT 1
                         ),
                         (
@@ -407,6 +454,7 @@ class BackfillService:
                     ),
                     now()
                 FROM targets t
+                WHERE t.legacy_host_id IS NOT NULL
                 ON CONFLICT (target_id, worker_id) DO UPDATE SET
                     health_state = EXCLUDED.health_state,
                     state_since = EXCLUDED.state_since,
@@ -423,46 +471,91 @@ class BackfillService:
         counts = {
             "targets": await self._pair(
                 "SELECT count(*) FROM hosts",
-                "SELECT count(*) FROM targets",
+                "SELECT count(*) FROM targets WHERE legacy_host_id IS NOT NULL",
             ),
             "samples": await self._pair(
                 "SELECT count(*) FROM ping_results",
-                "SELECT count(*) FROM probe_samples WHERE worker_id = 1",
+                "SELECT count(*) FROM probe_samples s JOIN targets t ON t.id = s.target_id "
+                "WHERE s.worker_id = 1 AND t.legacy_host_id IS NOT NULL",
             ),
             "rollups_1m": await self._pair(
                 "SELECT count(*) FROM ("
                 "SELECT DISTINCT host_id, date_trunc('minute', sent_at) "
                 "FROM ping_results) AS legacy_buckets",
-                "SELECT count(*) FROM probe_rollups_1m WHERE worker_id = 1",
+                "SELECT count(*) FROM probe_rollups_1m r JOIN targets t ON t.id = r.target_id "
+                "WHERE r.worker_id = 1 AND t.legacy_host_id IS NOT NULL",
             ),
             "rollups_1h": await self._pair(
                 "SELECT count(*) FROM ping_hourly WHERE sent > 0",
-                "SELECT count(*) FROM probe_rollups_1h WHERE worker_id = 1",
+                "SELECT count(*) FROM probe_rollups_1h r JOIN targets t ON t.id = r.target_id "
+                "WHERE r.worker_id = 1 AND t.legacy_host_id IS NOT NULL",
             ),
             "health_events": await self._pair(
                 "SELECT count(*) + count(up_at) FROM status_events",
                 "SELECT count(*) FROM target_health_events "
-                "WHERE worker_id = 1 AND reason = 'legacy-v1'",
+                "WHERE worker_id = 1 AND reason = 'legacy-v1' "
+                "AND target_id IN (SELECT id FROM targets WHERE legacy_host_id IS NOT NULL)",
             ),
             "target_states": await self._pair(
                 "SELECT count(*) FROM hosts",
-                "SELECT count(*) FROM target_states WHERE worker_id = 1",
+                "SELECT count(*) FROM target_states s JOIN targets t ON t.id = s.target_id "
+                "WHERE s.worker_id = 1 AND t.legacy_host_id IS NOT NULL",
             ),
         }
 
         checksums = {
-            "targets": await self._checksum_pair(
+            "addresses": await self._checksum_pair(
                 """
                 SELECT md5(COALESCE(string_agg(md5(
-                    id::text || '|' || name || '|' || address || '|' || enabled::text
+                    id::text || '|' || address
                 ), '' ORDER BY id), ''))
                 FROM hosts
                 """,
                 """
                 SELECT md5(COALESCE(string_agg(md5(
-                    id::text || '|' || name || '|' || host_or_ip || '|' || enabled::text
-                ), '' ORDER BY id), ''))
+                    legacy_host_id::text || '|' || host_or_ip
+                ), '' ORDER BY legacy_host_id), ''))
                 FROM targets
+                WHERE legacy_host_id IS NOT NULL
+                """,
+            ),
+            "settings": await self._checksum_pair(
+                """
+                SELECT md5(COALESCE(string_agg(md5(
+                    id::text || '|' || name || '|' || COALESCE(group_name, '') || '|' ||
+                    COALESCE(notes, '') || '|' || enabled::text
+                ), '' ORDER BY id), ''))
+                FROM hosts
+                """,
+                """
+                SELECT md5(COALESCE(string_agg(md5(
+                    legacy_host_id::text || '|' || name || '|' || COALESCE(site, '') || '|' ||
+                    COALESCE(notes, '') || '|' || enabled::text
+                ), '' ORDER BY legacy_host_id), ''))
+                FROM targets
+                WHERE legacy_host_id IS NOT NULL
+                """,
+            ),
+            "states": await self._checksum_pair(
+                """
+                SELECT md5(COALESCE(string_agg(md5(
+                    h.id::text || '|' ||
+                    CASE WHEN NOT h.enabled THEN 'unknown'
+                         WHEN EXISTS (
+                             SELECT 1 FROM status_events e
+                             WHERE e.host_id = h.id AND e.up_at IS NULL
+                         ) THEN 'down'
+                         ELSE 'up' END
+                ), '' ORDER BY h.id), ''))
+                FROM hosts h
+                """,
+                """
+                SELECT md5(COALESCE(string_agg(md5(
+                    t.legacy_host_id::text || '|' || s.health_state
+                ), '' ORDER BY t.legacy_host_id), ''))
+                FROM targets t
+                JOIN target_states s ON s.target_id = t.id AND s.worker_id = 1
+                WHERE t.legacy_host_id IS NOT NULL
                 """,
             ),
             "samples": await self._checksum_pair(
@@ -529,14 +622,15 @@ FROM ping_results
 
 _SAMPLE_V2_CHECKSUM = """
 SELECT md5(COALESCE(string_agg(md5(
-    target_id::text || '|' ||
+    t.legacy_host_id::text || '|' ||
     to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '|' ||
     status::text || '|' ||
     COALESCE(rtt_us::text, '') || '|' ||
     COALESCE(error_detail, '')
-), '' ORDER BY target_id, ts), ''))
-FROM probe_samples
-WHERE worker_id = 1
+), '' ORDER BY t.legacy_host_id, ts), ''))
+FROM probe_samples s
+JOIN targets t ON t.id = s.target_id
+WHERE s.worker_id = 1 AND t.legacy_host_id IS NOT NULL
 """
 
 
@@ -561,15 +655,16 @@ WHERE sent > 0
 
 _HOURLY_V2_CHECKSUM = """
 SELECT md5(COALESCE(string_agg(md5(
-    target_id::text || '|' ||
+    t.legacy_host_id::text || '|' ||
     to_char(bucket_start AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '|' ||
     sent_count::text || '|' || ok_count::text || '|' ||
     loss_pct::text || '|' ||
     rtt_min_us::text || '|' || rtt_max_us::text || '|' ||
     COALESCE(rtt_avg_us::text, '')
-), '' ORDER BY target_id, bucket_start), ''))
-FROM probe_rollups_1h
-WHERE worker_id = 1
+), '' ORDER BY t.legacy_host_id, bucket_start), ''))
+FROM probe_rollups_1h r
+JOIN targets t ON t.id = r.target_id
+WHERE r.worker_id = 1 AND t.legacy_host_id IS NOT NULL
 """
 
 
@@ -592,12 +687,13 @@ FROM (
 
 _EVENTS_V2_CHECKSUM = """
 SELECT md5(COALESCE(string_agg(md5(
-    target_id::text || '|' ||
+    t.legacy_host_id::text || '|' ||
     to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '|' ||
     from_state || '|' || to_state
-), '' ORDER BY target_id, at), ''))
-FROM target_health_events
-WHERE worker_id = 1 AND reason = 'legacy-v1'
+), '' ORDER BY t.legacy_host_id, at), ''))
+FROM target_health_events e
+JOIN targets t ON t.id = e.target_id
+WHERE e.worker_id = 1 AND e.reason = 'legacy-v1' AND t.legacy_host_id IS NOT NULL
 """
 
 

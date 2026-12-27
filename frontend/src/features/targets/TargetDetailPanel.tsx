@@ -11,6 +11,7 @@ import {
 import { Badge, Card } from '@/components'
 import { useIncidents } from '@/features/alerts/useAlerts'
 import { useTargetSamples, useTargetSeries } from '@/features/targets/useTargets'
+import type { StatisticsRange } from '@/types/monitoring'
 import type { TargetSummary } from '@/types/target'
 import { formatShortTime } from '@/utils/format'
 
@@ -41,8 +42,8 @@ export function TargetDetailPanel({
   onRange,
 }: {
   target: TargetSummary
-  range: string
-  onRange: (range: string) => void
+  range: StatisticsRange
+  onRange: (range: StatisticsRange) => void
 }) {
   const series = useTargetSeries(target.id, range, range === '7d' ? '1h' : '1m')
   const samples = useTargetSamples(target.id, 100)

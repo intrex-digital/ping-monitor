@@ -121,7 +121,10 @@ async def test_reload_updates_scheduler_when_running() -> None:
             timeout_ms=1000,
         )
     ]
-    with patch("app.monitor.target_runner.load_probe_targets", new=AsyncMock(return_value=loaded)):
+    with (
+        patch("app.monitor.target_runner.load_probe_targets", new=AsyncMock(return_value=loaded)),
+        patch.object(runner, "_load_legacy_target_ids", new=AsyncMock()),
+    ):
         count = await runner.reload()
 
     assert count == 1
@@ -134,6 +137,7 @@ async def test_start_and_stop_runs_local_probe_worker_cleanly() -> None:
     with (
         patch.object(runner, "_ensure_local_worker", new=AsyncMock(return_value=1)),
         patch("app.monitor.target_runner.load_probe_targets", new=AsyncMock(return_value=[])),
+        patch.object(runner, "_load_status_totals", new=AsyncMock()),
         patch.object(runner._writer, "start", new=AsyncMock()),
         patch.object(runner._writer, "stop", new=AsyncMock()),
         patch.object(runner, "evaluate_once", new=AsyncMock()),

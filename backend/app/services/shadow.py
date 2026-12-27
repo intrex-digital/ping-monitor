@@ -42,17 +42,38 @@ class ShadowComparisonService:
             targets = (
                 await session.execute(
                     text(
-                        "SELECT id, name FROM targets "
-                        "WHERE id IN (SELECT id FROM hosts) ORDER BY id"
+                        "SELECT t.id, t.legacy_host_id, t.name, t.host_or_ip, h.address, "
+                        "t.enabled, h.enabled, t.site, h.group_name, t.notes, h.notes "
+                        "FROM targets t JOIN hosts h ON h.id = t.legacy_host_id "
+                        "WHERE t.protocol = 'icmp' ORDER BY t.id"
                     )
                 )
             ).all()
             rows: list[ShadowRow] = []
             mismatches = 0
-            for target_id, name in targets:
-                legacy = await self._legacy(session, target_id, start, end)
+            for (
+                target_id,
+                host_id,
+                name,
+                target_address,
+                host_address,
+                target_enabled,
+                host_enabled,
+                target_site,
+                host_group,
+                target_notes,
+                host_notes,
+            ) in targets:
+                legacy = await self._legacy(session, host_id, start, end)
                 v2 = await self._v2(session, target_id, start, end)
-                if legacy[0] != v2[0]:
+                if (
+                    legacy[0] != v2[0]
+                    or abs(legacy[1] - v2[1]) > 1.0
+                    or target_address != host_address
+                    or target_enabled != host_enabled
+                    or target_site != host_group
+                    or target_notes != host_notes
+                ):
                     mismatches += 1
                 rows.append(
                     ShadowRow(
@@ -96,7 +117,11 @@ class ShadowComparisonService:
                 text(
                     "SELECT at, to_state FROM target_health_events "
                     "WHERE target_id = :target AND worker_id = 1 AND at < :end "
-                    "AND to_state IN ('down','up') AND at >= :start "
+                    "AND to_state IN ('down','up') AND (at >= :start OR id = ("
+                    "SELECT prior.id FROM target_health_events prior "
+                    "WHERE prior.target_id = :target AND prior.worker_id = 1 "
+                    "AND prior.to_state IN ('down','up') AND prior.at < :start "
+                    "ORDER BY prior.at DESC, prior.id DESC LIMIT 1)) "
                     "ORDER BY at"
                 ),
                 {"target": target_id, "start": start, "end": end},
@@ -107,7 +132,7 @@ class ShadowComparisonService:
         seconds = 0.0
         for at, state in rows:
             if state == "down" and down_since is None:
-                down_since = at
+                down_since = max(at, start)
             elif state == "up" and down_since is not None:
                 seconds += max((at - down_since).total_seconds(), 0.0)
                 down_since = None

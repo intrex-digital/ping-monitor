@@ -104,31 +104,35 @@ These are the checks the build machine cannot do:
 - [ ] Try an address the machine does not own; the wizard refuses it.
 - [ ] Try a port already in use; the wizard refuses it.
 
-## Version 2 data migration (only when the cutover is enabled)
+## Version 2 data migration and legacy retirement
 
-The runtime still writes the legacy tables after TASK-064. Before enabling the v2 writer:
+Targets are canonical for monitoring configuration. `targets.legacy_host_id` explicitly links a target
+to the stable ID used by `/api/hosts`; never assume host and target IDs are equal. The physical `hosts`
+table remains after cutover because API compatibility and history depend on those IDs.
 
-1. Back up `%ProgramData%\PingMonitor` and run `PingMonitor.exe --migrate`.
-2. Schedule a maintenance window. `PingMonitor.exe --backfill-v2` takes a share-row-exclusive lock on
-   `hosts`, `ping_results` (and its partitions), `ping_hourly` and `status_events` for one transaction;
-   writes block until it commits.
-3. Require the JSON report to say `"ok": true` and every count/checksum to match. Save the report.
-4. Run `PingMonitor.exe --backfill-v2 --verify-only` while the data set is still frozen.
-5. Run `PingMonitor.exe --maintenance-v2 --dry-run`, then without `--dry-run`; schedule it daily.
+1. Back up `%ProgramData%\PingMonitor` and apply migrations with `PingMonitor.exe --migrate`.
+2. Schedule a maintenance window and stop `PingMonitor` so neither legacy nor v2 telemetry changes
+   during verification.
+3. Run `PingMonitor.exe --backfill-v2`. It locks `hosts`, `ping_results` (and its partitions),
+   `ping_hourly` and `status_events` for one transaction. Require `"ok": true`, all mapping/config
+   parity checks and telemetry counts/checksums to pass; save the JSON report.
+4. Run `PingMonitor.exe --backfill-v2 --verify-only` before restarting the service.
+5. Start the service in compatibility/shadow mode and run
+   `PingMonitor.exe --shadow-compare --days 7` repeatedly. Investigate every mismatch and compare
+   legacy outages with `target_health_events`.
+6. Run `PingMonitor.exe --maintenance-v2 --dry-run`, then without `--dry-run`; schedule it daily.
    It creates future partitions and drops only data past retention. A raw partition without 1-minute
    rollups is skipped and reported, never dropped.
-6. Run `PingMonitor.exe --shadow-compare --days 7` repeatedly and investigate every mismatch before
-   enabling incidents. Compare legacy outage counts/durations with `target_health_events`.
 7. Schedule the synthetic soak against a copy:
-   `python scripts/load_test_v2.py --targets 500 --duration-hours 24 --speed 1`.
-   Record ingest/evaluate p95 and database size; this is the capacity gate.
-8. Only after the soak and shadow review, switch the writer/worker/evaluator (TASK-065…070), then set
-   `PINGMONITOR_V2_RUNTIME=1` and run `PingMonitor.exe --retire-legacy --confirm`. The command renames
-   the old tables, so it is refused unless the explicit runtime flag is set. Keep the archive until the
-   next successful release.
+   `python scripts/load_test_v2.py --targets 500 --duration-hours 24 --speed 1`. Record
+   ingest/evaluate p95 and database size; the 24-hour run is a release gate.
+8. After backfill, shadow and soak gates pass, set `PINGMONITOR_V2_RUNTIME=1` to stop the legacy
+   runner, then run `PingMonitor.exe --retire-legacy --confirm`. Retirement archives legacy telemetry
+   and event tables but preserves `hosts`. Keep the archive until the next successful release.
 
 The backfill is idempotent, so a failed verification rolls back and can be retried. `--no-freeze` is
-for a stopped-service copy only; it voids the consistency guarantee.
+for a stopped-service copy only; it voids the consistency guarantee. Do not run `--retire-legacy`
+before the explicit ID mapping, backfill and shadow parity have been verified.
 
 ## Known limitations
 

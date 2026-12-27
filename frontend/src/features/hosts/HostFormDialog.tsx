@@ -5,6 +5,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { Button, Dialog, Input } from '@/components'
 import { ApiError } from '@/services/api'
 import type { Host } from '@/types/host'
+import type { TargetProtocol } from '@/types/target'
 
 import { useCreateHost, useUpdateHost } from './useHosts'
 
@@ -20,11 +21,74 @@ interface HostDraft {
   readonly address: string
   readonly groupName: string
   readonly notes: string
+  readonly protocol: TargetProtocol
+  readonly port: string
+  readonly intervalMs: string
+  readonly timeoutMs: string
+  readonly payloadBytes: string
+  readonly dfFlag: boolean
+  readonly dscp: string
+  readonly dnsCheck: boolean
+  readonly subnet: string
+  readonly tagsJson: string
+  readonly autoTraceProfile: 'default' | 'clean' | 'noisy'
+  readonly alertOverridesJson: string
 }
 
 function emptyDraft(id: number): HostDraft {
-  return { id, name: '', address: '', groupName: '', notes: '' }
+  return {
+    id,
+    name: '',
+    address: '',
+    groupName: '',
+    notes: '',
+    protocol: 'icmp',
+    port: '',
+    intervalMs: '5000',
+    timeoutMs: '1000',
+    payloadBytes: '56',
+    dfFlag: false,
+    dscp: '0',
+    dnsCheck: false,
+    subnet: '',
+    tagsJson: '{}',
+    autoTraceProfile: 'default',
+    alertOverridesJson: '{}',
+  }
 }
+
+function draftFromHost(id: number, host: Host | null): HostDraft {
+  return {
+    ...emptyDraft(id),
+    name: host?.name ?? '',
+    address: host?.address ?? '',
+    groupName: host?.group_name ?? '',
+    notes: host?.notes ?? '',
+    protocol: host?.protocol ?? 'icmp',
+    port: host?.port == null ? '' : String(host.port),
+    intervalMs: String(host?.interval_ms ?? 5000),
+    timeoutMs: String(host?.timeout_ms ?? 1000),
+    payloadBytes: String(host?.payload_bytes ?? 56),
+    dfFlag: host?.df_flag ?? false,
+    dscp: String(host?.dscp ?? 0),
+    dnsCheck: host?.dns_check_enabled ?? false,
+    subnet: host?.subnet ?? '',
+    tagsJson: JSON.stringify(host?.tags_json ?? {}),
+    autoTraceProfile: host?.auto_trace_profile ?? 'default',
+    alertOverridesJson: JSON.stringify(host?.alert_overrides_json ?? {}, null, 2),
+  }
+}
+
+function parseJsonObject(value: string, label: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(value || '{}')
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${label} must be a JSON object.`)
+  }
+  return parsed as Record<string, unknown>
+}
+
+const SELECT =
+  'h-9 w-full rounded-control border border-border bg-surface px-3 text-body text-ink focus:border-primary focus:outline-none'
 
 /**
  * The add and edit form.
@@ -35,15 +99,7 @@ function emptyDraft(id: number): HostDraft {
  */
 export function HostFormDialog({ host, onClose }: HostFormDialogProps) {
   const [nextId, setNextId] = useState(2)
-  const [entries, setEntries] = useState<readonly HostDraft[]>(() => [
-    {
-      id: 1,
-      name: host?.name ?? '',
-      address: host?.address ?? '',
-      groupName: host?.group_name ?? '',
-      notes: host?.notes ?? '',
-    },
-  ])
+  const [entries, setEntries] = useState<readonly HostDraft[]>(() => [draftFromHost(1, host)])
   const [error, setError] = useState<string | null>(null)
   const [submittingBatch, setSubmittingBatch] = useState(false)
 
@@ -52,7 +108,12 @@ export function HostFormDialog({ host, onClose }: HostFormDialogProps) {
   const isSaving = submittingBatch || createHost.isPending || updateHost.isPending
 
   const isAdding = host === null
-  const allValid = entries.every((entry) => entry.name.trim() !== '' && entry.address.trim() !== '')
+  const allValid = entries.every(
+    (entry) =>
+      entry.name.trim() !== '' &&
+      entry.address.trim() !== '' &&
+      (entry.protocol === 'icmp' || entry.port.trim() !== ''),
+  )
 
   function updateEntry(id: number, patch: Partial<Omit<HostDraft, 'id'>>) {
     setEntries((prev) => prev.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)))
@@ -76,17 +137,15 @@ export function HostFormDialog({ host, onClose }: HostFormDialogProps) {
     if (!isAdding) {
       const only = entries[0]
       if (!only) return
-      const input = {
-        name: only.name.trim(),
-        address: only.address.trim(),
-        group_name: only.groupName.trim() || null,
-        notes: only.notes.trim() || null,
-      }
       try {
-        await updateHost.mutateAsync({ id: host.id, input })
+        await updateHost.mutateAsync({ id: host.id, input: toHostInput(only) })
         onClose()
       } catch (caught) {
-        setError(caught instanceof ApiError ? caught.message : 'Could not save the host.')
+        setError(
+          caught instanceof ApiError || caught instanceof Error
+            ? caught.message
+            : 'Could not save the host.',
+        )
       }
       return
     }
@@ -95,13 +154,7 @@ export function HostFormDialog({ host, onClose }: HostFormDialogProps) {
     let remaining = [...entries]
     try {
       for (const entry of entries) {
-        const input = {
-          name: entry.name.trim(),
-          address: entry.address.trim(),
-          group_name: entry.groupName.trim() || null,
-          notes: entry.notes.trim() || null,
-        }
-        await createHost.mutateAsync(input)
+        await createHost.mutateAsync(toHostInput(entry))
         remaining = remaining.slice(1)
       }
       onClose()
@@ -110,7 +163,10 @@ export function HostFormDialog({ host, onClose }: HostFormDialogProps) {
         setEntries(remaining)
       }
       const failedLabel = remaining[0]?.name.trim() || remaining[0]?.address.trim() || 'host'
-      const reason = caught instanceof ApiError ? caught.message : 'Could not save the host.'
+      const reason =
+        caught instanceof ApiError || caught instanceof Error
+          ? caught.message
+          : 'Could not save the host.'
       setError(entries.length > 1 ? `Failed on "${failedLabel}": ${reason}` : reason)
     } finally {
       setSubmittingBatch(false)
@@ -212,9 +268,152 @@ export function HostFormDialog({ host, onClose }: HostFormDialogProps) {
               onChange={(event) => updateEntry(entry.id, { notes: event.target.value })}
               disabled={isSaving}
             />
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1 text-label font-medium text-ink">
+                Protocol
+                <select
+                  className={SELECT}
+                  value={entry.protocol}
+                  disabled={isSaving}
+                  onChange={(event) =>
+                    updateEntry(entry.id, {
+                      protocol: event.target.value as TargetProtocol,
+                      port: event.target.value === 'icmp' ? '' : entry.port || '443',
+                    })
+                  }
+                >
+                  <option value="icmp">ICMP</option>
+                  <option value="tcp">TCP connect</option>
+                  <option value="udp">UDP</option>
+                </select>
+              </label>
+              <Input
+                label="Port"
+                inputMode="numeric"
+                value={entry.port}
+                disabled={isSaving || entry.protocol === 'icmp'}
+                onChange={(event) => updateEntry(entry.id, { port: event.target.value })}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <Input
+                label="Interval (ms)"
+                inputMode="numeric"
+                value={entry.intervalMs}
+                disabled={isSaving}
+                onChange={(event) => updateEntry(entry.id, { intervalMs: event.target.value })}
+              />
+              <Input
+                label="Timeout (ms)"
+                inputMode="numeric"
+                value={entry.timeoutMs}
+                disabled={isSaving}
+                onChange={(event) => updateEntry(entry.id, { timeoutMs: event.target.value })}
+              />
+              <Input
+                label="Payload (bytes)"
+                inputMode="numeric"
+                value={entry.payloadBytes}
+                disabled={isSaving}
+                onChange={(event) => updateEntry(entry.id, { payloadBytes: event.target.value })}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                label="Subnet"
+                value={entry.subnet}
+                disabled={isSaving}
+                onChange={(event) => updateEntry(entry.id, { subnet: event.target.value })}
+              />
+              <Input
+                label="DSCP (0-63)"
+                inputMode="numeric"
+                value={entry.dscp}
+                disabled={isSaving}
+                onChange={(event) => updateEntry(entry.id, { dscp: event.target.value })}
+              />
+            </div>
+            <Input
+              label="Tags (JSON)"
+              value={entry.tagsJson}
+              disabled={isSaving}
+              onChange={(event) => updateEntry(entry.id, { tagsJson: event.target.value })}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1 text-label font-medium text-ink">
+                Alert profile
+                <select
+                  className={SELECT}
+                  value={entry.autoTraceProfile}
+                  disabled={isSaving}
+                  onChange={(event) =>
+                    updateEntry(entry.id, {
+                      autoTraceProfile: event.target.value as HostDraft['autoTraceProfile'],
+                    })
+                  }
+                >
+                  <option value="default">Default</option>
+                  <option value="clean">Clean / low jitter</option>
+                  <option value="noisy">Noisy WAN / wireless</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-label font-medium text-ink">
+                Alert overrides (JSON)
+                <textarea
+                  className={`${SELECT} min-h-9 py-2 font-mono`}
+                  value={entry.alertOverridesJson}
+                  disabled={isSaving}
+                  onChange={(event) =>
+                    updateEntry(entry.id, { alertOverridesJson: event.target.value })
+                  }
+                  spellCheck={false}
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-4 text-body">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={entry.dfFlag}
+                  disabled={isSaving}
+                  onChange={(event) => updateEntry(entry.id, { dfFlag: event.target.checked })}
+                />
+                Set DF flag
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={entry.dnsCheck}
+                  disabled={isSaving}
+                  onChange={(event) => updateEntry(entry.id, { dnsCheck: event.target.checked })}
+                />
+                DNS timing
+              </label>
+            </div>
           </div>
         ))}
       </form>
     </Dialog>
   )
+}
+
+function toHostInput(entry: HostDraft) {
+  return {
+    name: entry.name.trim(),
+    address: entry.address.trim(),
+    group_name: entry.groupName.trim() || null,
+    notes: entry.notes.trim() || null,
+    protocol: entry.protocol,
+    port: entry.protocol === 'icmp' ? null : Number(entry.port),
+    interval_ms: Number(entry.intervalMs),
+    timeout_ms: Number(entry.timeoutMs),
+    payload_bytes: Number(entry.payloadBytes),
+    df_flag: entry.dfFlag,
+    dscp: Number(entry.dscp),
+    dns_check_enabled: entry.dnsCheck,
+    subnet: entry.subnet.trim() || null,
+    tags_json: parseJsonObject(entry.tagsJson, 'Tags'),
+    auto_trace_profile: entry.autoTraceProfile,
+    alert_overrides_json: parseJsonObject(entry.alertOverridesJson, 'Alert overrides'),
+  }
 }

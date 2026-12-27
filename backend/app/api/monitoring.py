@@ -18,6 +18,7 @@ from app.api.deps import client_key, get_current_user
 from app.core.audit import audit
 from app.models import User
 from app.monitor.runner import EngineRunner
+from app.monitor.target_runner import TargetProbeRunner
 from app.services.auth import Authenticator, InvalidCredentialsError
 from app.services.history import (
     DEFAULT_RANGE,
@@ -208,6 +209,21 @@ class EngineStatusRead(BaseModel):
             last_error=runner.last_error,
         )
 
+    @classmethod
+    def from_target_runner(cls, runner: TargetProbeRunner) -> "EngineStatusRead":
+        running = runner.running
+        return cls(
+            running=running,
+            state="running" if running else "stopped",
+            hosts=runner.scheduled_targets,
+        )
+
+
+def _monitoring_status(request: Request, runner: EngineRunner) -> EngineStatusRead:
+    target_runner = getattr(request.app.state, "target_runner", None)
+    if bool(getattr(request.app.state, "v2_runtime", False)) and target_runner is not None:
+        return EngineStatusRead.from_target_runner(cast(TargetProbeRunner, target_runner))
+    return EngineStatusRead.from_runner(runner)
 
 @router.get(
     "/hosts/{host_id}/statistics",
@@ -382,10 +398,11 @@ async def change_password(
     summary="Report whether the background monitor engine is running",
 )
 async def read_monitoring_status(
+    request: Request,
     runner: EngineRunner = Depends(get_runner),
 ) -> EngineStatusRead:
     """Return the live status of the background monitoring engine."""
-    return EngineStatusRead.from_runner(runner)
+    return _monitoring_status(request, runner)
 
 
 @router.post(
@@ -399,8 +416,10 @@ async def start_monitoring(
     settings_service: SettingsService = Depends(get_settings_service),
 ) -> EngineStatusRead:
     """Start background pinging if stopped and re-apply stored monitoring settings."""
-    await runner.start()
     target_runner = getattr(request.app.state, "target_runner", None)
+    v2_runtime = bool(getattr(request.app.state, "v2_runtime", False))
+    if not v2_runtime:
+        await runner.start()
     if target_runner is not None:
         await target_runner.start()
     try:
@@ -408,14 +427,16 @@ async def start_monitoring(
     except Exception as error:
         logger.warning("could not read settings while starting monitor engine: %s", error)
     else:
-        runner.apply_settings(
-            interval_seconds=stored.interval_seconds,
-            retry_seconds=stored.retry_seconds,
-            timeout_ms=stored.timeout_ms,
-            failure_threshold=stored.failure_threshold,
-        )
-    audit("monitoring.started", client=client_key(request), state=runner.state)
-    return EngineStatusRead.from_runner(runner)
+        if not v2_runtime:
+            runner.apply_settings(
+                interval_seconds=stored.interval_seconds,
+                retry_seconds=stored.retry_seconds,
+                timeout_ms=stored.timeout_ms,
+                failure_threshold=stored.failure_threshold,
+            )
+    result = _monitoring_status(request, runner)
+    audit("monitoring.started", client=client_key(request), state=result.state)
+    return result
 
 
 @router.post(
@@ -428,12 +449,15 @@ async def stop_monitoring(
     runner: EngineRunner = Depends(get_runner),
 ) -> EngineStatusRead:
     """Stop background pinging while keeping the web dashboard available."""
-    await runner.stop(dispose_db=False)
     target_runner = getattr(request.app.state, "target_runner", None)
+    v2_runtime = bool(getattr(request.app.state, "v2_runtime", False))
+    if not v2_runtime:
+        await runner.stop(dispose_db=False)
     if target_runner is not None:
         await target_runner.stop()
-    audit("monitoring.stopped", client=client_key(request), state=runner.state)
-    return EngineStatusRead.from_runner(runner)
+    result = _monitoring_status(request, runner)
+    audit("monitoring.stopped", client=client_key(request), state=result.state)
+    return result
 
 
 class UpdateCheckRead(BaseModel):

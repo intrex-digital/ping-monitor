@@ -38,8 +38,10 @@ class HostRepository:
         return await self._session.get(Host, host_id)
 
     async def get_by_address(self, address: str) -> Host | None:
-        """One host by its address, which is unique."""
-        result = await self._session.execute(select(Host).where(Host.address == address))
+        """One legacy identity row by address."""
+        result = await self._session.execute(
+            select(Host).where(Host.address == address).order_by(Host.id).limit(1)
+        )
         return result.scalar_one_or_none()
 
     async def list_all(self, *, enabled_only: bool = False) -> Sequence[Host]:

@@ -72,6 +72,11 @@ async def _reload_target_runner(request: Request) -> None:
     )
     if target_runner is not None:
         await target_runner.reload()
+    if not bool(getattr(request.app.state, "v2_runtime", False)):
+        legacy_runner = getattr(request.app.state, "runner", None)
+        reload_legacy = getattr(legacy_runner, "reload", None)
+        if callable(reload_legacy):
+            await reload_legacy()
 
 
 @router.post("", response_model=TargetRead, status_code=status.HTTP_201_CREATED)

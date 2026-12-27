@@ -55,7 +55,14 @@ def get_stats_service(request: Request) -> StatsService:
 
 
 def _live_statuses(request: Request) -> dict[int, HostStatus]:
-    """The engine's current statuses, keyed by host id; empty before it starts."""
+    """The target runner's current statuses, keyed by stable Console host id."""
+    target_runner = getattr(request.app.state, "target_runner", None)
+    target_statuses = getattr(target_runner, "statuses", None)
+    if callable(target_statuses):
+        statuses = target_statuses()
+        if statuses:
+            return {status.host_id: status for status in statuses}
+
     runner = getattr(request.app.state, "runner", None)
     engine = getattr(runner, "engine", None)
     if engine is None:
@@ -177,6 +184,10 @@ async def export_hosts(
             "Time",
             "Enabled",
             "Notes",
+            "Protocol",
+            "Port",
+            "Interval (ms)",
+            "Timeout (ms)",
         ]
     )
 
@@ -210,6 +221,10 @@ async def export_hosts(
                 now.strftime("%Y-%m-%d %H:%M:%S"),
                 "yes" if host.enabled else "no",
                 host.notes or "",
+                host.protocol,
+                "" if host.port is None else host.port,
+                host.interval_ms,
+                host.timeout_ms,
             ]
         )
 

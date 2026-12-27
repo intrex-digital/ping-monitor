@@ -4,9 +4,11 @@ This is the seam between the database and the monitor engine: it loads the hosts
 outages that were still open, so a restart continues an outage instead of starting a second one.
 """
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import session_scope
+from app.models import Target
 from app.monitor.engine import EngineConfig, MonitorEngine
 from app.monitor.events import (
     EventRecorder,
@@ -28,10 +30,21 @@ async def load_targets(
     """The hosts to monitor, as the engine wants them."""
     async with session_scope(session_factory) as session:
         hosts = await HostRepository(session).list_all()
+        non_icmp_host_ids = set(
+            (
+                await session.execute(
+                    select(Target.legacy_host_id).where(
+                        Target.legacy_host_id.is_not(None),
+                        Target.protocol != "icmp",
+                    )
+                )
+            ).scalars()
+        )
 
     return [
         HostTarget(id=host.id, name=host.name, address=host.address, enabled=host.enabled)
         for host in hosts
+        if host.id not in non_icmp_host_ids
     ]
 
 

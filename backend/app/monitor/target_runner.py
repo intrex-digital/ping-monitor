@@ -9,14 +9,23 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import session_scope
-from app.models import ProbeSample, ProbeWorker, Target, TargetHealthEvent, TargetState
+from app.models import (
+    ProbeRollup1h,
+    ProbeRollup1m,
+    ProbeSample,
+    ProbeWorker,
+    Target,
+    TargetHealthEvent,
+    TargetState,
+)
 from app.monitor.alerts import AlertEvaluator
 from app.monitor.ingest import IngestionWriter
 from app.monitor.leases import LOCAL_WORKER_ID, LeaseManager
+from app.monitor.live import HostStatus, LiveHub, snapshot_of
 from app.monitor.probe_assembly import load_probe_targets
 from app.monitor.probe_scheduler import ProbeScheduler
 from app.monitor.probe_worker import LocalProbeWorker, ProbeOutcome
@@ -48,12 +57,17 @@ class TargetProbeRunner:
         *,
         probe: HostProbe | None = None,
         diagnostics: AutoTraceService | None = None,
+        hub: LiveHub | None = None,
         eval_interval_seconds: float = DEFAULT_EVAL_INTERVAL_SECONDS,
     ) -> None:
         self._session_factory = session_factory
         self._probe: HostProbe = probe if probe is not None else ProbeExecutor()
         self._eval_interval = eval_interval_seconds
         self._diagnostics = diagnostics
+        self._hub = hub
+        self._statuses: list[HostStatus] = []
+        self._totals: dict[int, tuple[int, int]] = {}
+        self._legacy_target_ids: dict[int, int] = {}
         self._auto_trace_requests: list[tuple[int, int, int, str]] = []
 
         self._worker_id = LOCAL_WORKER_ID
@@ -77,6 +91,10 @@ class TargetProbeRunner:
     def scheduled_targets(self) -> int:
         return len(self._scheduler)
 
+    def statuses(self) -> list[HostStatus]:
+        """Current status snapshots for Console hosts linked to targets."""
+        return list(self._statuses)
+
     async def _ensure_local_worker(self) -> int:
         """Ensure an active ProbeWorker row exists and return its id."""
         now = datetime.now(UTC)
@@ -99,6 +117,11 @@ class TargetProbeRunner:
             return worker.id
 
     async def _on_outcome(self, outcome: ProbeOutcome) -> None:
+        sent, received = self._totals.get(outcome.target.id, (0, 0))
+        self._totals[outcome.target.id] = (
+            sent + 1,
+            received + int(outcome.result.outcome == "reply"),
+        )
         self._writer.enqueue(
             ProbeOutcome(
                 target=outcome.target,
@@ -126,6 +149,7 @@ class TargetProbeRunner:
             self._leases = LeaseManager(self._session_factory, worker_id=self._worker_id)
             targets = await load_probe_targets(self._session_factory)
             self._scheduler.set_targets(targets, now=time.monotonic())
+            await self._load_status_totals()
 
             await self._writer.start()
             self._worker_stop = asyncio.Event()
@@ -168,6 +192,9 @@ class TargetProbeRunner:
             self._worker_stop = None
             self._worker = None
             await self._writer.stop()
+            self._statuses = []
+            if self._hub is not None:
+                self._hub.publish_snapshot(snapshot_of(self._statuses))
 
     async def reload(self) -> int:
         """Re-read enabled Targets from the database and update the scheduler."""
@@ -175,8 +202,71 @@ class TargetProbeRunner:
             return 0
         targets = await load_probe_targets(self._session_factory)
         self._scheduler.set_targets(targets, now=time.monotonic())
+        await self._load_legacy_target_ids()
         logger.info("target probe runner reloaded %d target(s)", len(targets))
         return len(targets)
+
+    async def _load_status_totals(self) -> None:
+        cutoff = datetime.now(UTC) - timedelta(days=7)
+        await self._load_legacy_target_ids()
+        async with session_scope(self._session_factory) as session:
+            minute_rows = (
+                await session.execute(
+                    select(
+                        ProbeRollup1m.target_id,
+                        func.sum(ProbeRollup1m.sent_count),
+                        func.sum(ProbeRollup1m.ok_count),
+                    )
+                    .where(
+                        ProbeRollup1m.worker_id == self._worker_id,
+                        ProbeRollup1m.bucket_start >= cutoff,
+                    )
+                    .group_by(ProbeRollup1m.target_id)
+                )
+            ).all()
+            hour_rows = (
+                await session.execute(
+                    select(
+                        ProbeRollup1h.target_id,
+                        func.sum(ProbeRollup1h.sent_count),
+                        func.sum(ProbeRollup1h.ok_count),
+                    )
+                    .where(
+                        ProbeRollup1h.worker_id == self._worker_id,
+                        ProbeRollup1h.bucket_start < cutoff,
+                    )
+                    .group_by(ProbeRollup1h.target_id)
+                )
+            ).all()
+        self._totals = {
+            target_id: (int(sent), int(received))
+            for target_id, sent, received in [*minute_rows, *hour_rows]
+        }
+
+    async def _load_legacy_target_ids(self) -> None:
+        async with session_scope(self._session_factory) as session:
+            rows = (
+                await session.execute(
+                    select(Target.id, Target.legacy_host_id).where(
+                        Target.legacy_host_id.is_not(None)
+                    )
+                )
+            ).all()
+        self._legacy_target_ids = {
+            host_id: target_id for target_id, host_id in rows if host_id is not None
+        }
+
+    def reset_stats(self, host_id: int | None) -> None:
+        """Reset in-memory totals for one Console host, or every Console host."""
+        target_ids = (
+            list(self._legacy_target_ids.values())
+            if host_id is None
+            else [self._legacy_target_ids[host_id]]
+            if host_id in self._legacy_target_ids
+            else []
+        )
+        for target_id in target_ids:
+            self._totals[target_id] = (0, 0)
 
     async def _eval_loop(self) -> None:
         while self._running:
@@ -200,6 +290,8 @@ class TargetProbeRunner:
             report = await self._evaluator.evaluate(session, now=now)
             if report.rules == 0:
                 await self._sync_states_from_samples(session, now=now)
+            if self._hub is not None:
+                await self._publish_console_statuses(session, now=now)
 
         requests, self._auto_trace_requests = self._auto_trace_requests, []
         if self._diagnostics is not None:
@@ -213,6 +305,75 @@ class TargetProbeRunner:
                     )
                 except Exception:
                     logger.exception("auto-trace trigger failed for target %s", target_id)
+
+    async def _publish_console_statuses(self, session: AsyncSession, *, now: datetime) -> None:
+        rows = (
+            await session.execute(
+                select(Target, TargetState)
+                .outerjoin(
+                    TargetState,
+                    (TargetState.target_id == Target.id)
+                    & (TargetState.worker_id == self._worker_id),
+                )
+                .where(Target.legacy_host_id.is_not(None))
+                .order_by(Target.legacy_host_id)
+            )
+        ).all()
+        loss_rows = (
+            await session.execute(
+                select(
+                    ProbeRollup1m.target_id,
+                    ProbeRollup1m.sent_count,
+                    ProbeRollup1m.ok_count,
+                ).where(
+                    ProbeRollup1m.worker_id == self._worker_id,
+                    ProbeRollup1m.bucket_start >= now - timedelta(minutes=10),
+                )
+            )
+        ).all()
+        totals: dict[int, tuple[int, int]] = {}
+        for target_id, sent, ok in loss_rows:
+            previous_sent, previous_ok = totals.get(target_id, (0, 0))
+            totals[target_id] = (previous_sent + sent, previous_ok + ok)
+
+        statuses: list[HostStatus] = []
+        for target, state in rows:
+            if target.legacy_host_id is None:
+                continue
+            sent, received = self._totals.get(target.id, (0, 0))
+            sent_10m, received_10m = totals.get(target.id, (0, 0))
+            loss = (sent - received) / sent * 100 if sent else 0.0
+            loss_10m = (
+                (sent_10m - received_10m) / sent_10m * 100 if sent_10m else 0.0
+            )
+            statuses.append(
+                HostStatus(
+                    host_id=target.legacy_host_id,
+                    state=(
+                        "paused"
+                        if not target.enabled
+                        else "unknown"
+                        if state is None
+                        else state.health_state
+                    ),
+                    rtt_ms=(
+                        None
+                        if state is None or state.last_rtt_us is None
+                        else state.last_rtt_us / 1000
+                    ),
+                    failures=0 if state is None else state.current_loss_streak,
+                    loss_percent=loss,
+                    state_since=None if state is None else state.state_since,
+                    sent=sent,
+                    received=received,
+                    sent_10m=sent_10m,
+                    received_10m=received_10m,
+                    loss_10m=loss_10m,
+                )
+            )
+        self._statuses = statuses
+        if self._hub is not None:
+            self._hub.publish_snapshot(snapshot_of(statuses))
 
     async def _queue_auto_trace(
         self, target_id: int, worker_id: int, incident_id: int, reason: str

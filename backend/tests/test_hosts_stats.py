@@ -18,6 +18,10 @@ class StubHost:
     group_name: str | None = None
     notes: str | None = None
     enabled: bool = True
+    protocol: str = "icmp"
+    port: int | None = None
+    interval_ms: int = 5000
+    timeout_ms: int = 1000
 
 
 class StubHosts:

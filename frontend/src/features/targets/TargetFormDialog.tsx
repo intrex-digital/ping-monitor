@@ -21,6 +21,7 @@ const SELECT =
 export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
   const [name, setName] = useState(target?.name ?? '')
   const [host, setHost] = useState(target?.host_or_ip ?? '')
+  const [notes, setNotes] = useState(target?.notes ?? '')
   const [protocol, setProtocol] = useState<TargetProtocol>(target?.protocol ?? 'icmp')
   const [port, setPort] = useState(
     target?.port === null || target?.port === undefined ? '' : String(target.port),
@@ -153,6 +154,7 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
             name: chosen.name.trim(),
             host_or_ip: chosen.address.trim(),
             site: site.trim() || chosen.group_name || null,
+            notes: chosen.notes,
           }
           await createTarget.mutateAsync(input)
           remainingIds = remainingIds.filter((id) => id !== chosen.id)
@@ -176,6 +178,7 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
       name: name.trim(),
       host_or_ip: host.trim(),
       site: site.trim() || null,
+      notes: notes.trim() || null,
     }
 
     try {
@@ -351,6 +354,7 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
               onChange={(event) => setHost(event.target.value)}
               autoComplete="off"
             />
+            <Input label="Notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
           </>
         )}
 

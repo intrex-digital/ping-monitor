@@ -57,7 +57,15 @@ async def read_probe(request: Request) -> JSONResponse:
 
     database = await _database_ready()
     runner = getattr(request.app.state, "runner", None)
-    engine = bool(getattr(runner, "is_running", False))
+    target_runner = getattr(request.app.state, "target_runner", None)
+    v2_runtime = bool(getattr(request.app.state, "v2_runtime", False))
+    engine = bool(
+        getattr(
+            target_runner if v2_runtime else runner,
+            "running" if v2_runtime else "is_running",
+            False,
+        )
+    )
 
     ready = database and engine
     return JSONResponse(

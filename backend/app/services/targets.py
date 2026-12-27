@@ -1,8 +1,7 @@
 """Version 2 target reads and management.
 
-The legacy host service remains the writer until the cutover. This service exposes the canonical
-`targets` rows and their states/rollups for the new API and UI; a target created here is not picked
-up by the 1.1.x engine yet.
+This service exposes canonical target configuration and state/telemetry to the target API and UI.
+Route handlers reload the active target runner after configuration changes.
 """
 
 from __future__ import annotations
@@ -19,6 +18,7 @@ from app.core.database import session_scope
 from app.models import (
     AlertIncident,
     AlertRule,
+    Host,
     ProbeRollup1h,
     ProbeRollup1m,
     ProbeSample,
@@ -71,8 +71,14 @@ class SeriesPointData:
 class TargetService:
     """Read targets/states/rollups and manage target configuration."""
 
-    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        dual_write_legacy: bool = True,
+    ) -> None:
         self._session_factory = session_factory
+        self._dual_write_legacy = dual_write_legacy
 
     async def list_targets(self) -> list[TargetSummaryData]:
         async with session_scope(self._session_factory) as session:
@@ -206,6 +212,15 @@ class TargetService:
                 raise TargetInvalidError("tcp and udp targets need a port")
             try:
                 await session.flush()
+                if self._dual_write_legacy and target.legacy_host_id is not None:
+                    host = await session.get(Host, target.legacy_host_id)
+                    if host is not None:
+                        host.name = target.name
+                        host.address = target.host_or_ip
+                        host.group_name = target.site
+                        host.notes = target.notes
+                        host.enabled = target.enabled
+                await session.flush()
             except IntegrityError as error:
                 raise TargetConflictError("that target already exists") from error
             await session.refresh(target)
@@ -216,6 +231,7 @@ class TargetService:
             target = await session.get(Target, target_id)
             if target is None:
                 raise TargetNotFoundError(f"target {target_id} does not exist")
+            legacy_host_id = target.legacy_host_id
             await session.execute(delete(AlertIncident).where(AlertIncident.target_id == target_id))
             await session.execute(
                 update(AlertIncident)
@@ -223,6 +239,11 @@ class TargetService:
                 .values(suppressed_by=None)
             )
             await session.delete(target)
+            if legacy_host_id is not None:
+                await session.flush()
+                host = await session.get(Host, legacy_host_id)
+                if host is not None:
+                    await session.delete(host)
 
     async def workers(self) -> list[ProbeWorker]:
         async with session_scope(self._session_factory) as session:

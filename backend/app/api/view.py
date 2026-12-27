@@ -1,10 +1,4 @@
-"""The public, read-only status view.
-
-Anyone who can reach the machine's HTTP port can open `/` and see whether the hosts added on the
-Console are up. Targets created in the advanced Targets section stay private until an explicit
-cutover. The endpoint returns only the description, address, state and latency - never notes,
-groups, credentials or settings, and it cannot change anything.
-"""
+"""The public, read-only status view of Console devices backed by canonical Targets."""
 
 from datetime import UTC, datetime
 from typing import cast
@@ -39,7 +33,14 @@ class PublicSnapshot(BaseModel):
     hosts: list[PublicHost]
 
 
-def _engine_statuses(request: Request) -> dict[int, HostStatus]:
+def _live_statuses(request: Request) -> dict[int, HostStatus]:
+    target_runner = getattr(request.app.state, "target_runner", None)
+    target_statuses = getattr(target_runner, "statuses", None)
+    if callable(target_statuses):
+        statuses = target_statuses()
+        if statuses:
+            return {status.host_id: status for status in statuses}
+
     runner = getattr(request.app.state, "runner", None)
     engine = getattr(runner, "engine", None)
     if engine is None:
@@ -56,7 +57,7 @@ async def public_status(request: Request) -> PublicSnapshot:
         return PublicSnapshot(at=at, hosts=[])
 
     rows = await cast(HostService, hosts).list_hosts()
-    statuses = _engine_statuses(request)
+    statuses = _live_statuses(request)
 
     public: list[PublicHost] = []
     for host in rows:

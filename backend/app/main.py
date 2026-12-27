@@ -10,6 +10,7 @@ in one process: there is no separate service to start, and the engine stops when
 import asyncio
 import contextlib
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -48,6 +49,7 @@ from app.services.history import HistoryService
 from app.services.hosts import HostService
 from app.services.importing import HostImportService
 from app.services.incidents import IncidentService
+from app.services.retirement import V2_RUNTIME_FLAG
 from app.services.settings import SettingsService
 from app.services.stats import StatsService
 from app.services.targets import TargetService
@@ -76,6 +78,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     runner: EngineRunner | None = getattr(application.state, "runner", None)
     target_runner: TargetProbeRunner | None = getattr(application.state, "target_runner", None)
     settings_service: SettingsService | None = getattr(application.state, "settings", None)
+    v2_runtime = bool(getattr(application.state, "v2_runtime", False))
 
     if runner is None:
         yield
@@ -85,7 +88,8 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     delivery_task: asyncio.Task[None] | None = None
     lifecycle_task: asyncio.Task[None] | None = None
     try:
-        await runner.start()
+        if not v2_runtime:
+            await runner.start()
         if target_runner is not None:
             await target_runner.start()
         delivery_service: AlertDeliveryService | None = getattr(
@@ -110,12 +114,13 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             except Exception as error:  # a database that is down must not stop the dashboard
                 logger.warning("the stored settings could not be read at start up: %s", error)
             else:
-                runner.apply_settings(
-                    interval_seconds=stored.interval_seconds,
-                    retry_seconds=stored.retry_seconds,
-                    timeout_ms=stored.timeout_ms,
-                    failure_threshold=stored.failure_threshold,
-                )
+                if not v2_runtime:
+                    runner.apply_settings(
+                        interval_seconds=stored.interval_seconds,
+                        retry_seconds=stored.retry_seconds,
+                        timeout_ms=stored.timeout_ms,
+                        failure_threshold=stored.failure_threshold,
+                    )
                 tool_service: ToolService | None = getattr(application.state, "tools", None)
                 if tool_service is not None:
                     tool_service.apply_lookup_settings(
@@ -189,7 +194,8 @@ def create_app(
 
     session_factory = get_session_factory()
     hub = live_hub if live_hub is not None else LiveHub()
-    resolved_runner = runner if runner is not None else EngineRunner(session_factory, hub=hub)
+    v2_runtime = os.environ.get(V2_RUNTIME_FLAG) == "1"
+    resolved_runner = runner if runner is not None else EngineRunner(session_factory)
     resolved_diagnostics = (
         diagnostics_service
         if diagnostics_service is not None
@@ -200,8 +206,10 @@ def create_app(
         resolved_target_runner = TargetProbeRunner(
             session_factory,
             diagnostics=resolved_diagnostics,
+            hub=hub,
         )
 
+    application.state.v2_runtime = v2_runtime
     application.state.auth = (
         authenticator if authenticator is not None else AuthService(session_factory)
     )
@@ -216,17 +224,30 @@ def create_app(
     application.state.hosts = (
         host_service
         if host_service is not None
-        else HostService(session_factory, monitor=resolved_runner)
+        else HostService(
+            session_factory,
+            monitor=None if v2_runtime else resolved_runner,
+            target_monitor=resolved_target_runner,
+            dual_write_legacy=True,
+        )
     )
     application.state.imports = (
         import_service
         if import_service is not None
-        else HostImportService(session_factory, monitor=resolved_runner)
+        else HostImportService(
+            session_factory,
+            monitor=None if v2_runtime else resolved_runner,
+            target_monitor=resolved_target_runner,
+        )
     )
     application.state.stats = (
         stats_service
         if stats_service is not None
-        else StatsService(session_factory, monitor=resolved_runner)
+        else StatsService(
+            session_factory,
+            monitor=resolved_runner,
+            target_monitor=resolved_target_runner,
+        )
     )
     application.state.history = (
         history_service if history_service is not None else HistoryService(session_factory)
@@ -237,7 +258,9 @@ def create_app(
         else SettingsService(session_factory, runner=resolved_runner, tools=resolved_tools)
     )
     application.state.targets = (
-        target_service if target_service is not None else TargetService(session_factory)
+        target_service
+        if target_service is not None
+        else TargetService(session_factory, dual_write_legacy=True)
     )
     application.state.alerts = (
         alert_service if alert_service is not None else AlertQueryService(session_factory)

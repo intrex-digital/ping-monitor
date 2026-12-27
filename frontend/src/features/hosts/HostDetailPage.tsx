@@ -12,6 +12,8 @@ import {
 import { Badge, Button, Card } from '@/components'
 import { useHosts } from '@/features/hosts/useHosts'
 import { useLiveStatus } from '@/features/live/useLiveStatus'
+import { TargetDetailPanel } from '@/features/targets/TargetDetailPanel'
+import { useTargets } from '@/features/targets/useTargets'
 import type { StatisticsRange } from '@/types/monitoring'
 import {
   formatDuration,
@@ -39,15 +41,32 @@ export function HostDetailPage({ hostId }: { hostId: number }) {
   const [range, setRange] = useState<StatisticsRange>('24h')
 
   const hosts = useHosts()
+  const targets = useTargets()
   const statistics = useStatistics(hostId, range)
   const events = useEvents({ hostId, limit: 20 })
   const { snapshot } = useLiveStatus()
 
   const host = hosts.data?.find((candidate) => candidate.id === hostId)
+  const target =
+    host?.target_id == null
+      ? undefined
+      : targets.data?.find((candidate) => candidate.id === host.target_id)
   const live = snapshot?.hosts.find((status) => status.host_id === hostId)
-  const state = host !== undefined && !host.enabled ? 'paused' : (live?.state ?? null)
-  const tone = state === 'down' ? 'down' : state === 'paused' ? 'paused' : 'up'
-  const word = state === 'down' ? 'Down' : state === 'paused' ? 'Paused' : 'Up'
+  const state =
+    host !== undefined && !host.enabled
+      ? 'paused'
+      : (live?.state ?? target?.state?.health_state ?? null)
+  const tone =
+    state === 'down'
+      ? 'down'
+      : state === 'paused'
+        ? 'paused'
+        : state === 'degraded'
+          ? 'warning'
+          : state === 'up'
+            ? 'up'
+            : 'neutral'
+  const word = state === null ? 'Unknown' : state.charAt(0).toUpperCase() + state.slice(1)
 
   const points: ChartPoint[] = (statistics.data?.latency ?? []).map((point) => ({
     at: formatShortTime(point.sent_at),
@@ -112,7 +131,7 @@ export function HostDetailPage({ hostId }: { hostId: number }) {
           </div>
 
           <Card>
-            <p className="mb-2 text-section-title">Latency</p>
+            <p className="mb-2 text-section-title">Legacy latency history</p>
             {points.length === 0 ? (
               <p className="text-body text-muted">
                 No results in this window yet. The engine writes once a second.
@@ -148,6 +167,18 @@ export function HostDetailPage({ hostId }: { hostId: number }) {
           </Card>
         </>
       ) : null}
+
+      <Card>
+        <p className="mb-3 text-section-title">Current target telemetry</p>
+        {targets.isPending ? <p className="text-body text-muted">Loading target...</p> : null}
+        {targets.isError ? (
+          <p className="text-body text-status-down">Could not load target telemetry.</p>
+        ) : null}
+        {targets.isSuccess && target === undefined ? (
+          <p className="text-body text-muted">This host has no linked target.</p>
+        ) : null}
+        {target ? <TargetDetailPanel target={target} range={range} onRange={setRange} /> : null}
+      </Card>
 
       <Card>
         <p className="mb-2 text-section-title">Outage history</p>

@@ -16,8 +16,8 @@ class Host(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
-    # Unique because PRD.md rejects duplicate addresses.
-    address: Mapped[str] = mapped_column(String(253), nullable=False, unique=True)
+    # Address uniqueness is enforced by the canonical Target row.
+    address: Mapped[str] = mapped_column(String(253), nullable=False)
     group_name: Mapped[str | None] = mapped_column(String(100))
     notes: Mapped[str | None] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=true())

@@ -1,9 +1,10 @@
 # Probe Telemetry and Alerting — Technical Design
 
-**Status:** Implemented except the 24-hour soak. Migration `0002`/`0003`, backfill, scheduler/worker,
-protocol probes, ingestion/rollups, the durable alert evaluator, the v2 API/UI, retention/shadow tooling
-and the load harness are in place. The 24-hour 500-target soak and the live writer cutover still need a
-dedicated window.
+**Status:** The v2 runtime and host-target compatibility are implemented. PostgreSQL integration,
+production shadow validation, legacy retirement and the 24-hour 500-target soak remain release gates.
+Migrations `0002`/`0003` define the v2 telemetry schema and migration `0009` adds the explicit
+host-to-target mapping. Backfill, scheduler/worker, protocol probes, ingestion/rollups, durable alert
+evaluator, v2 API/UI, retention/shadow tooling and load harness are in place.
 **Date:** 12 December 2026
 **Scope:** Version 2 of PingMonitor: immutable probe samples, rollups, distributed workers and stateful
 alert evaluation.
@@ -24,27 +25,29 @@ telemetry. The existing tables remain during the migration.
 | v2 target/incident API, targets/alerts UI, Degraded/Unknown and public states | complete (TASK-069) |
 | Retention/partition maintenance, shadow comparison, guarded retirement, load harness | complete (TASK-070; 24h soak pending) |
 
-`PingMonitor.exe --backfill-v2` copies hosts, raw results, hourly rollups and outage events in one
-transaction. By default it holds `SHARE ROW EXCLUSIVE` locks on the legacy tables and ping partitions,
-so legacy writes are frozen for the copy and checksum verification, then resume on commit. The command
-is idempotent and has `--verify-only` and a deliberate `--no-freeze` escape hatch. Because the copy is
-one transaction, plan a maintenance window: on a full 14-day raw table the writer is blocked for the
-duration of the copy. Run `--verify-only` afterwards while still frozen if an independent confirmation
-is needed.
+`PingMonitor.exe --backfill-v2` copies legacy host configuration, raw results, hourly rollups and
+outage events through the explicit `targets.legacy_host_id` mapping; IDs are not inferred to match.
+By default it holds `SHARE ROW EXCLUSIVE` locks on the legacy tables and ping partitions, so legacy
+writes are frozen for the copy and checksum verification, then resume on commit. The command is
+idempotent and has `--verify-only` and a deliberate `--no-freeze` escape hatch. Because the copy is one
+transaction, plan a maintenance window: on a full 14-day raw table the writer is blocked for the
+duration of the copy. Stop the service during backfill and verification so concurrent v2 samples do
+not invalidate telemetry parity.
 
-The new `ProbeScheduler` gives every target its own interval, spreads new targets deterministically
+The `ProbeScheduler` gives every target its own interval, spreads new targets deterministically
 inside their interval and applies an 8% deterministic jitter per round. `LocalProbeWorker` dispatches
 up to a bounded concurrency, takes a per-target lease with a TTL longer than the probe timeout, calls
 `ProbeExecutor` in a thread (ICMP, TCP-connect or bounded UDP), hands the result to a callback and
 reschedules. `ProbeExecutor` records DNS lookup time for hostnames and enforces the target timeout in
 each protocol. `IngestionWriter`/`IngestionService` turn completed probes into immutable samples and
-exact rollups. `AlertEvaluator` applies the six seeded rules with durable state, suppression and
-incidents. None of these components is started by the service yet; the cutover and shadow mode remain
-pending, so the 1.1.x engine stays active.
+exact rollups. `AlertEvaluator` applies the seeded rules with durable state, suppression and incidents.
+These components run in the service. Compatibility/shadow mode keeps the legacy runner available; the
+`PINGMONITOR_V2_RUNTIME=1` setting disables it after backfill and parity checks pass.
 
-The schema and backfill are additive and are not used by the 1.1.x runtime yet; the old tables are
-still authoritative and receive all new write traffic. `alembic check` reports no difference between
-the migration and the ORM metadata.
+The `hosts` table remains physical and preserves stable host IDs for the compatibility API and
+historical data. Each mapped target records its host through `legacy_host_id`; target IDs may differ.
+Legacy telemetry/event tables are eligible for archival only after shadow comparison and readiness
+checks pass. `alembic check` reports no difference between the migration and the ORM metadata.
 
 ## 1. Goals and non-goals
 
@@ -101,9 +104,10 @@ the migration and the ORM metadata.
 
 ### Target model
 
-`targets` becomes the canonical configuration table. `hosts` is migrated into it and kept as a
-read-only compatibility view for one release. The UI keeps the words **Description** and **Host**;
-the API may expose `targets` while `/api/hosts` remains an alias during migration.
+`targets` is the canonical configuration table. The physical `hosts` table remains a stable
+compatibility/history identity, linked to a target by `targets.legacy_host_id`; the IDs need not match.
+The UI retains the words **Description** and **Host**, while `/api/hosts` preserves its legacy ID
+contract and reads/writes the linked target configuration (ADR-052).
 
 ## 4. Target architecture
 
@@ -660,14 +664,15 @@ default capacity and must be a documented, tested configuration, not an assumpti
 ## 9. API and UI surface (implemented)
 
 TASK-069 implements the v2 target, state, sample, series, worker, rule and incident reads, plus the
-targets/alerts console pages and the public Degraded/Unknown states. The legacy `/api/hosts` management
-surface remains while the 1.1.x engine is still the writer.
+targets/alerts console pages and the public Degraded/Unknown states. The `/api/hosts` management
+surface remains a compatibility facade with stable host IDs; it reads and updates linked target
+configuration.
 
 New/changed endpoints:
 
 | Method and path | Purpose |
 |---|---|
-| `GET, POST /api/targets` | List/add targets; `/api/hosts` remains an alias during migration |
+| `GET, POST /api/targets` | List/add canonical targets; `/api/hosts` is the stable-ID compatibility facade |
 | `PATCH, DELETE /api/targets/{id}` | Edit/pause/remove |
 | `GET /api/targets/{id}/samples` | Recent raw samples, paged by time |
 | `GET /api/targets/{id}/series?range=…&step=1m\|1h` | Rollup series |
@@ -691,18 +696,18 @@ UI:
 
 ## 10. Migration plan
 
-No code is changed by this document. The implementation is staged so the current product keeps working.
+The implementation is staged so the current product keeps working.
 
 | Stage | What ships | Compatibility |
 |---|---|---|
 | 0 | This design, ADR-019…025, PRD/TEST updates | none |
 | 1 | Migration creates `targets`, `probe_workers`, `probe_samples`, rollups, states, rules/incidents, maintenance/dependencies, leases; seeds worker 1 and default rules — **implemented in 0002** | no behavior change; old tables still authoritative |
-| 2 | Backfill: `hosts → targets` (IDs preserved); `ping_results → probe_samples` for the last 7 days with worker 1 and status mapping (`reply→0`, `timeout→1`, `error→2`, `rtt_ms×1000→rtt_us`); `ping_hourly → probe_rollups_1h` for the retained year; `status_events → target_health_events` as Down/up only — **implemented as `--backfill-v2`** | legacy rows remain immutable; new tables become read models |
-| 3 | Writer switches to `probe_samples` + rollups + states; legacy tables stop receiving writes; reads fall back to legacy for history that was not backfilled | old Logs still reads `status_events` until stage 4 |
-| 4 | API/UI move to targets, rollups, states, incidents; `/api/hosts` aliases; old `status_events` retired | one release of dual reads, no dual writes |
-| 5 | Alert evaluator runs in **shadow mode** (computes decisions and updates `alert_rule_states`/logs, but opens no incidents) for 24 h; compare with old state transitions | no user-visible alerts until validated |
+| 2 | Backfill: map `hosts → targets` via `legacy_host_id`; copy `ping_results → probe_samples`, `ping_hourly → probe_rollups_1h` and `status_events → target_health_events` — **implemented as `--backfill-v2`** | mappings and copied telemetry are verified before cutover |
+| 3 | Target runner writes samples, rollups and states; compatibility mode retains the legacy runner for legacy telemetry; `PINGMONITOR_V2_RUNTIME=1` disables it — **runtime implemented** | keep shadow comparison and backfill parity gates |
+| 4 | Host APIs/UI and public state use linked targets; `/api/hosts` keeps stable host IDs; target API/UI serve standalone targets — **implemented** | physical `hosts` remains; legacy telemetry archive is separate |
+| 5 | Compare target and legacy state/telemetry in shadow mode and complete the 24-hour 500-target soak — **release validation pending** | do not retire legacy telemetry until gates pass |
 | 6 | Alert evaluator active; UI alerts page; maintenance/dependencies enabled | incidents begin at activation |
-| 7 | Retention jobs for new tables; drop legacy tables after the documented window | irreversible; backup first |
+| 7 | Retention jobs for new tables; archive eligible legacy telemetry tables after the documented window — **retirement tooling implemented** | preserve the physical `hosts` identity table; backup first |
 
 Rollback:
 
@@ -790,7 +795,8 @@ Acceptance:
 ## 15. Decision summary
 
 - Immutable raw samples plus 1-minute and 1-hour rollups, with exact percentile recomputation.
-- One canonical `targets` table; `hosts` compatibility view during migration.
+- Canonical target configuration with explicit `targets.legacy_host_id` mapping; retain physical `hosts`
+  for stable compatibility IDs.
 - UDP is strict reply-expected until a per-target send-only mode is designed (ADR-025).
 - Per-target intervals, protocol/port and bounded probe options.
 - Lease-based scheduling for one or more workers; one local worker first.

@@ -180,7 +180,7 @@ recomputing. Queries must state whether they read raw or a rollup. Retention mus
 before its rollup exists.
 
 ## ADR-020: `targets` is canonical; `hosts` is a compatibility view
-**Status:** Accepted (12 December 2026) — schema and backfill landed; runtime pending
+**Status:** Superseded by ADR-052
 **Context:** The requested model needs protocol, port, per-target interval/timeout, payload, DF, DSCP,
 site, subnet, tags and worker assignment. The current `hosts` table has none of those and is referenced
 by `ping_results`, `ping_hourly` and `status_events`.
@@ -569,3 +569,20 @@ GeoIP, and never send private/loopback/reserved addresses off the machine.
 **Consequences:** Public IP lookups display complete geolocation and ASN metadata when external
 lookups are enabled, partial failures degrade cleanly to whichever source succeeded, and API tokens
 are never exposed back in `GET /api/settings` or audit logs.
+
+## ADR-052: Explicit host-to-target identity mapping
+**Status:** Accepted (27 December 2026). Supersedes ADR-020.
+**Context:** Preserving host IDs as target IDs is unsafe when a database already contains independently
+created targets or colliding identity values. Replacing the physical `hosts` table with a view would
+also break stable host IDs used by the compatibility API and legacy history.
+**Decision:** `targets` is canonical for monitor configuration. A nullable, unique `targets.legacy_host_id`
+explicitly links each compatible host to its target; target and host IDs are not assumed equal.
+Migration `0009` links an existing compatible ICMP target or creates one. Keep the physical `hosts`
+table as the stable compatibility/history identity, synchronizing its legacy metadata from the linked
+target. `/api/hosts` preserves host IDs and behavior while reading and writing the linked target
+configuration. The target runner publishes linked-target state to the Console and public view; the
+legacy runner remains available for compatibility/shadow telemetry until `PINGMONITOR_V2_RUNTIME=1`
+disables it. Retirement archives legacy telemetry/event tables only and never drops `hosts`.
+**Consequences:** Backfill, parity checks and history queries must join through `legacy_host_id`.
+Target IDs may differ from host IDs, and standalone targets remain separate from Console hosts. Legacy
+telemetry can be retired only after mapping, backfill and shadow checks pass.

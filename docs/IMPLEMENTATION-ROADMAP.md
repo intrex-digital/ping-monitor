@@ -2,7 +2,7 @@
 
 **Source:** `PingMonitor review and roadmap.md` dated 27 December 2026
 **Baseline:** PingMonitor 1.9.13, commit `f5272c3`
-**Status:** Planning only; no implementation changes made
+**Status:** Phases 0–2 implementation complete; Phase 2 release validation remains pending.
 
 ## 1. Objective
 
@@ -145,6 +145,12 @@ Acceptance criteria:
 ### Phase 2 — Unified Device Model and One Alerting Surface
 
 **Goal:** ensure every monitored console host produces target telemetry and alerts.
+
+**Implementation status:** Code and migration are complete. The full local backend and frontend
+suites pass; PostgreSQL-dependent integration tests were skipped because no test database is
+available. Production shadow validation and the 24-hour load soak remain pending. The implementation
+uses an explicit `targets.legacy_host_id` mapping and retains the physical `hosts` table to preserve
+stable API and history IDs (ADR-052).
 
 Tasks:
 

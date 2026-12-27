@@ -16,9 +16,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import session_scope
+from app.models import Host, Target
 from app.repositories import HostRepository
 from app.services.hosts import InvalidHostError, MonitorReloader, validate_address
 
@@ -187,9 +189,11 @@ class HostImportService:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         monitor: MonitorReloader | None = None,
+        target_monitor: MonitorReloader | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._monitor = monitor
+        self._target_monitor = target_monitor
 
     async def preview(self, data: bytes, filename: str) -> ImportPreview:
         """Classify every row without changing anything."""
@@ -208,7 +212,23 @@ class HostImportService:
             )
 
         async with session_scope(self._session_factory) as session:
-            existing = {host.address for host in await HostRepository(session).list_all()}
+            existing = set(
+                (
+                    await session.execute(
+                        select(Target.host_or_ip).where(Target.legacy_host_id.is_not(None))
+                    )
+                ).scalars()
+            )
+            linked_host_ids = select(Target.legacy_host_id).where(
+                Target.legacy_host_id.is_not(None)
+            )
+            existing.update(
+                (
+                    await session.execute(
+                        select(Host.address).where(~Host.id.in_(linked_host_ids))
+                    )
+                ).scalars()
+            )
 
         return ImportPreview(
             rows=_classify(rows, existing),
@@ -229,18 +249,58 @@ class HostImportService:
                 for row in accepted:
                     # Checked again here: another request may have added the address since the
                     # preview was made.
-                    if await hosts.get_by_address(row.address) is not None:
+                    linked_hosts = select(Target.legacy_host_id).where(
+                        Target.legacy_host_id.is_not(None)
+                    )
+                    mapped = await session.scalar(
+                        select(Target.id).where(
+                            Target.legacy_host_id.is_not(None),
+                            Target.host_or_ip == row.address,
+                        )
+                    )
+                    orphan = await session.scalar(
+                        select(Host.id)
+                        .where(Host.address == row.address, ~Host.id.in_(linked_hosts))
+                        .limit(1)
+                    )
+                    if mapped is not None or orphan is not None:
                         continue
-                    await hosts.add(
+                    host = await hosts.add(
                         name=row.name.strip(),
                         address=row.address,
                         group_name=row.group_name,
                         notes=row.notes,
                     )
+                    target = await session.scalar(
+                        select(Target)
+                        .where(
+                            Target.host_or_ip == row.address,
+                            Target.protocol == "icmp",
+                            Target.legacy_host_id.is_(None),
+                        )
+                        .with_for_update()
+                    )
+                    if target is None:
+                        target = Target(
+                            name=row.name.strip(),
+                            host_or_ip=row.address,
+                            site=row.group_name,
+                            notes=row.notes,
+                            legacy_host_id=host.id,
+                        )
+                        session.add(target)
+                    else:
+                        target.name = row.name.strip()
+                        target.site = row.group_name
+                        target.notes = row.notes
+                        target.enabled = True
+                        target.legacy_host_id = host.id
                     imported += 1
 
-        if imported and self._monitor is not None:
-            await self._monitor.reload()
+        if imported:
+            for monitor in (self._monitor, self._target_monitor):
+                if monitor is not None:
+                    await monitor.reload()
 
         return ImportResult(
             imported=imported,

@@ -40,38 +40,59 @@ async def test_shadow_comparison_counts_both_histories(
                 )
             )
         ).scalar_one()
+        target_id = host + 987_654_321
+        target = (
+            await session.execute(
+                text(
+                    "INSERT INTO targets (id, name, host_or_ip, legacy_host_id) "
+                    "OVERRIDING SYSTEM VALUE "
+                    "VALUES (:id, 'shadow-host', '10.222.0.1', :host_id) RETURNING id"
+                ),
+                {"id": target_id, "host_id": host},
+            )
+        ).scalar_one()
         await session.execute(
             text(
-                "INSERT INTO targets (id, name, host_or_ip) OVERRIDING SYSTEM VALUE "
-                "VALUES (:id, 'shadow-target', '10.222.0.1')"
+                "INSERT INTO status_events (host_id, down_at, up_at) VALUES "
+                "(:host, :prior_down, :prior_up), (:host, :down, :up)"
             ),
-            {"id": host},
-        )
-        await session.execute(
-            text("INSERT INTO status_events (host_id, down_at, up_at) VALUES (:host, :down, :up)"),
-            {"host": host, "down": now - timedelta(hours=2), "up": now - timedelta(hours=1)},
+            {
+                "host": host,
+                "prior_down": now - timedelta(days=2),
+                "prior_up": now - timedelta(hours=12),
+                "down": now - timedelta(hours=2),
+                "up": now - timedelta(hours=1),
+            },
         )
         await session.execute(
             text(
                 "INSERT INTO target_health_events "
                 "(target_id, worker_id, from_state, to_state, at) VALUES "
+                "(:target, 1, 'up', 'down', :prior_down), "
+                "(:target, 1, 'down', 'up', :prior_up), "
                 "(:target, 1, 'up', 'down', :down), "
                 "(:target, 1, 'down', 'up', :up)"
             ),
-            {"target": host, "down": now - timedelta(hours=2), "up": now - timedelta(hours=1)},
+            {
+                "target": target,
+                "prior_down": now - timedelta(days=2),
+                "prior_up": now - timedelta(hours=12),
+                "down": now - timedelta(hours=2),
+                "up": now - timedelta(hours=1),
+            },
         )
 
     report = await ShadowComparisonService(factory).compare(days=1, now=now)
 
-    row = next(row for row in report.rows if row.target_id == host)
-    assert row.legacy_outages == 1
-    assert row.v2_outages == 1
-    assert row.legacy_down_seconds == pytest.approx(3600, abs=5)
-    assert row.v2_down_seconds == pytest.approx(3600, abs=5)
+    row = next(row for row in report.rows if row.target_id == target)
+    assert row.legacy_outages == 2
+    assert row.v2_outages == 2
+    assert row.legacy_down_seconds == pytest.approx(46800, abs=5)
+    assert row.v2_down_seconds == pytest.approx(46800, abs=5)
     assert report.mismatches == 0
 
     async with session_scope(factory) as session:
-        await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": host})
+        await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target})
         await session.execute(text("DELETE FROM hosts WHERE id = :id"), {"id": host})
 
 

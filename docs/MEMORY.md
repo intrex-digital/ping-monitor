@@ -126,8 +126,9 @@ suppresses by maintenance/dependency, coalesces/resolves incidents, and updates 
 counts. **TASK-069 is done:** `/api/targets` (CRUD, state/samples/series), `/api/workers`, alert
 rules/incidents, Targets/Alerts console pages with advanced target fields and raw/rollup detail, and
 Degraded/Unknown public states. **TASK-070 tooling is in:** `--maintenance-v2`, `--shadow-compare`,
-guarded `--retire-legacy`, and the 500-target load harness. The 24-hour soak and live writer cutover
-remain; the worker/evaluator are not started by the service and the legacy writer is authoritative.
+guarded `--retire-legacy`, and the 500-target load harness. The v2 runtime and host-target mapping are
+implemented; the 24-hour soak and production legacy retirement remain release gates. Compatibility
+mode runs both telemetry paths until the verified cutover.
 
 ### 1.1.6: top bar and page width
 
