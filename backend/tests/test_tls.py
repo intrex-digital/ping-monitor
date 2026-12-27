@@ -49,8 +49,14 @@ class FakeAuthenticator:
     def __init__(self) -> None:
         self._user = User(id=1, username="admin", password_hash="unused")
 
-    async def login(self, password: str) -> SessionGrant:
-        _ = password
+    async def login(
+        self,
+        password: str,
+        *,
+        username: str | None = None,
+        totp_code: str | None = None,
+    ) -> SessionGrant:
+        _ = (password, username, totp_code)
         return SessionGrant(
             token="test-token",
             username="admin",

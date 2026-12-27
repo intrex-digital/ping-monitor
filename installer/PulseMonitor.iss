@@ -5,8 +5,8 @@
 ; PostgreSQL binaries under installer\pgsql and WinSW under installer\services\bin.
 ;
 ; What it does, in order:
-;   1. Asks for the address to listen on, the web port and the administrator password. The port is
-;      checked for being free before the page is accepted.
+;   1. On a new installation, asks for the first administrator's username and password. On an
+;      upgrade, asks for the password while preserving the existing administrator username.
 ;   2. On an upgrade, takes a database backup before replacing any files.
 ;   3. Installs the application and PostgreSQL, creates the database with a generated password and
 ;      stores the connection string under DPAPI.
@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PulseMonitor"
-#define AppVersion "2.0.4"
+#define AppVersion "2.0.5"
 #define AppPublisher "PulseMonitor"
 #define ServiceName "PulseMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=2.0.4.0
+VersionInfoVersion=2.0.5.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -83,7 +83,9 @@ Type: filesandordirs; Name: "{app}\PingMonitor"
 var
   AddressPage: TInputQueryWizardPage;
   PortPage: TInputQueryWizardPage;
+  AccountPage: TInputQueryWizardPage;
   PasswordPage: TInputQueryWizardPage;
+  ExistingInstallation: Boolean;
   KeepData: Boolean;
 
 function ParamOr(ArgName: String; DefaultValue: String): String;
@@ -109,6 +111,14 @@ begin
   Result := Trim(ParamOr('PORT', PortPage.Values[0]));
 end;
 
+function ChosenUsername: String;
+begin
+  if ExistingInstallation then
+    Result := 'admin'
+  else
+    Result := Trim(ParamOr('USERNAME', AccountPage.Values[0]));
+end;
+
 { The password may come from a file for an unattended install, so it never sits on a command line. }
 function ChosenPassword: String;
 var
@@ -123,8 +133,34 @@ begin
     else
       Result := '';
   end
+  else if ExistingInstallation then
+    Result := PasswordPage.Values[0]
   else
-    Result := PasswordPage.Values[0];
+    Result := AccountPage.Values[1];
+end;
+
+function HasExistingInstallation: Boolean;
+begin
+  Result :=
+    FileExists(ExpandConstant('{commonappdata}\PulseMonitor\pgdata\PG_VERSION')) or
+    FileExists(ExpandConstant('{commonappdata}\PingMonitor\pgdata\PG_VERSION')) or
+    FileExists(ExpandConstant('{app}\PulseMonitor\PulseMonitor.exe')) or
+    FileExists(ExpandConstant('{app}\PingMonitor\PingMonitor.exe'));
+end;
+
+function IsValidUsername(Value: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := (Length(Value) >= 3) and (Length(Value) <= 100);
+  if not Result then
+    Exit;
+
+  { The username is passed as a quoted process argument; reject characters that can break quoting. }
+  Result := (Pos('"', Value) = 0) and (Pos('\', Value) = 0);
+  for I := 1 to Length(Value) do
+    if Ord(Value[I]) < 32 then
+      Result := False;
 end;
 
 function GetPort(Param: String): String;
@@ -190,6 +226,8 @@ end;
 
 procedure InitializeWizard;
 begin
+  ExistingInstallation := HasExistingInstallation;
+
   AddressPage := CreateInputQueryPage(wpSelectProgramGroup,
     'Dashboard address', 'Which network address should the dashboard listen on?',
     'Leave 0.0.0.0 to allow this machine and the local network to reach it. Use 127.0.0.1 to keep the dashboard on this computer only.');
@@ -202,11 +240,24 @@ begin
   PortPage.Add('Port:', False);
   PortPage.Values[0] := '59698';
 
-  PasswordPage := CreateInputQueryPage(PortPage.ID,
-    'Administrator password', 'Choose the password for the administrator account',
-    'The password must be at least 12 characters. Write it down: there is no way back into the dashboard without it.');
-  PasswordPage.Add('Password:', True);
-  PasswordPage.Add('Confirm password:', True);
+  if ExistingInstallation then
+  begin
+    PasswordPage := CreateInputQueryPage(PortPage.ID,
+      'Administrator password', 'Choose the password for the existing administrator account',
+      'The password must be at least 12 characters. The existing administrator username is preserved.');
+    PasswordPage.Add('Password:', True);
+    PasswordPage.Add('Confirm password:', True);
+  end
+  else
+  begin
+    AccountPage := CreateInputQueryPage(PortPage.ID,
+      'Administrator account', 'Create the first administrator account',
+      'Choose a username and a password of at least 12 characters. Keep both: they are required to sign in.');
+    AccountPage.Add('Username:', False);
+    AccountPage.Values[0] := 'admin';
+    AccountPage.Add('Password:', True);
+    AccountPage.Add('Confirm password:', True);
+  end;
 end;
 
 { The port check runs while the wizard is open, so a poor choice is caught before anything is
@@ -272,18 +323,37 @@ begin
       Result := False;
     end;
   end
-  else if CurPageID = PasswordPage.ID then
+  else if (ExistingInstallation and (CurPageID = PasswordPage.ID)) or
+      ((not ExistingInstallation) and (CurPageID = AccountPage.ID)) then
   begin
+    if (not ExistingInstallation) and not IsValidUsername(ChosenUsername) then
+    begin
+      MsgBox('Enter a username of 3 to 100 characters. Quotes, backslashes and control characters are not allowed.', mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+
     { An unattended install supplies the password in a file, so there is no second field to compare. }
     if Length(ChosenPassword) < 12 then
     begin
       MsgBox('The password must be at least 12 characters.', mbError, MB_OK);
       Result := False;
     end
-    else if (Trim(ParamOr('PASSFILE', '')) = '') and (ChosenPassword <> PasswordPage.Values[1]) then
+    else if Trim(ParamOr('PASSFILE', '')) = '' then
     begin
-      MsgBox('The two passwords do not match.', mbError, MB_OK);
-      Result := False;
+      if ExistingInstallation then
+      begin
+        if ChosenPassword <> PasswordPage.Values[1] then
+        begin
+          MsgBox('The two passwords do not match.', mbError, MB_OK);
+          Result := False;
+        end;
+      end
+      else if ChosenPassword <> AccountPage.Values[2] then
+      begin
+        MsgBox('The two passwords do not match.', mbError, MB_OK);
+        Result := False;
+      end;
     end;
   end;
 end;
@@ -441,6 +511,8 @@ begin
     AbortInstall('The port must be between 1 and 65535.');
   if ChosenAddress = '' then
     AbortInstall('Enter the address to listen on, or 0.0.0.0.');
+  if not IsValidUsername(ChosenUsername) then
+    AbortInstall('Enter a username of 3 to 100 characters without quotes, backslashes or control characters.');
   if Length(ChosenPassword) < 12 then
     AbortInstall('The administrator password must be at least 12 characters.');
 
@@ -477,13 +549,15 @@ begin
     AbortInstall('Setup stopped because the database step failed.');
   end;
 
-  { The administrator password goes through a temporary file, never a command line that could end
-    up in a log. }
+  { The username is not secret; the administrator password goes through a temporary file, never a
+    command line that could end up in a log. }
   AdminFile := ExpandConstant('{tmp}\admin-password.txt');
   PasswordFile := ExpandConstant('{app}\PulseMonitor\PulseMonitor.exe');
   SaveStringToFile(AdminFile, ChosenPassword, False);
-  if not Exec(PasswordFile, '--set-admin-password --password-file "' + AdminFile + '"', '',
-      SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+  if not Exec(PasswordFile,
+      '--set-admin-password --username "' + ChosenUsername +
+      '" --password-file "' + AdminFile + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
   begin
     DeleteFile(AdminFile);
     MsgBox('Setting the administrator password failed, so setup stopped.', mbError, MB_OK);

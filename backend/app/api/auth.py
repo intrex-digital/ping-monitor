@@ -2,6 +2,7 @@
 
 import asyncio
 import math
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
@@ -17,14 +18,14 @@ from app.api.deps import (
 )
 from app.core.audit import audit
 from app.models import User
-from app.services.auth import Authenticator, InvalidCredentialsError
+from app.services.auth import Authenticator, InvalidCredentialsError, TwoFactorRequiredError
 from app.services.throttle import LoginThrottle
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 class LoginRequest(BaseModel):
-    """The only thing the login form sends."""
+    """Credentials and, when prompted, the optional second-factor code."""
 
     password: str = Field(min_length=1, max_length=1024)
     username: str | None = Field(default=None, min_length=1, max_length=100)
@@ -38,11 +39,17 @@ class SessionResponse(BaseModel):
     role: str | None = None
 
 
+class TwoFactorRequiredResponse(BaseModel):
+    """The password matched; ask for the second factor before creating a session."""
+
+    requires_two_factor: Literal[True] = True
+
+
 @router.post(
     "/login",
-    response_model=SessionResponse,
+    response_model=SessionResponse | TwoFactorRequiredResponse,
     response_model_exclude_none=True,
-    summary="Sign in with the administrator password",
+    summary="Sign in with a username and password, then a second factor if enabled",
 )
 async def login(
     payload: LoginRequest,
@@ -50,7 +57,7 @@ async def login(
     response: Response,
     authenticator: Authenticator = Depends(get_authenticator),
     throttle: LoginThrottle = Depends(get_throttle),
-) -> SessionResponse:
+) -> SessionResponse | TwoFactorRequiredResponse:
     """Check the password and start a session.
 
     Repeated failures are slowed down and then refused, so a script cannot guess its way in at full
@@ -79,12 +86,14 @@ async def login(
             )
         else:
             grant = await authenticator.login(payload.password)
+    except TwoFactorRequiredError:
+        return TwoFactorRequiredResponse()
     except InvalidCredentialsError as error:
         throttle.record_failure(key)
         audit("login.failed", client=key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="The password is not correct.",
+            detail="The username, password, or two-factor code is not correct.",
         ) from error
 
     throttle.record_success(key)

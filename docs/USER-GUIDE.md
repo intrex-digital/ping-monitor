@@ -13,14 +13,14 @@ This guide covers how to install, configure, and operate **PulseMonitor** (`1.9.
 
    A typo or an address that does not belong to this machine is refused before anything is installed.
 3. Choose the web port. The default is **59698**; setup refuses a port that is already in use.
-4. Choose an administrator password of at least 12 characters and write it down. There is no way back into the dashboard without it; the reset command runs on the host machine only.
+4. On a new installation, choose the first administrator username and a password of at least 12 characters. Write both down; the reset command runs on the host machine only. Upgrades preserve the existing username.
 5. Finish, then open **PulseMonitor** from the desktop or Start menu, or browse to `https://localhost:59698/`.
 
 Setup creates the private PostgreSQL 17 database, generates a self-signed TLS certificate (`%ProgramData%\PulseMonitor\certs`), registers both Windows services (`PulseMonitor` and `PulseMonitorDatabase`), opens the firewall rule (for non-loopback installs), and verifies `/healthz` reports ready before finishing.
 
 ## Sign in & Top Bar
 
-Enter the administrator password. Sessions last 12 hours; after repeated wrong passwords the login endpoint rate-limits attempts.
+Enter the administrator username and password. If that account has two-factor authentication enabled, the next screen asks for its authenticator code; accounts without two-factor authentication go directly to the console. Sessions last 12 hours, and repeated failed sign-ins are rate-limited.
 
 The top navigation bar provides:
 - **Sections:** `Public`, `Console`, `Targets`, `Alerts`, `Logs`, `Docs`, `Settings`, `Tools`

@@ -26,10 +26,16 @@ def upgrade() -> None:
         sa.Column("parent_site_id", sa.BigInteger(), nullable=True),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column(
-            "created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
         ),
         sa.Column(
-            "updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
         ),
         sa.CheckConstraint("parent_site_id IS NULL OR parent_site_id <> id", name="parent"),
         sa.ForeignKeyConstraint(["parent_site_id"], ["sites.id"], ondelete="RESTRICT"),
@@ -45,10 +51,16 @@ def upgrade() -> None:
         sa.Column("parent_group_id", sa.BigInteger(), nullable=True),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column(
-            "created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
         ),
         sa.Column(
-            "updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
         ),
         sa.CheckConstraint("parent_group_id IS NULL OR parent_group_id <> id", name="parent"),
         sa.ForeignKeyConstraint(["parent_group_id"], ["device_groups.id"], ondelete="RESTRICT"),
@@ -150,10 +162,16 @@ def upgrade() -> None:
         sa.Column("enabled", sa.Boolean(), server_default=sa.text("true"), nullable=False),
         sa.Column("next_run_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
-            "created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
         ),
         sa.Column(
-            "updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
         ),
         sa.CheckConstraint("cadence IN ('daily','weekly','monthly')", name="cadence"),
         sa.CheckConstraint(
@@ -193,7 +211,9 @@ def upgrade() -> None:
         ["id"],
         ondelete="SET NULL",
     )
-    op.alter_column("notification_outbox", "incident_id", existing_type=sa.BigInteger(), nullable=True)
+    op.alter_column(
+        "notification_outbox", "incident_id", existing_type=sa.BigInteger(), nullable=True
+    )
     op.create_check_constraint(
         "owner",
         "notification_outbox",
@@ -241,9 +261,7 @@ def downgrade() -> None:
         type_="check",
     )
     op.drop_constraint("fk_alert_rules_site_id_sites", "alert_rules", type_="foreignkey")
-    op.drop_constraint(
-        "fk_alert_rules_group_id_device_groups", "alert_rules", type_="foreignkey"
-    )
+    op.drop_constraint("fk_alert_rules_group_id_device_groups", "alert_rules", type_="foreignkey")
     op.drop_column("alert_rules", "site_id")
     op.drop_column("alert_rules", "group_id")
 
@@ -251,9 +269,7 @@ def downgrade() -> None:
     op.drop_constraint("fk_targets_site_id_sites", "targets", type_="foreignkey")
     op.drop_column("targets", "site_id")
 
-    op.drop_index(
-        "ix_target_group_memberships_group", table_name="target_group_memberships"
-    )
+    op.drop_index("ix_target_group_memberships_group", table_name="target_group_memberships")
     op.drop_table("target_group_memberships")
     op.drop_index("ix_device_groups_parent", table_name="device_groups")
     op.drop_table("device_groups")

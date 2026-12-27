@@ -21,7 +21,7 @@ export interface DocSection {
   readonly blocks: readonly DocBlock[]
 }
 
-export const DOC_VERSION = '2.0.4'
+export const DOC_VERSION = '2.0.5'
 
 export const EN_SECTIONS: readonly DocSection[] = [
   {
@@ -61,7 +61,7 @@ export const EN_SECTIONS: readonly DocSection[] = [
       },
       {
         kind: 'note',
-        text: 'PulseMonitor is intended for a trusted management network. The console is protected by one administrator password; the public status page is read-only and exposes host names and current states.',
+        text: 'PulseMonitor is intended for a trusted management network. The console requires a username and password; accounts with two-factor authentication enabled are prompted for an authenticator code on a separate screen. The public status page is read-only and exposes host names and current states.',
       },
     ],
   },
@@ -98,7 +98,7 @@ export const EN_SECTIONS: readonly DocSection[] = [
       {
         kind: 'bullets',
         items: [
-          'The local administrator password created during installation.',
+          'The administrator username and password created during a new installation; existing usernames are preserved on upgrade.',
           'Access to the Windows Services console or an elevated PowerShell window for service recovery.',
           'A PostgreSQL backup location on a separate volume or protected share.',
         ],
@@ -115,6 +115,13 @@ export const EN_SECTIONS: readonly DocSection[] = [
         alt: 'PulseMonitor login screen',
         caption: 'The sign-in screen on a fresh installation.',
       },
+      {
+        kind: 'image',
+        src: '/docs/screen-login-2fa.png',
+        alt: 'PulseMonitor two-factor verification screen',
+        caption:
+          'This authenticator-code step appears only when two-factor authentication is enabled.',
+      },
       { kind: 'heading', text: 'Install or upgrade' },
       {
         kind: 'bullets',
@@ -124,7 +131,8 @@ export const EN_SECTIONS: readonly DocSection[] = [
           'Right-click the installer and choose Run as administrator. Accept the UAC prompt.',
           'Keep the default installation directory unless the machine has a documented reason to change it.',
           'The installer creates the PulseMonitor and PulseMonitorDatabase services, initialises PostgreSQL, generates a self-signed TLS certificate and starts the web UI over HTTPS.',
-          'Open https://localhost:59698/ and sign in with the administrator password chosen during setup.',
+          'On a new installation, create the first administrator username and password. Upgrades preserve the existing username.',
+          'Open https://localhost:59698/ and sign in with that username and password. If two-factor authentication is enabled, enter the code on the next screen.',
         ],
       },
       { kind: 'heading', text: 'Verify the installation' },
@@ -741,7 +749,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
       },
       {
         kind: 'note',
-        text: 'PulseMonitor বিশ্বস্ত ম্যানেজমেন্ট নেটওয়ার্কের জন্য। কনসোল একটি অ্যাডমিন পাসওয়ার্ড দিয়ে সুরক্ষিত; পাবলিক পেজ শুধু পড়ার জন্য এবং হোস্টের নাম ও বর্তমান অবস্থা দেখায়।',
+        text: 'PulseMonitor বিশ্বস্ত ম্যানেজমেন্ট নেটওয়ার্কের জন্য। কনসোলে ইউজারনেম ও পাসওয়ার্ড লাগে; 2FA চালু থাকলে আলাদা স্ক্রিনে অথেনটিকেটর কোড দিতে হয়। পাবলিক পেজ শুধু পড়ার জন্য এবং হোস্টের নাম ও বর্তমান অবস্থা দেখায়।',
       },
     ],
   },
@@ -781,7 +789,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
       {
         kind: 'bullets',
         items: [
-          'ইনস্টলেশনের সময় নির্ধারিত স্থানীয় অ্যাডমিন পাসওয়ার্ড।',
+          'নতুন ইনস্টলেশনে তৈরি করা অ্যাডমিন ইউজারনেম ও পাসওয়ার্ড; আপগ্রেডে আগের ইউজারনেম রাখা হয়।',
           'Windows Services বা elevated PowerShell-এ প্রবেশ।',
           'আলাদা ড্রাইভ বা সুরক্ষিত শেয়ারে PostgreSQL ব্যাকআপ রাখার জায়গা।',
         ],
@@ -798,6 +806,12 @@ export const BN_SECTIONS: readonly DocSection[] = [
         alt: 'PulseMonitor লগইন স্ক্রিন',
         caption: 'নতুন ইনস্টলেশনের লগইন স্ক্রিন।',
       },
+      {
+        kind: 'image',
+        src: '/docs/screen-login-2fa.png',
+        alt: 'PulseMonitor দুই-ধাপ যাচাইকরণ স্ক্রিন',
+        caption: '2FA চালু থাকলেই শুধু অথেনটিকেটর কোডের এই ধাপটি দেখা যায়।',
+      },
       { kind: 'heading', text: 'ইনস্টল বা আপগ্রেড' },
       {
         kind: 'bullets',
@@ -807,7 +821,8 @@ export const BN_SECTIONS: readonly DocSection[] = [
           'ইনস্টলারে right-click করে Run as administrator নির্বাচন করুন এবং UAC অনুমোদন করুন।',
           'বিশেষ কারণে না হলে ডিফল্ট ইনস্টলেশন ফোল্ডার রাখুন।',
           'ইনস্টলার PulseMonitor ও PulseMonitorDatabase সার্ভিস তৈরি করে, PostgreSQL প্রস্তুত করে, self-signed TLS সার্টিফিকেট তৈরি করে এবং HTTPS-এ ওয়েব UI চালু করে।',
-          'https://localhost:59698/ খুলে সেটআপে দেওয়া অ্যাডমিন পাসওয়ার্ড দিয়ে লগইন করুন।',
+          'নতুন ইনস্টলেশনে প্রথম অ্যাডমিনের ইউজারনেম ও পাসওয়ার্ড তৈরি করুন; আপগ্রেডে আগের ইউজারনেম থাকবে।',
+          'https://localhost:59698/ খুলে ইউজারনেম ও পাসওয়ার্ড দিয়ে লগইন করুন। 2FA চালু থাকলে পরের স্ক্রিনে অথেনটিকেটর কোড দিন।',
         ],
       },
       { kind: 'heading', text: 'ইনস্টলেশন যাচাই' },
@@ -1390,7 +1405,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
         items: [
           'প্রজেক্ট ইস্যু: https://github.com/intrex-digital/ping-monitor/issues',
           'রিলিজ ডাউনলোড: https://github.com/intrex-digital/ping-monitor/releases',
-          'স্থানীয় অ্যাডমিন: যিনি সার্ভিস ইনস্টল করেছেন এবং অ্যাডমিন পাসওয়ার্ড রাখেন।',
+          'স্থানীয় অ্যাডমিন: যাঁর অ্যাডমিন ইউজারনেম ও পাসওয়ার্ড আছে।',
           'সময়সূচি: আপনার প্রতিষ্ঠানের নেটওয়ার্ক অপারেশন রোটা অনুসরণ করুন; টুল ২৪/৭ চলে।',
         ],
       },

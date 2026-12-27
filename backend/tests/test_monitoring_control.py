@@ -22,8 +22,14 @@ class FakeAuthenticator:
     def __init__(self) -> None:
         self._user = User(id=1, username="admin", password_hash="unused")
 
-    async def login(self, password: str) -> SessionGrant:
-        raise AssertionError(f"unexpected login call: {password}")
+    async def login(
+        self,
+        password: str,
+        *,
+        username: str | None = None,
+        totp_code: str | None = None,
+    ) -> SessionGrant:
+        raise AssertionError(f"unexpected login call: {password}, {username}, {totp_code}")
 
     async def resolve(self, token: str) -> User | None:
         return self._user if token == "admin-session" else None

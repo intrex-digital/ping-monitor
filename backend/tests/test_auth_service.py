@@ -15,14 +15,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import create_engine, create_session_factory, session_scope
 from app.core.security import hash_session_token
-from app.models import User, UserSession
+from app.models import DirectoryConfig, User, UserSession
 from app.repositories import UserRepository
+from app.services import auth as auth_module
 from app.services.auth import (
     SESSION_LIFETIME,
     AuthService,
     InvalidCredentialsError,
+    TwoFactorRequiredError,
     WeakPasswordError,
 )
+from app.services.phase11 import Phase11InvalidError, Phase11Service
 
 pytestmark = pytest.mark.integration
 
@@ -49,6 +52,7 @@ class Fixture:
     factory: async_sessionmaker[AsyncSession]
     clock: Clock
     username: str
+    usernames: set[str] = field(default_factory=set)
 
 
 @pytest.fixture
@@ -60,12 +64,21 @@ async def auth(database_url: str) -> AsyncIterator[Fixture]:
     service = AuthService(factory, username=username, now=clock)
 
     try:
-        yield Fixture(service=service, factory=factory, clock=clock, username=username)
+        fixture = Fixture(
+            service=service,
+            factory=factory,
+            clock=clock,
+            username=username,
+            usernames={username},
+        )
+        yield fixture
     finally:
         async with session_scope(factory) as session:
-            user = await UserRepository(session).get_by_username(username)
-            if user is not None:
-                await session.delete(user)
+            users = UserRepository(session)
+            for name in fixture.usernames:
+                user = await users.get_by_username(name)
+                if user is not None:
+                    await session.delete(user)
         await engine.dispose()
 
 
@@ -206,6 +219,111 @@ async def test_configuring_again_replaces_the_password(auth: Fixture) -> None:
 
     assert await auth.service.resolve(old_grant.token) is None
     assert (await auth.service.login(OTHER_PASSWORD)).username == auth.username
+
+
+async def test_installer_username_is_used_only_when_creating_the_first_admin(
+    auth: Fixture,
+) -> None:
+    username = f"first-{uuid.uuid4().hex[:10]}"
+    auth.usernames.add(username)
+
+    await auth.service.configure_admin(PASSWORD, username=username)
+    first = await auth.service.login(PASSWORD, username=username)
+    await auth.service.configure_admin(OTHER_PASSWORD, username="different-name")
+
+    with pytest.raises(InvalidCredentialsError):
+        await auth.service.login(PASSWORD, username=username)
+    replacement = await auth.service.login(OTHER_PASSWORD, username=username)
+
+    assert first.username == replacement.username == username
+
+
+async def test_the_installer_created_admin_cannot_be_deleted(auth: Fixture) -> None:
+    username = f"first-{uuid.uuid4().hex[:10]}"
+    auth.usernames.add(username)
+    await auth.service.configure_admin(PASSWORD, username=username)
+
+    async with session_scope(auth.factory) as session:
+        user = await UserRepository(session).get_by_username(username)
+        assert user is not None
+        user_id = user.id
+
+    with pytest.raises(Phase11InvalidError, match="first administrator"):
+        await Phase11Service(auth.factory).delete_user(user_id)
+
+
+async def test_directory_users_can_sign_in_after_initial_provisioning(
+    auth: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    username = f"directory-{uuid.uuid4().hex[:10]}"
+    auth.usernames.add(username)
+    attempts: list[tuple[str, str]] = []
+
+    async def authenticate(
+        _directory: DirectoryConfig,
+        requested_username: str,
+        password: str,
+    ) -> bool:
+        attempts.append((requested_username, password))
+        return password == PASSWORD
+
+    monkeypatch.setattr(auth_module, "_directory_login", authenticate)
+    async with session_scope(auth.factory) as session:
+        configured_directory = DirectoryConfig(
+            enabled=True,
+            server="ldap://directory.example.test",
+            base_dn="dc=example,dc=test",
+        )
+        session.add(configured_directory)
+        await session.flush()
+        directory_id = configured_directory.id
+
+    try:
+        first = await auth.service.login(PASSWORD, username=username)
+        second = await auth.service.login(PASSWORD, username=username)
+    finally:
+        async with session_scope(auth.factory) as session:
+            directory_record = await session.get(DirectoryConfig, directory_id)
+            if directory_record is not None:
+                await session.delete(directory_record)
+
+    assert first.role == second.role == "viewer"
+    assert attempts == [(username, PASSWORD), (username, PASSWORD)]
+
+
+async def test_totp_login_requests_a_code_then_verifies_the_protected_secret(
+    auth: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await auth.service.configure_admin(PASSWORD)
+    async with session_scope(auth.factory) as session:
+        user = await UserRepository(session).get_by_username(auth.username)
+        assert user is not None
+        user.totp_secret = "protected-secret"
+        user.totp_enabled = True
+
+    monkeypatch.setattr(
+        auth_module,
+        "unprotect",
+        lambda secret: "totp-secret" if secret == "protected-secret" else secret,
+    )
+    monkeypatch.setattr(
+        auth_module,
+        "_verify_totp",
+        lambda secret, code: secret == "totp-secret" and code == "123456",
+    )
+
+    with pytest.raises(TwoFactorRequiredError):
+        await auth.service.login(PASSWORD, username=auth.username)
+    with pytest.raises(InvalidCredentialsError, match="two-factor"):
+        await auth.service.login(PASSWORD, username=auth.username, totp_code="000000")
+
+    grant = await auth.service.login(
+        PASSWORD,
+        username=auth.username,
+        totp_code="123456",
+    )
+
+    assert grant.username == auth.username
 
 
 async def test_a_short_password_is_refused(auth: Fixture) -> None:

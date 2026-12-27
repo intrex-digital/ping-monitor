@@ -39,11 +39,12 @@ describe('LoginPage', () => {
     fetchSessionMock.mockRejectedValue(new ApiError(401, 'sign in first'))
   })
 
-  it('asks for the password and nothing else', () => {
+  it('asks for a username and password, and does not show an OTP field yet', () => {
     renderLogin()
 
+    expect(screen.getByLabelText('Username')).toBeRequired()
     expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password')
-    expect(screen.queryByLabelText('Username')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Two-factor code')).not.toBeInTheDocument()
   })
 
   it('does not allow an empty password to be sent', () => {
@@ -52,32 +53,61 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled()
   })
 
-  it('signs in and moves on to the console', async () => {
+  it('signs in with username and password and moves on to the console', async () => {
     loginMock.mockResolvedValue({ username: 'admin' })
     renderLogin()
 
+    await userEvent.type(screen.getByLabelText('Username'), 'admin')
     await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
-    expect(loginMock).toHaveBeenCalledWith('correct horse battery')
+    expect(loginMock).toHaveBeenCalledWith('admin', 'correct horse battery')
     expect(await screen.findByText('console')).toBeInTheDocument()
   })
 
   it('shows the reason the server gave and keeps the password typed', async () => {
-    loginMock.mockRejectedValue(new ApiError(401, 'The password is not correct.'))
+    loginMock.mockRejectedValue(
+      new ApiError(401, 'The username, password, or two-factor code is not correct.'),
+    )
     renderLogin()
 
+    await userEvent.type(screen.getByLabelText('Username'), 'admin')
     await userEvent.type(screen.getByLabelText('Password'), 'wrong password')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
-    expect(await screen.findByText('The password is not correct.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('The username, password, or two-factor code is not correct.'),
+    ).toBeInTheDocument()
     expect(screen.getByLabelText('Password')).toHaveValue('wrong password')
+  })
+
+  it('shows a separate OTP step only when the server requires it', async () => {
+    loginMock
+      .mockResolvedValueOnce({ requires_two_factor: true })
+      .mockResolvedValueOnce({ username: 'admin' })
+    renderLogin()
+
+    await userEvent.type(screen.getByLabelText('Username'), 'admin')
+    await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    expect(await screen.findByLabelText('Two-factor code')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Username')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+    expect(loginMock).toHaveBeenNthCalledWith(1, 'admin', 'correct horse battery')
+
+    await userEvent.type(screen.getByLabelText('Two-factor code'), '123456')
+    await userEvent.click(screen.getByRole('button', { name: 'Verify code' }))
+
+    expect(loginMock).toHaveBeenNthCalledWith(2, 'admin', 'correct horse battery', '123456')
+    expect(await screen.findByText('console')).toBeInTheDocument()
   })
 
   it('says so when the server cannot be reached', async () => {
     loginMock.mockRejectedValue(new TypeError('Failed to fetch'))
     renderLogin()
 
+    await userEvent.type(screen.getByLabelText('Username'), 'admin')
     await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 

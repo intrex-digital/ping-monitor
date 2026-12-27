@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from app.models import User
-from app.services.auth import InvalidCredentialsError, SessionGrant
+from app.services.auth import InvalidCredentialsError, SessionGrant, TwoFactorRequiredError
 
 PASSWORD = "correct horse battery staple"
 
@@ -11,16 +11,36 @@ PASSWORD = "correct horse battery staple"
 class FakeAuthenticator:
     """An authenticator that answers from memory, so API tests need no database."""
 
-    def __init__(self, *, username: str = "admin", password: str = PASSWORD) -> None:
+    def __init__(
+        self,
+        *,
+        username: str = "admin",
+        password: str = PASSWORD,
+        totp_code: str | None = None,
+    ) -> None:
         self._username = username
         self._password = password
+        self._totp_code = totp_code
         self._tokens: dict[str, User] = {}
         self.login_attempts: list[str] = []
 
-    async def login(self, password: str) -> SessionGrant:
+    async def login(
+        self,
+        password: str,
+        *,
+        username: str | None = None,
+        totp_code: str | None = None,
+    ) -> SessionGrant:
         self.login_attempts.append(password)
+        if username is not None and username != self._username:
+            raise InvalidCredentialsError("the username is not correct")
         if password != self._password:
             raise InvalidCredentialsError("the password is not correct")
+        if self._totp_code is not None:
+            if totp_code is None:
+                raise TwoFactorRequiredError
+            if totp_code != self._totp_code:
+                raise InvalidCredentialsError("the two-factor code is not correct")
 
         token = f"token-{len(self._tokens) + 1}"
         self._tokens[token] = User(username=self._username)

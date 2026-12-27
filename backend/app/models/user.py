@@ -22,7 +22,7 @@ from app.models.base import Base
 
 
 class User(Base):
-    """An account that can sign in. Version 1 has exactly one."""
+    """A local account that can sign in."""
 
     __tablename__ = "users"
     __table_args__ = (
@@ -43,9 +43,7 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(16), server_default="admin", nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=func.true(), nullable=False)
     totp_secret: Mapped[str | None] = mapped_column(Text)
-    totp_enabled: Mapped[bool] = mapped_column(
-        Boolean, server_default=func.false(), nullable=False
-    )
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, server_default=func.false(), nullable=False)
     directory_subject: Mapped[str | None] = mapped_column(String(255))
     failed_attempts: Mapped[int] = mapped_column(server_default="0", nullable=False)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

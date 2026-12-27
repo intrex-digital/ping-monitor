@@ -48,9 +48,9 @@ Security is part of every task, not a step before release. Numbers marked *(prop
 ## Secrets
 
 - Never put secrets in frontend code, Git, logs, command lines or error messages.
-  *(An unattended install passes the administrator password through `/PASSFILE`; the installer reads
-  it into memory and writes only the temporary file the password-setting mode consumes. The caller
-  should delete the file afterwards.)*
+  *(An unattended install passes the non-secret administrator username through `/USERNAME` and the
+  password through `/PASSFILE`; the installer reads it into memory and writes only the temporary
+  file the password-setting mode consumes. The caller should delete the file afterwards.)*
 - `/view` and `GET /api/view` are deliberately public and read-only (ADR-018). They expose only the
   description, address, state, latency and loss of each host, never notes, groups or settings. Every
   management route stays behind the session.

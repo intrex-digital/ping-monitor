@@ -23,6 +23,13 @@ class UserRepository:
         result = await self._session.execute(select(User).where(User.username == username))
         return result.scalar_one_or_none()
 
+    async def get_first_admin(self) -> User | None:
+        """The original administrator account, retained across installer upgrades."""
+        result = await self._session.execute(
+            select(User).where(User.role == "admin").order_by(User.id).limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def add(self, *, username: str, password_hash: str) -> User:
         """Create an account."""
         user = User(username=username, password_hash=password_hash)
@@ -42,7 +49,7 @@ class UserRepository:
         return True
 
     async def count(self) -> int:
-        """How many accounts exist. Version 1 expects zero or one."""
+        """How many local accounts exist."""
         result = await self._session.execute(select(func.count()).select_from(User))
         return int(result.scalar_one())
 

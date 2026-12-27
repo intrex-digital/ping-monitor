@@ -239,6 +239,7 @@ def _monitoring_status(request: Request, runner: EngineRunner) -> EngineStatusRe
         return EngineStatusRead.from_target_runner(cast(TargetProbeRunner, target_runner))
     return EngineStatusRead.from_runner(runner)
 
+
 @router.get(
     "/hosts/{host_id}/statistics",
     response_model=StatisticsRead,
@@ -415,7 +416,7 @@ async def update_settings(
 async def change_password(
     payload: PasswordUpdate,
     request: Request,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> None:
     """Replace the password. Every session, including this one, is signed out afterwards."""
     authenticator = cast(Authenticator, request.app.state.auth)
@@ -428,7 +429,11 @@ async def change_password(
         )
 
     try:
-        await change(current=payload.current_password, new=payload.new_password)
+        await change(
+            current=payload.current_password,
+            new=payload.new_password,
+            username=user.username,
+        )
     except InvalidCredentialsError as error:
         audit("password.change_refused", client=client_key(request))
         raise HTTPException(

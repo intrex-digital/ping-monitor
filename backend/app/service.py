@@ -23,7 +23,7 @@ Setup modes run and exit, so the installer needs no Python on the target:
     PulseMonitor.exe --maintenance-v2 [--dry-run]
     PulseMonitor.exe --shadow-compare [--days N]
     PulseMonitor.exe --retire-legacy [--confirm]
-    PulseMonitor.exe --set-admin-password --password-file <path>
+    PulseMonitor.exe --set-admin-password --username <name> --password-file <path>
     PulseMonitor.exe --backup-database --pg-dump <pg_dump.exe> --output <file.dump>
 """
 
@@ -60,12 +60,14 @@ def _read_password(path: str) -> str:
     return password
 
 
-async def _set_admin_password(password: str) -> None:
+async def _set_admin_password(password: str, username: str) -> None:
     from app.core.database import dispose_engine, get_session_factory
     from app.services.auth import AuthService
 
     try:
-        await AuthService(get_session_factory()).configure_admin(password)
+        await AuthService(get_session_factory(), username=username).configure_admin(
+            password, username=username
+        )
     finally:
         await dispose_engine()
 
@@ -450,8 +452,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"refused: {error}")
             return 2
 
+        username = "admin"
+        if "--username" in arguments:
+            try:
+                username = arguments[arguments.index("--username") + 1]
+            except IndexError as error:
+                print(f"refused: {error}")
+                return 2
+
         try:
-            asyncio.run(_set_admin_password(password))
+            asyncio.run(_set_admin_password(password, username))
         except Exception as error:
             print(f"refused: {error}")
             return 1

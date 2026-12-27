@@ -45,6 +45,42 @@ def test_signing_in_returns_the_account_and_sets_the_cookie() -> None:
     assert "samesite=strict" in cookie.lower()
 
 
+def test_two_factor_is_requested_only_after_the_username_and_password_match() -> None:
+    authenticator = FakeAuthenticator(totp_code="123456")
+    client = TestClient(create_app(authenticator))
+
+    first_step = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": PASSWORD},
+    )
+
+    assert first_step.status_code == 200
+    assert first_step.json() == {"requires_two_factor": True}
+    assert SESSION_COOKIE not in first_step.headers.get("set-cookie", "")
+
+    second_step = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": PASSWORD, "totp_code": "123456"},
+    )
+
+    assert second_step.status_code == 200
+    assert second_step.json() == {"username": "admin"}
+    assert SESSION_COOKIE in second_step.headers["set-cookie"]
+
+
+def test_an_invalid_two_factor_code_does_not_start_a_session() -> None:
+    authenticator = FakeAuthenticator(totp_code="123456")
+    client = TestClient(create_app(authenticator))
+
+    response = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": PASSWORD, "totp_code": "000000"},
+    )
+
+    assert response.status_code == 401
+    assert SESSION_COOKIE not in response.headers.get("set-cookie", "")
+
+
 def test_a_wrong_password_is_refused() -> None:
     client, _ = make_client()
 

@@ -18,7 +18,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.add_column("probe_workers", sa.Column("remote_token_hash", sa.String(length=64), nullable=True))
+    op.add_column(
+        "probe_workers", sa.Column("remote_token_hash", sa.String(length=64), nullable=True)
+    )
     op.add_column(
         "probe_workers",
         sa.Column("transport", sa.String(length=16), server_default="local", nullable=False),
@@ -78,12 +80,8 @@ def upgrade() -> None:
             "source_target_id <> target_target_id",
             name="distinct",
         ),
-        sa.ForeignKeyConstraint(
-            ["source_target_id"], ["targets.id"], ondelete="CASCADE"
-        ),
-        sa.ForeignKeyConstraint(
-            ["target_target_id"], ["targets.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["source_target_id"], ["targets.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["target_target_id"], ["targets.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(
             "source_target_id",

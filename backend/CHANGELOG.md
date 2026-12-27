@@ -2,6 +2,20 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.5] - 2026-12-28
+
+### Fixed
+- **Authentication**: Ask for an OTP only after the username and password are accepted, decrypt
+  protected TOTP secrets before verification, and allow directory users to sign in after their
+  account has been provisioned.
+- **Initial administrator setup**: Collect the username and password during a fresh installation,
+  preserve the administrator username during upgrades, and protect the first administrator from
+  deletion regardless of its name.
+
+### Improved
+- Updated the English and Bangla setup documentation with screenshots of the credentials and
+  conditional two-factor screens.
+
 ## [2.0.4] - 2026-12-28
 
 ### Added

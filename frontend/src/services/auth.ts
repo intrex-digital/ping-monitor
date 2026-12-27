@@ -7,15 +7,20 @@ export interface Session {
   readonly role?: 'admin' | 'operator' | 'viewer'
 }
 
+export interface TwoFactorRequired {
+  readonly requires_two_factor: true
+}
+
+export type LoginResult = Session | TwoFactorRequired
+
 export function fetchSession(): Promise<Session> {
   return request<Session>('/api/auth/session')
 }
 
-export function login(password: string, username?: string, totpCode?: string): Promise<Session> {
-  const body: Record<string, string> = { password }
-  if (username) body.username = username
+export function login(username: string, password: string, totpCode?: string): Promise<LoginResult> {
+  const body: Record<string, string> = { username, password }
   if (totpCode) body.totp_code = totpCode
-  return request<Session>('/api/auth/login', {
+  return request<LoginResult>('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify(body),
   })

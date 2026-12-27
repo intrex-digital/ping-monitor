@@ -37,7 +37,9 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint("protocol IN ('ssh','telnet')", name="protocol"),
-        sa.CheckConstraint("vendor IN ('cisco_ios','cisco_nxos','juniper_junos','generic')", name="vendor"),
+        sa.CheckConstraint(
+            "vendor IN ('cisco_ios','cisco_nxos','juniper_junos','generic')", name="vendor"
+        ),
         sa.ForeignKeyConstraint(["target_id"], ["targets.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )

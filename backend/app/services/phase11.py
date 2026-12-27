@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import secrets
@@ -49,9 +50,7 @@ class Phase11Service:
 
     async def users(self) -> list[tuple[User, list[int]]]:
         async with session_scope(self._session_factory) as session:
-            users = list(
-                (await session.execute(select(User).order_by(User.username))).scalars()
-            )
+            users = list((await session.execute(select(User).order_by(User.username))).scalars())
             rows: list[tuple[User, list[int]]] = []
             for user in users:
                 site_ids = list(
@@ -76,9 +75,7 @@ class Phase11Service:
             if payload.site_ids:
                 found = set(
                     (
-                        await session.execute(
-                            select(Site.id).where(Site.id.in_(payload.site_ids))
-                        )
+                        await session.execute(select(Site.id).where(Site.id.in_(payload.site_ids)))
                     ).scalars()
                 )
                 missing = set(payload.site_ids) - found
@@ -110,9 +107,7 @@ class Phase11Service:
             audit("user.created", user_id=user.id, username=user.username, role=user.role)
             return user, payload.site_ids
 
-    async def update_user(
-        self, user_id: int, payload: UserUpdate
-    ) -> tuple[User, list[int]]:
+    async def update_user(self, user_id: int, payload: UserUpdate) -> tuple[User, list[int]]:
         async with session_scope(self._session_factory) as session:
             user = await session.get(User, user_id)
             if user is None:
@@ -130,9 +125,7 @@ class Phase11Service:
             if payload.site_ids is not None:
                 found = set(
                     (
-                        await session.execute(
-                            select(Site.id).where(Site.id.in_(payload.site_ids))
-                        )
+                        await session.execute(select(Site.id).where(Site.id.in_(payload.site_ids)))
                     ).scalars()
                 )
                 missing = set(payload.site_ids) - found
@@ -140,9 +133,7 @@ class Phase11Service:
                     raise Phase11NotFoundError(
                         f"sites do not exist: {', '.join(map(str, sorted(missing)))}"
                     )
-                await session.execute(
-                    delete(UserSiteScope).where(UserSiteScope.user_id == user_id)
-                )
+                await session.execute(delete(UserSiteScope).where(UserSiteScope.user_id == user_id))
                 session.add_all(
                     UserSiteScope(user_id=user_id, site_id=site_id)
                     for site_id in dict.fromkeys(payload.site_ids)
@@ -165,8 +156,11 @@ class Phase11Service:
             user = await session.get(User, user_id)
             if user is None:
                 raise Phase11NotFoundError("user does not exist")
-            if user.username == "admin":
-                raise Phase11InvalidError("the default admin account cannot be deleted")
+            first_admin = await session.scalar(
+                select(User).where(User.role == "admin").order_by(User.id).limit(1)
+            )
+            if first_admin is not None and user.id == first_admin.id:
+                raise Phase11InvalidError("the first administrator account cannot be deleted")
             await session.delete(user)
             audit("user.deleted", user_id=user_id, username=user.username)
 
@@ -236,9 +230,7 @@ class Phase11Service:
                 user_filter=row.user_filter,
             )
 
-    async def save_directory_config(
-        self, payload: DirectoryConfigWrite
-    ) -> DirectoryConfigRead:
+    async def save_directory_config(self, payload: DirectoryConfigWrite) -> DirectoryConfigRead:
         async with session_scope(self._session_factory) as session:
             row = await session.scalar(select(DirectoryConfig).limit(1))
             if row is None:
@@ -298,7 +290,7 @@ def _verify_totp(secret: str, code: str) -> bool:
             value = (struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF) % 1_000_000
             if hmac.compare_digest(code, f"{value:06d}"):
                 return True
-    except (ValueError, base64.binascii.Error):
+    except (ValueError, binascii.Error):
         return False
     return False
 

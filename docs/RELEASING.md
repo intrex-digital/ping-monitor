@@ -53,7 +53,7 @@ git. `build-installer.ps1` fetches `vc_redist.x64.exe` when it is missing.
 ## Publish it on GitHub
 
 ```powershell
-$version = "2.0.4" # Set this to the version being released.
+$version = "2.0.5" # Set this to the version being released.
 git tag -a "v$version" -m "PulseMonitor $version"
 git push origin main --tags
 gh release create "v$version" installer/output/PulseMonitor-Setup.exe `
@@ -65,20 +65,22 @@ Without the GitHub CLI, create the release in the browser and attach the file.
 
 ## What the installer does
 
-1. Asks for the address to listen on (a local IPv4 address, `127.0.0.1`, or `0.0.0.0`), the web port
-   (59698 by default) and the administrator password. The address and the port are checked before the
-   page is accepted.
+1. Asks for the address to listen on (a local IPv4 address, `127.0.0.1`, or `0.0.0.0`) and web port
+   (59698 by default). A new installation also asks for the first administrator username and
+   password; an upgrade preserves the existing username and asks only for a password. The address
+   and port are checked before the page is accepted.
 2. On an upgrade, stops both services and dumps the database through
    `PulseMonitor.exe --backup-database`, which reads the password from the encrypted configuration. If
    either fails, nothing is changed.
 3. Copies the application to `%ProgramFiles%\PulseMonitor` and PostgreSQL beside it.
 4. Runs `initdb` with a generated superuser password on 15432 or the next free port, creates the
    `pingmonitor` role and database, and stores the connection string protected with Windows DPAPI.
-5. Applies the database schema, sets the administrator password, registers both services as
+5. Applies the database schema, creates the first administrator account or updates the existing
+   administrator password, registers both services as
    `LocalService` with an automatic start, opens the firewall port (skipped for a loopback-only
    dashboard), waits for `/healthz` to report `ready`, and adds the shortcuts.
-   An upgrade asks for the administrator password again and sets it; hosts, history and settings are
-   kept, and the services are re-registered so they pick up the new program and configuration.
+   On an upgrade, hosts, history, users and settings are kept, and the services are re-registered so
+   they pick up the new program and configuration.
 6. On a failure at any of those steps, shows the tail of the log, removes the services it registered,
    and rolls the files back. A failed install no longer looks like a successful one.
 7. On uninstall, removes both services and the firewall rule, and asks whether to keep the data; only
@@ -94,7 +96,8 @@ These are the checks the build machine cannot do:
       ready to accept connections".
 - [ ] `sc qc PulseMonitor` and `sc qc PulseMonitorDatabase` show `LocalService` and `AUTO_START`.
 - [ ] `Invoke-RestMethod http://127.0.0.1:59698/healthz` reports `status: ready`.
-- [ ] Sign in with the password chosen during setup.
+- [ ] Sign in with the username and password chosen during setup; confirm that an account with
+      two-factor authentication enabled is prompted for its code on a separate screen.
 - [ ] Add a host from another machine through the firewall (address `0.0.0.0`).
 - [ ] Install again with a specific LAN address; both that address and `localhost` answer.
 - [ ] Reboot; both services are `Running`, `/healthz` is ready and the log continues.

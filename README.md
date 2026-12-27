@@ -38,8 +38,8 @@ Organized into a dynamic grouped tool switcher with live streaming output, KPI s
 
 1. Download **`PulseMonitor-Setup.exe`** from the [latest GitHub release](../../releases/latest).
 2. Right-click and choose **Run as administrator**.
-3. Choose the bind address (`0.0.0.0` for LAN access or `127.0.0.1` for local-only), web port (`59698` default), and an administrator password ($\ge 12$ characters).
-4. Open **`https://localhost:59698/`** and sign in.
+3. Choose the bind address (`0.0.0.0` for LAN access or `127.0.0.1` for local-only) and web port (`59698` default). On a new installation, also create the first administrator username and password (at least 12 characters).
+4. Open **`https://localhost:59698/`** and sign in with that username and password. If two-factor authentication is enabled for the account, enter its code on the next screen.
 
 The installer configures two automatic `LocalService` Windows services—`PulseMonitor` and `PulseMonitorDatabase`—so monitoring continues without anyone signed in and across reboots. See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [docs/RELEASING.md](docs/RELEASING.md) for upgrade, backup, and clean-VM checklists.
 
