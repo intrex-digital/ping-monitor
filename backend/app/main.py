@@ -33,6 +33,8 @@ from app.api.live import router as live_router
 from app.api.monitoring import router as monitoring_router
 from app.api.observability import router as observability_router
 from app.api.phase6 import router as phase6_router
+from app.api.phase8 import agent_router as phase8_agent_router
+from app.api.phase8 import router as phase8_router
 from app.api.reports import router as reports_router
 from app.api.service_checks import router as service_checks_router
 from app.api.targets import router as targets_router
@@ -60,6 +62,7 @@ from app.services.inventory import InventoryService
 from app.services.maintenance import MaintenanceService
 from app.services.observability import ObservabilityService
 from app.services.phase6 import Phase6Service
+from app.services.phase8 import Phase8Service
 from app.services.reports import ReportService
 from app.services.retirement import V2_RUNTIME_FLAG
 from app.services.service_checks import ServiceCheckRunner, ServiceCheckService
@@ -105,6 +108,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     retention_task: asyncio.Task[None] | None = None
     report_task: asyncio.Task[None] | None = None
     observability_task: asyncio.Task[None] | None = None
+    phase8_task: asyncio.Task[None] | None = None
     observability_transports: tuple[object | None, object | None] = (None, None)
     service_check_runner: ServiceCheckRunner | None = getattr(
         application.state, "service_check_runner", None
@@ -140,6 +144,12 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 name="snmp-observability",
             )
             observability_transports = await observability_service.start_receivers()
+        phase8_service: Phase8Service | None = getattr(application.state, "phase8", None)
+        if phase8_service is not None:
+            phase8_task = asyncio.create_task(
+                phase8_service.run_forever(background_stop),
+                name="configuration-backups",
+            )
         if incident_service is not None:
             lifecycle_task = asyncio.create_task(
                 _run_incident_lifecycle(incident_service, background_stop),
@@ -195,6 +205,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             retention_task,
             report_task,
             observability_task,
+            phase8_task,
         ):
             if task is not None:
                 with contextlib.suppress(asyncio.CancelledError):
@@ -288,6 +299,7 @@ def create_app(
     report_service: ReportService | None = None,
     phase6_service: Phase6Service | None = None,
     observability_service: ObservabilityService | None = None,
+    phase8_service: Phase8Service | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -396,6 +408,9 @@ def create_app(
         if observability_service is not None
         else ObservabilityService(session_factory)
     )
+    application.state.phase8 = (
+        phase8_service if phase8_service is not None else Phase8Service(session_factory)
+    )
     application.state.alerts = (
         alert_service if alert_service is not None else AlertQueryService(session_factory)
     )
@@ -440,6 +455,8 @@ def create_app(
     application.include_router(reports_router, prefix=API_PREFIX)
     application.include_router(phase6_router, prefix=API_PREFIX)
     application.include_router(observability_router, prefix=API_PREFIX)
+    application.include_router(phase8_router, prefix=API_PREFIX)
+    application.include_router(phase8_agent_router, prefix=API_PREFIX)
     application.include_router(diagnostics_router, prefix=API_PREFIX)
     application.include_router(diagnostics_target_router, prefix=API_PREFIX)
     application.include_router(monitoring_router, prefix=API_PREFIX)

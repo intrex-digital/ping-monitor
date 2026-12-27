@@ -11,6 +11,7 @@ import { DocsPage } from '@/features/docs/DocsPage'
 import { InventoryPage } from '@/features/inventory/InventoryPage'
 import { LogsPage } from '@/features/history/LogsPage'
 import { ObservabilityPage } from '@/features/observability/ObservabilityPage'
+import { Phase8Page } from '@/features/phase8/Phase8Page'
 import { PublicViewPage } from '@/features/public/PublicViewPage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -90,6 +91,14 @@ export function App() {
               element={
                 <Console>
                   <ObservabilityPage />
+                </Console>
+              }
+            />
+            <Route
+              path="/configuration"
+              element={
+                <Console>
+                  <Phase8Page />
                 </Console>
               }
             />

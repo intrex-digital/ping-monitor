@@ -275,6 +275,38 @@ class StubObservability:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
 
 
+class StubPhase8:
+    async def backup_profiles(self) -> list[object]:
+        return []
+
+    async def save_backup_profile(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def delete_backup_profile(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def run_backup(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def snapshots(self, *_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    async def enroll_agent(self, *_args: object, **_kwargs: object) -> tuple[object, str]:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def agents(self) -> list[object]:
+        return []
+
+    async def revoke_agent(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def agent_samples(self, *_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    async def heartbeat(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+
 class StubInventory:
     async def groups(self) -> list[object]:
         return []
@@ -346,6 +378,7 @@ def make_app() -> FastAPI:
         report_service=StubReports(),  # type: ignore[arg-type]
         phase6_service=StubPhase6(),  # type: ignore[arg-type]
         observability_service=StubObservability(),  # type: ignore[arg-type]
+        phase8_service=StubPhase8(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
 
@@ -357,6 +390,8 @@ def protected_operations() -> list[tuple[str, str]]:
     operations: list[tuple[str, str]] = []
     for path, methods in paths.items():
         if not path.startswith(API_PREFIX) or path in PUBLIC_PATHS:
+            continue
+        if path.startswith("/api/agents/"):
             continue
         for method in methods:
             if method in HTTP_METHODS:

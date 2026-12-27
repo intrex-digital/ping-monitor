@@ -24,6 +24,12 @@ from app.models.observability import (
     SnmpTrap,
     SyslogEvent,
 )
+from app.models.phase8 import (
+    AgentSample,
+    ConfigBackupProfile,
+    ConfigSnapshot,
+    ServerAgent,
+)
 from app.models.ping import OUTCOME_VALUES, PingHourly, PingRecord
 from app.models.reports import ReportSchedule
 from app.models.setting import Setting
@@ -45,11 +51,14 @@ from app.models.user import User, UserSession
 
 __all__ = [
     "OUTCOME_VALUES",
+    "AgentSample",
     "AlertChannel",
     "AlertIncident",
     "AlertRule",
     "AlertRuleState",
     "Base",
+    "ConfigBackupProfile",
+    "ConfigSnapshot",
     "DeviceGroup",
     "DiagnosticJob",
     "DiscoveryResult",
@@ -67,6 +76,7 @@ __all__ = [
     "ProbeSample",
     "ProbeWorker",
     "ReportSchedule",
+    "ServerAgent",
     "ServiceCheck",
     "ServiceCheckResult",
     "ServiceCheckRollup",

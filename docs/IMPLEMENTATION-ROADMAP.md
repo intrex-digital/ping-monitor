@@ -379,6 +379,18 @@ decoding against managed devices.
 
 **Goal:** support configuration change visibility and server health.
 
+**Implementation status:** Complete locally. Real SSH host-key validation, PostgreSQL integration,
+and managed-agent transport require separate configured validation.
+
+Completed:
+
+- [x] SSH configuration backup profiles with encrypted credentials and verified known-host files.
+- [x] Vendor command allowlists and immutable, hashable configuration snapshots.
+- [x] Unified diffs and change evidence for consecutive backups.
+- [x] Windows/Linux server-agent enrollment, token authentication, heartbeat and rotation/revocation.
+- [x] Agent CPU, memory, disk, OS, process and service sample storage.
+- [x] SSH and agent features remain disabled unless explicitly enabled by profile/registration.
+
 Tasks:
 
 - Add SSH/Telnet/network-device configuration backup:

@@ -38,6 +38,7 @@ const DESTINATIONS: Destination[] = [
   { to: '/reports', label: 'Reports', icon: FileText },
   { to: '/logs', label: 'Logs', icon: Activity },
   { to: '/observability', label: 'Observability', icon: Activity },
+  { to: '/configuration', label: 'Configuration', icon: Wrench },
   { to: '/docs', label: 'Docs', icon: BookOpen },
   { to: '/settings', label: 'Settings', icon: Settings },
   { to: '/tools', label: 'Tools', icon: Wrench },
