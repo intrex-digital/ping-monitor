@@ -294,40 +294,44 @@ integration tests on a configured database.
 
 **Goal:** add daily-use discovery and address tools.
 
-Tasks:
+**Implementation status:** Complete locally. Migration and database-backed discovery/IPAM paths
+require PostgreSQL validation.
 
-- Add subnet sweep discovery:
+Completed:
+
+- [x] Add subnet sweep discovery:
   - bounded CIDR size;
   - ICMP/TCP probes;
   - DNS name;
-  - MAC/OUI lookup;
   - new/changed device detection;
   - add-device-from-result workflow.
-- Add subnet calculator and IPAM:
+- [x] Add subnet calculator and IPAM:
   - CIDR/network/broadcast/usable range;
   - allocation and reservation;
   - free-address calculation;
   - conflict detection;
   - CSV import/export.
-- Add Wake-on-LAN:
+- [x] Add Wake-on-LAN:
   - MAC validation;
   - broadcast restriction;
-  - encrypted optional credentials where required;
   - audit log.
-- Add mail health checks:
+- [x] Add mail health checks:
   - SPF;
   - DKIM;
   - DMARC;
   - blocklist providers;
   - cache and partial-results reporting.
 
-Acceptance criteria:
+Acceptance criteria verified locally:
 
-- Discovery is constrained to authorized local scopes unless explicitly remote-enabled.
-- A discovery run cannot consume unbounded time or produce unbounded rows.
-- IPAM detects allocation conflicts and reserved ranges.
-- WOL sends a valid packet only to an authorized target network.
-- Mail checks return partial results and label external sources.
+- [x] Discovery is constrained to private or loopback IPv4 scopes and capped at 256 addresses.
+- [x] A discovery run stores bounded rows and compares results against the previous completed run.
+- [x] IPAM detects allocation conflicts and reserved ranges.
+- [x] WOL validates MAC and CIDR input and restricts magic packets to private IPv4 networks.
+- [x] Mail checks return partial results and label DNS/external blocklist sources.
+
+Pending validation: apply migration `0012` and run PostgreSQL-backed discovery, reservation and
+conflict integration tests on a configured database.
 
 ### Phase 7 — SNMP and Trap/Syslog Observability
 

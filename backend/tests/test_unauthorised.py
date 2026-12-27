@@ -207,6 +207,45 @@ class StubRunner:
         return None
 
 
+class StubPhase6:
+    @staticmethod
+    def ipam_range(cidr: str) -> dict[str, object]:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def reservations(self, *_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    async def create_reservation(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def delete_reservation(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def allocations(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def export_reservations(self, *_args: object, **_kwargs: object) -> str:
+        return ""
+
+    async def import_reservations(self, *_args: object, **_kwargs: object) -> tuple[int, int]:
+        return 0, 0
+
+    async def discovery(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def discovery_runs(self) -> list[object]:
+        return []
+
+    async def discovery_run(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def wake_on_lan(self, *_args: object, **_kwargs: object) -> dict[str, str]:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def mail_health(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+
 class StubInventory:
     async def groups(self) -> list[object]:
         return []
@@ -276,6 +315,7 @@ def make_app() -> FastAPI:
         alert_delivery=StubAlertDelivery(),  # type: ignore[arg-type]
         inventory_service=StubInventory(),  # type: ignore[arg-type]
         report_service=StubReports(),  # type: ignore[arg-type]
+        phase6_service=StubPhase6(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
 

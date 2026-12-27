@@ -16,6 +16,7 @@ from app.models.diagnostics import DiagnosticJob, TraceHop, TraceRun
 from app.models.event import StatusEvent
 from app.models.host import Host
 from app.models.inventory import DeviceGroup, Site, TargetGroupMembership
+from app.models.inventory_phase6 import DiscoveryResult, DiscoveryRun, IpReservation
 from app.models.ping import OUTCOME_VALUES, PingHourly, PingRecord
 from app.models.reports import ReportSchedule
 from app.models.setting import Setting
@@ -44,7 +45,10 @@ __all__ = [
     "Base",
     "DeviceGroup",
     "DiagnosticJob",
+    "DiscoveryResult",
+    "DiscoveryRun",
     "Host",
+    "IpReservation",
     "MaintenanceWindow",
     "NotificationOutbox",
     "PingHourly",

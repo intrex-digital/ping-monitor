@@ -31,6 +31,7 @@ from app.api.hosts import router as hosts_router
 from app.api.inventory import router as inventory_router
 from app.api.live import router as live_router
 from app.api.monitoring import router as monitoring_router
+from app.api.phase6 import router as phase6_router
 from app.api.reports import router as reports_router
 from app.api.service_checks import router as service_checks_router
 from app.api.targets import router as targets_router
@@ -56,6 +57,7 @@ from app.services.importing import HostImportService
 from app.services.incidents import IncidentService
 from app.services.inventory import InventoryService
 from app.services.maintenance import MaintenanceService
+from app.services.phase6 import Phase6Service
 from app.services.reports import ReportService
 from app.services.retirement import V2_RUNTIME_FLAG
 from app.services.service_checks import ServiceCheckRunner, ServiceCheckService
@@ -260,6 +262,7 @@ def create_app(
     service_check_service: ServiceCheckService | None = None,
     inventory_service: InventoryService | None = None,
     report_service: ReportService | None = None,
+    phase6_service: Phase6Service | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -360,6 +363,9 @@ def create_app(
     application.state.reports = (
         report_service if report_service is not None else ReportService(session_factory)
     )
+    application.state.phase6 = (
+        phase6_service if phase6_service is not None else Phase6Service(session_factory)
+    )
     application.state.alerts = (
         alert_service if alert_service is not None else AlertQueryService(session_factory)
     )
@@ -402,6 +408,7 @@ def create_app(
     application.include_router(workers_router, prefix=API_PREFIX)
     application.include_router(alerts_router, prefix=API_PREFIX)
     application.include_router(reports_router, prefix=API_PREFIX)
+    application.include_router(phase6_router, prefix=API_PREFIX)
     application.include_router(diagnostics_router, prefix=API_PREFIX)
     application.include_router(diagnostics_target_router, prefix=API_PREFIX)
     application.include_router(monitoring_router, prefix=API_PREFIX)
