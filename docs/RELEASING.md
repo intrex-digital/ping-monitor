@@ -1,7 +1,7 @@
 # Releasing PulseMonitor
 
-The release artifact is **`installer/output/PulseMonitor-Setup.exe`** (about 76 MB as built for
-1.9.4). It contains the web UI, the Python application, the monitor engine, PostgreSQL 17, the WinSW
+The release artifact is **`installer/output/PulseMonitor-Setup.exe`** (about 90 MB as built for
+2.0.2). It contains the web UI, the Python application, the monitor engine, PostgreSQL 17, the WinSW
 service wrapper and the Visual C++ redistributable, so a user needs nothing else installed.
 
 ## Build it
@@ -53,11 +53,11 @@ git. `build-installer.ps1` fetches `vc_redist.x64.exe` when it is missing.
 ## Publish it on GitHub
 
 ```powershell
-git tag -a v1.9.4 -m "PulseMonitor 1.9.4"
+git tag -a v2.0.2 -m "PulseMonitor 2.0.2"
 git push origin main --tags
-gh release create v1.9.4 installer/output/PulseMonitor-Setup.exe `
-  --title "PulseMonitor 1.9.4" `
-  --notes-file docs/RELEASE-NOTES-1.9.4.md
+gh release create v2.0.2 installer/output/PulseMonitor-Setup.exe `
+  --title "PulseMonitor 2.0.2" `
+  --notes-file docs/RELEASE-NOTES-2.0.2.md
 ```
 
 Without the GitHub CLI, create the release in the browser and attach the file.
@@ -102,6 +102,10 @@ These are the checks the build machine cannot do:
 - [ ] Upgrade from PingMonitor 1.9.x; both legacy services stop, the PostgreSQL cluster and
       configuration move from `%ProgramData%\PingMonitor`, and old service registrations are removed.
       The pre-upgrade dump is retained in `%ProgramData%\PingMonitor\backup`.
+- [ ] On an upgrade, the wizard accepts a web port owned by the old PulseMonitor/PingMonitor process
+      but rejects a listener owned by another executable.
+- [ ] Upgrade a PostgreSQL database from revision `0007` through `head`; migrations complete and the
+      `notification_outbox` status constraint is named `ck_notification_outbox_status`.
 - [ ] Uninstall keeping the data, reinstall, and find the data.
 - [ ] Uninstall deleting the data; no service, file or firewall rule remains.
 - [ ] Try an address the machine does not own; the wizard refuses it.

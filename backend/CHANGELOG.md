@@ -2,6 +2,15 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.2] - 2026-12-27
+
+### Fixed
+- **Windows upgrades and port detection**: The installer treats a port with no listener as available,
+  accepts the port already owned by the existing PulseMonitor/PingMonitor process, and continues to
+  reject unrelated listeners.
+- **Database migrations 0008 and 0011**: Preserve the preformatted notification-outbox constraint
+  name, and avoid PostgreSQL's reserved `window` keyword as an update alias.
+
 ## [2.0.1] - 2026-12-27
 
 ### Fixed

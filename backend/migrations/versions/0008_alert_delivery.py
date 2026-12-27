@@ -19,9 +19,11 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.drop_constraint("ck_notification_outbox_status", "notification_outbox", type_="check")
+    op.drop_constraint(
+        op.f("ck_notification_outbox_status"), "notification_outbox", type_="check"
+    )
     op.create_check_constraint(
-        "ck_notification_outbox_status",
+        op.f("ck_notification_outbox_status"),
         "notification_outbox",
         "status IN ('pending','sending','sent','failed','suppressed')",
     )
@@ -81,9 +83,11 @@ def downgrade() -> None:
     op.drop_column("notification_outbox", "lease_expires_at")
     op.drop_column("notification_outbox", "next_attempt_at")
     op.drop_column("notification_outbox", "attempt_count")
-    op.drop_constraint("ck_notification_outbox_status", "notification_outbox", type_="check")
+    op.drop_constraint(
+        op.f("ck_notification_outbox_status"), "notification_outbox", type_="check"
+    )
     op.create_check_constraint(
-        "ck_notification_outbox_status",
+        op.f("ck_notification_outbox_status"),
         "notification_outbox",
         "status IN ('pending','sent','failed','suppressed')",
     )

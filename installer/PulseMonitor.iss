@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PulseMonitor"
-#define AppVersion "2.0.1"
+#define AppVersion "2.0.2"
 #define AppPublisher "PulseMonitor"
 #define ServiceName "PulseMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=2.0.1.0
+VersionInfoVersion=2.0.2.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -198,7 +198,7 @@ begin
 
   PortPage := CreateInputQueryPage(AddressPage.ID,
     'Web port', 'Which port should the dashboard use?',
-    'The default is 59698. The port must not already be in use.');
+    'The default is 59698. The port must be free, except when held by the PulseMonitor installation being upgraded.');
   PortPage.Add('Port:', False);
   PortPage.Values[0] := '59698';
 
@@ -250,17 +250,26 @@ begin
       Exit;
     end;
 
-    { On an upgrade the port is held by the service that is about to be replaced. Testing it would
-      always fail, so the check only runs for a fresh install. }
-    if not FileExists(ExpandConstant('{app}\PulseMonitor\PulseMonitor.exe')) then
+    { Allow only the listener owned by the existing product; another process on the chosen port is
+      still a conflict, even during an upgrade. }
+    ExtractTemporaryFile('test-port.ps1');
+    Script := ExpandConstant('{tmp}\test-port.ps1');
+    if not RunPowerShell(Script,
+        '-Port ' + IntToStr(Port) + ' -AllowedExecutables "' +
+          ExpandConstant('{app}\PulseMonitor\PulseMonitor.exe') + '|' +
+          ExpandConstant('{app}\PingMonitor\PingMonitor.exe') + '|' +
+          ExpandConstant('{app}\PulseMonitorService.exe') + '|' +
+          ExpandConstant('{app}\PingMonitorService.exe') + '"',
+        Code) then
     begin
-      ExtractTemporaryFile('test-port.ps1');
-      Script := ExpandConstant('{tmp}\test-port.ps1');
-      if RunPowerShell(Script, '-Port ' + IntToStr(Port), Code) and (Code <> 0) then
-      begin
-        MsgBox('Port ' + IntToStr(Port) + ' is already in use. Choose another one.', mbError, MB_OK);
-        Result := False;
-      end;
+      MsgBox('Setup could not verify whether port ' + IntToStr(Port) + ' is available.', mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+    if Code <> 0 then
+    begin
+      MsgBox('Port ' + IntToStr(Port) + ' is already in use by another process. Choose another one.', mbError, MB_OK);
+      Result := False;
     end;
   end
   else if CurPageID = PasswordPage.ID then

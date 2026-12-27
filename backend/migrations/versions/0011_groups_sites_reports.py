@@ -125,10 +125,11 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        UPDATE maintenance_windows AS window
+        UPDATE maintenance_windows AS maintenance_window
         SET site_id = site.id
         FROM sites AS site
-        WHERE window.site IS NOT NULL AND trim(window.site) = site.name
+        WHERE maintenance_window.site IS NOT NULL
+          AND trim(maintenance_window.site) = site.name
         """
     )
 
