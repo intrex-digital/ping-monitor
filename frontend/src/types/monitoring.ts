@@ -71,6 +71,13 @@ export interface Settings {
   dns_resolver_secondary?: string
   ipinfo_configured?: boolean
   ipinfo_token?: string
+  public_status_enabled?: boolean
+  public_profile_firewall_explicit?: boolean
+  backup_enabled?: boolean
+  backup_interval_hours?: number
+  backup_retention_count?: number
+  log_max_bytes?: number
+  log_backup_count?: number
 }
 
 export interface EngineStatus {
@@ -91,6 +98,7 @@ export interface UpdateCheckResponse {
   readonly release_notes: string
   readonly installer_url: string | null
   readonly installer_size_bytes: number | null
+  readonly installer_sha256?: string | null
   readonly checked_at: string
 }
 

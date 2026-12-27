@@ -15,6 +15,7 @@ import { Phase8Page } from '@/features/phase8/Phase8Page'
 import { Phase9Page } from '@/features/phase9/Phase9Page'
 import { Phase10Page } from '@/features/phase10/Phase10Page'
 import { Phase11Page } from '@/features/phase11/Phase11Page'
+import { Phase12Page } from '@/features/phase12/Phase12Page'
 import { PublicViewPage } from '@/features/public/PublicViewPage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -126,6 +127,14 @@ export function App() {
               element={
                 <Console>
                   <Phase11Page />
+                </Console>
+              }
+            />
+            <Route
+              path="/hardening"
+              element={
+                <Console>
+                  <Phase12Page />
                 </Console>
               }
             />

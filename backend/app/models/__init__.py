@@ -32,6 +32,7 @@ from app.models.phase8 import (
 )
 from app.models.phase9 import RemoteProbeAssignment, TopologyEdge, TopologyNode
 from app.models.phase10 import ApiToken
+from app.models.phase12 import BackupRecord
 from app.models.ping import OUTCOME_VALUES, PingHourly, PingRecord
 from app.models.reports import ReportSchedule
 from app.models.setting import Setting
@@ -59,6 +60,7 @@ __all__ = [
     "AlertRule",
     "AlertRuleState",
     "ApiToken",
+    "BackupRecord",
     "Base",
     "ConfigBackupProfile",
     "ConfigSnapshot",

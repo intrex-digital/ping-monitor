@@ -544,6 +544,20 @@ Acceptance criteria:
 
 **Goal:** complete installer and operational hardening.
 
+**Implementation status:** Complete locally. Authenticode/SHA digest validation, real restore and
+Windows firewall policy require a signed release and managed Windows validation.
+
+Completed:
+
+- [x] Downloaded installers are restricted to the expected GitHub release origin.
+- [x] Releases without a SHA-256 digest are rejected and never staged or executed.
+- [x] Download size and digest are checked before staged installer execution.
+- [x] Public status page is explicitly enable/disable configurable.
+- [x] Public firewall profile access is explicit and documented, not implicit.
+- [x] Scheduled encrypted PostgreSQL backups, verification and retention records.
+- [x] Confirmation-gated restore flow and audit logging.
+- [x] Rotating application logs remain bounded by configurable size and backup count.
+
 Tasks:
 
 - Verify update installers:

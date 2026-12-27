@@ -112,6 +112,13 @@ class SettingsRead(BaseModel):
     dns_resolver: str = ""
     dns_resolver_secondary: str = ""
     ipinfo_configured: bool = False
+    public_status_enabled: bool = True
+    public_profile_firewall_explicit: bool = False
+    backup_enabled: bool = False
+    backup_interval_hours: int = 24
+    backup_retention_count: int = 30
+    log_max_bytes: int = 10 * 1024 * 1024
+    log_backup_count: int = 5
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "SettingsRead":
@@ -138,6 +145,13 @@ class SettingsUpdate(BaseModel):
     dns_resolver: str | None = Field(default=None, max_length=253)
     dns_resolver_secondary: str | None = Field(default=None, max_length=253)
     ipinfo_token: str | None = Field(default=None, max_length=128)
+    public_status_enabled: bool | None = None
+    public_profile_firewall_explicit: bool | None = None
+    backup_enabled: bool | None = None
+    backup_interval_hours: int | None = Field(default=None, ge=1, le=720)
+    backup_retention_count: int | None = Field(default=None, ge=1, le=365)
+    log_max_bytes: int | None = Field(default=None, ge=1024, le=104857600)
+    log_backup_count: int | None = Field(default=None, ge=1, le=100)
 
     @field_validator("ipinfo_token")
     @classmethod
@@ -340,11 +354,47 @@ async def update_settings(
             if payload.dns_resolver_secondary is None
             else payload.dns_resolver_secondary
         ),
+        public_status_enabled=(
+            bool(getattr(current, "public_status_enabled", True))
+            if payload.public_status_enabled is None
+            else payload.public_status_enabled
+        ),
+        public_profile_firewall_explicit=(
+            bool(getattr(current, "public_profile_firewall_explicit", False))
+            if payload.public_profile_firewall_explicit is None
+            else payload.public_profile_firewall_explicit
+        ),
+        backup_enabled=(
+            bool(getattr(current, "backup_enabled", False))
+            if payload.backup_enabled is None
+            else payload.backup_enabled
+        ),
+        backup_interval_hours=(
+            int(getattr(current, "backup_interval_hours", 24))
+            if payload.backup_interval_hours is None
+            else payload.backup_interval_hours
+        ),
+        backup_retention_count=(
+            int(getattr(current, "backup_retention_count", 30))
+            if payload.backup_retention_count is None
+            else payload.backup_retention_count
+        ),
+        log_max_bytes=(
+            int(getattr(current, "log_max_bytes", 10 * 1024 * 1024))
+            if payload.log_max_bytes is None
+            else payload.log_max_bytes
+        ),
+        log_backup_count=(
+            int(getattr(current, "log_backup_count", 5))
+            if payload.log_backup_count is None
+            else payload.log_backup_count
+        ),
     )
     if payload.ipinfo_token is not None:
         updated = await service.update(next_settings, ipinfo_token=payload.ipinfo_token)
     else:
         updated = await service.update(next_settings)
+    request.app.state.public_status_enabled = updated.public_status_enabled
     audit(
         "settings.updated",
         client=client_key(request),
@@ -474,6 +524,7 @@ class UpdateCheckRead(BaseModel):
     installer_url: str | None = None
     installer_size_bytes: int | None = None
     checked_at: datetime
+    installer_sha256: str | None = None
 
 
 class UpdateApplyRead(BaseModel):
@@ -514,6 +565,7 @@ async def check_system_update(
         installer_url=result.installer_url,
         installer_size_bytes=result.installer_size_bytes,
         checked_at=result.checked_at,
+        installer_sha256=result.installer_sha256,
     )
 
 

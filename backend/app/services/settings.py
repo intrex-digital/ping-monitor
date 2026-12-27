@@ -34,6 +34,13 @@ DEFAULTS: Final[dict[str, Any]] = {
     "sntp_server": "",
     "dns_resolver": "",
     "dns_resolver_secondary": "",
+    "public_status_enabled": True,
+    "public_profile_firewall_explicit": False,
+    "backup_enabled": False,
+    "backup_interval_hours": 24,
+    "backup_retention_count": 30,
+    "log_max_bytes": 10 * 1024 * 1024,
+    "log_backup_count": 5,
 }
 
 
@@ -54,6 +61,13 @@ class Settings:
     dns_resolver: str = ""
     dns_resolver_secondary: str = ""
     ipinfo_configured: bool = False
+    public_status_enabled: bool = True
+    public_profile_firewall_explicit: bool = False
+    backup_enabled: bool = False
+    backup_interval_hours: int = 24
+    backup_retention_count: int = 30
+    log_max_bytes: int = 10 * 1024 * 1024
+    log_backup_count: int = 5
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -69,6 +83,13 @@ class Settings:
             "sntp_server": self.sntp_server,
             "dns_resolver": self.dns_resolver,
             "dns_resolver_secondary": self.dns_resolver_secondary,
+            "public_status_enabled": self.public_status_enabled,
+            "public_profile_firewall_explicit": self.public_profile_firewall_explicit,
+            "backup_enabled": self.backup_enabled,
+            "backup_interval_hours": self.backup_interval_hours,
+            "backup_retention_count": self.backup_retention_count,
+            "log_max_bytes": self.log_max_bytes,
+            "log_backup_count": self.log_backup_count,
         }
 
 
@@ -139,6 +160,15 @@ def _settings_from(values: dict[str, Any]) -> Settings:
         sntp_server=str(values.get("sntp_server") or "").strip(),
         dns_resolver=str(values.get("dns_resolver") or "").strip(),
         dns_resolver_secondary=str(values.get("dns_resolver_secondary") or "").strip(),
+        public_status_enabled=bool(values.get("public_status_enabled", True)),
+        public_profile_firewall_explicit=bool(
+            values.get("public_profile_firewall_explicit", False)
+        ),
+        backup_enabled=bool(values.get("backup_enabled", False)),
+        backup_interval_hours=int(values.get("backup_interval_hours", 24)),
+        backup_retention_count=int(values.get("backup_retention_count", 30)),
+        log_max_bytes=int(values.get("log_max_bytes", 10 * 1024 * 1024)),
+        log_backup_count=int(values.get("log_backup_count", 5)),
     )
 
 

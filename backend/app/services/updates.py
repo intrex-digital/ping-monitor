@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import hashlib
 import json
 import logging
 import os
@@ -88,6 +89,7 @@ class UpdateCheckResult:
     release_notes: str
     installer_url: str | None
     installer_size_bytes: int | None
+    installer_sha256: str | None
     checked_at: datetime
 
 
@@ -141,6 +143,27 @@ class UpdateService:
             raise UpdateError("Unexpected response from GitHub releases API.")
         return payload
 
+    def _fetch_sha_sync(self, url: str) -> str | None:
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": f"PingMonitor/{APP_VERSION}"},
+        )
+        try:
+            with urllib.request.urlopen(
+                request,
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            ) as response:
+                text = response.read(1024 * 1024).decode("utf-8", "replace")
+        except Exception:
+            return None
+        for line in text.splitlines():
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[1].lstrip("*").strip() == INSTALLER_ASSET_NAME:
+                candidate = parts[0].lower()
+                if re.fullmatch(r"[0-9a-f]{64}", candidate):
+                    return candidate
+        return None
+
     async def check_for_updates(self) -> UpdateCheckResult:
         """Query GitHub for the latest release and compare it with APP_VERSION."""
         payload = await asyncio.to_thread(self._fetch_latest_release_sync)
@@ -152,6 +175,7 @@ class UpdateService:
 
         installer_url: str | None = None
         installer_size_bytes: int | None = None
+        installer_sha256: str | None = None
         assets = payload.get("assets")
         if isinstance(assets, list):
             for asset in assets:
@@ -163,6 +187,16 @@ class UpdateService:
                     installer_url = str(url) if url else None
                     installer_size_bytes = int(size) if isinstance(size, int) else None
                     break
+            for asset in assets:
+                if not isinstance(asset, dict):
+                    continue
+                name = str(asset.get("name") or "")
+                if name not in {"SHA256SUMS", "PingMonitor-Setup.exe.sha256"}:
+                    continue
+                url = asset.get("browser_download_url")
+                if not isinstance(url, str):
+                    continue
+                installer_sha256 = await asyncio.to_thread(self._fetch_sha_sync, url)
 
         return UpdateCheckResult(
             current_version=APP_VERSION,
@@ -177,6 +211,7 @@ class UpdateService:
             release_notes=str(payload.get("body") or "").strip(),
             installer_url=installer_url,
             installer_size_bytes=installer_size_bytes,
+            installer_sha256=installer_sha256,
             checked_at=datetime.now(UTC),
         )
 
@@ -219,11 +254,25 @@ class UpdateService:
             restart_required=True,
         )
 
-    def _download_installer_sync(self, installer_url: str, target_version: str) -> Path:
+    def _download_installer_sync(
+        self,
+        installer_url: str,
+        target_version: str,
+        expected_sha256: str | None,
+        expected_size: int | None,
+    ) -> Path:
         updates_dir = resolve_updates_dir()
         filename = f"PingMonitor-Setup-{target_version}.exe"
         target_path = updates_dir / filename
         temp_path = updates_dir / f"{filename}.part"
+        if not installer_url.startswith(
+            "https://github.com/intrex-digital/ping-monitor/releases/download/"
+        ):
+            raise UpdateError("Installer URL is not from the expected GitHub release origin.")
+        if expected_sha256 is None:
+            raise UpdateError(
+                "The release does not publish a SHA-256 digest; the installer was not staged."
+            )
 
         request = urllib.request.Request(
             installer_url,
@@ -244,6 +293,15 @@ class UpdateService:
             if temp_path.exists():
                 temp_path.unlink(missing_ok=True)
             raise UpdateError(f"Failed to download installer from GitHub: {exc}") from exc
+
+        size = target_path.stat().st_size
+        if expected_size is not None and size != expected_size:
+            target_path.unlink(missing_ok=True)
+            raise UpdateError("Downloaded installer size does not match the GitHub release asset.")
+        digest = hashlib.sha256(target_path.read_bytes()).hexdigest()
+        if not hashlib.compare_digest(digest, expected_sha256):
+            target_path.unlink(missing_ok=True)
+            raise UpdateError("Downloaded installer SHA-256 verification failed.")
 
         return target_path
 
@@ -279,7 +337,11 @@ class UpdateService:
             )
 
         staged = await asyncio.to_thread(
-            self._download_installer_sync, check.installer_url, check.latest_version
+            self._download_installer_sync,
+            check.installer_url,
+            check.latest_version,
+            check.installer_sha256,
+            check.installer_size_bytes,
         )
         self._staged_installer = staged
 

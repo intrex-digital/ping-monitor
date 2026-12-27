@@ -41,6 +41,7 @@ from app.api.phase10 import export_router as phase10_export_router
 from app.api.phase10 import metrics_router as phase10_metrics_router
 from app.api.phase10 import router as phase10_router
 from app.api.phase11 import router as phase11_router
+from app.api.phase12 import router as phase12_router
 from app.api.reports import router as reports_router
 from app.api.service_checks import router as service_checks_router
 from app.api.targets import router as targets_router
@@ -72,6 +73,7 @@ from app.services.phase8 import Phase8Service
 from app.services.phase9 import Phase9Service
 from app.services.phase10 import Phase10Service
 from app.services.phase11 import Phase11Service
+from app.services.phase12 import Phase12Service
 from app.services.reports import ReportService
 from app.services.retirement import V2_RUNTIME_FLAG
 from app.services.service_checks import ServiceCheckRunner, ServiceCheckService
@@ -118,6 +120,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     report_task: asyncio.Task[None] | None = None
     observability_task: asyncio.Task[None] | None = None
     phase8_task: asyncio.Task[None] | None = None
+    phase12_task: asyncio.Task[None] | None = None
     observability_transports: tuple[object | None, object | None] = (None, None)
     service_check_runner: ServiceCheckRunner | None = getattr(
         application.state, "service_check_runner", None
@@ -159,6 +162,14 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 phase8_service.run_forever(background_stop),
                 name="configuration-backups",
             )
+        phase12_service: Phase12Service | None = getattr(
+            application.state, "phase12", None
+        )
+        if phase12_service is not None:
+            phase12_task = asyncio.create_task(
+                phase12_service.run_forever(background_stop),
+                name="database-backups",
+            )
         if incident_service is not None:
             lifecycle_task = asyncio.create_task(
                 _run_incident_lifecycle(incident_service, background_stop),
@@ -188,6 +199,9 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             except Exception as error:  # a database that is down must not stop the dashboard
                 logger.warning("the stored settings could not be read at start up: %s", error)
             else:
+                application.state.public_status_enabled = getattr(
+                    stored, "public_status_enabled", True
+                )
                 if not v2_runtime:
                     runner.apply_settings(
                         interval_seconds=stored.interval_seconds,
@@ -215,6 +229,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             report_task,
             observability_task,
             phase8_task,
+            phase12_task,
         ):
             if task is not None:
                 with contextlib.suppress(asyncio.CancelledError):
@@ -312,6 +327,7 @@ def create_app(
     phase9_service: Phase9Service | None = None,
     phase10_service: Phase10Service | None = None,
     phase11_service: Phase11Service | None = None,
+    phase12_service: Phase12Service | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -329,6 +345,7 @@ def create_app(
     install_middleware(application)
 
     session_factory = get_session_factory()
+    application.state.session_factory = session_factory
     hub = live_hub if live_hub is not None else LiveHub()
     v2_runtime = os.environ.get(V2_RUNTIME_FLAG) == "1"
     resolved_runner = runner if runner is not None else EngineRunner(session_factory)
@@ -347,6 +364,7 @@ def create_app(
         )
 
     application.state.v2_runtime = v2_runtime
+    application.state.public_status_enabled = True
     application.state.auth = (
         authenticator if authenticator is not None else AuthService(session_factory)
     )
@@ -432,6 +450,9 @@ def create_app(
     application.state.phase11 = (
         phase11_service if phase11_service is not None else Phase11Service(session_factory)
     )
+    application.state.phase12 = (
+        phase12_service if phase12_service is not None else Phase12Service(session_factory)
+    )
     application.state.alerts = (
         alert_service if alert_service is not None else AlertQueryService(session_factory)
     )
@@ -484,6 +505,7 @@ def create_app(
     application.include_router(phase10_metrics_router, prefix=API_PREFIX)
     application.include_router(phase10_export_router, prefix=API_PREFIX)
     application.include_router(phase11_router, prefix=API_PREFIX)
+    application.include_router(phase12_router, prefix=API_PREFIX)
     application.include_router(diagnostics_router, prefix=API_PREFIX)
     application.include_router(diagnostics_target_router, prefix=API_PREFIX)
     application.include_router(monitoring_router, prefix=API_PREFIX)

@@ -3,7 +3,8 @@
 from datetime import UTC, datetime
 from typing import cast
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
+from fastapi import status as http_status
 from pydantic import BaseModel, ConfigDict
 
 from app.monitor.live import HostStatus
@@ -51,6 +52,11 @@ def _live_statuses(request: Request) -> dict[int, HostStatus]:
 @router.get("", response_model=PublicSnapshot, summary="Public read-only host status")
 async def public_status(request: Request) -> PublicSnapshot:
     """The status of hosts added on the Console, without a session or management surface."""
+    if not bool(getattr(request.app.state, "public_status_enabled", True)):
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            detail="public status is disabled",
+        )
     at = datetime.now(UTC)
     hosts = getattr(request.app.state, "hosts", None)
     if hosts is None:

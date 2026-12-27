@@ -404,6 +404,23 @@ class StubPhase11:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
 
 
+class StubPhase12:
+    async def status(self) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def update(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def records(self) -> list[object]:
+        return []
+
+    async def create_backup(self) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def restore_backup(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+
 class StubInventory:
     async def groups(self) -> list[object]:
         return []
@@ -479,6 +496,7 @@ def make_app() -> FastAPI:
         phase9_service=StubPhase9(),  # type: ignore[arg-type]
         phase10_service=StubPhase10(),  # type: ignore[arg-type]
         phase11_service=StubPhase11(),  # type: ignore[arg-type]
+        phase12_service=StubPhase12(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
 
