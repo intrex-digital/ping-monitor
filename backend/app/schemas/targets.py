@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import ipaddress
 from datetime import datetime
 from typing import Literal
 
@@ -59,6 +61,8 @@ class TargetWrite(BaseModel):
 
     @model_validator(mode="after")
     def _port_matches_protocol(self) -> TargetWrite:
+        with contextlib.suppress(ValueError):
+            self.host_or_ip = str(ipaddress.ip_address(self.host_or_ip.strip()))
         if self.protocol == "icmp" and self.port is not None:
             raise ValueError("icmp targets must not have a port")
         if self.protocol in {"tcp", "udp"} and self.port is None:
@@ -84,6 +88,13 @@ class TargetUpdate(BaseModel):
     auto_trace_profile: Literal["default", "clean", "noisy"] | None = None
     alert_overrides_json: dict[str, object] | None = None
     enabled: bool | None = None
+
+    @model_validator(mode="after")
+    def _normalize_host(self) -> TargetUpdate:
+        if self.host_or_ip is not None:
+            with contextlib.suppress(ValueError):
+                self.host_or_ip = str(ipaddress.ip_address(self.host_or_ip.strip()))
+        return self
 
 
 class TargetStateRead(BaseModel):

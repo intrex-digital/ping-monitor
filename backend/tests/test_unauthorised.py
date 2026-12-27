@@ -15,6 +15,8 @@ PUBLIC_PATHS = {
     f"{API_PREFIX}/auth/login",
     f"{API_PREFIX}/auth/logout",
     f"{API_PREFIX}/view",
+    f"{API_PREFIX}/metrics",
+    f"{API_PREFIX}/exports",
 }
 
 HTTP_METHODS = {"get", "post", "patch", "put", "delete"}
@@ -342,6 +344,29 @@ class StubPhase9:
         return []
 
 
+class StubPhase10:
+    async def list_tokens(self) -> list[object]:
+        return []
+
+    async def create_token(self, *_args: object, **_kwargs: object) -> tuple[object, str]:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def revoke_token(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def rotate_token(self, *_args: object, **_kwargs: object) -> tuple[object, str]:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def authenticate(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="stub")
+
+    async def metrics(self) -> str:
+        return ""
+
+    async def export_csv(self, *_args: object, **_kwargs: object) -> str:
+        return ""
+
+
 class StubInventory:
     async def groups(self) -> list[object]:
         return []
@@ -415,6 +440,7 @@ def make_app() -> FastAPI:
         observability_service=StubObservability(),  # type: ignore[arg-type]
         phase8_service=StubPhase8(),  # type: ignore[arg-type]
         phase9_service=StubPhase9(),  # type: ignore[arg-type]
+        phase10_service=StubPhase10(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
 

@@ -250,6 +250,15 @@ class IcmpPinger:
         try:
             destination = parse_ipv4(address)
         except ValueError as exc:
+            try:
+                parsed = ipaddress.ip_address(address)
+            except ValueError:
+                return PingResult.failed(str(exc))
+            if isinstance(parsed, ipaddress.IPv6Address):
+                return PingResult.failed(
+                    "ICMPv6 echo is not implemented by the Windows IPv4 ICMP helper; "
+                    "use TCP/TCPv6 or add a native ICMPv6 implementation"
+                )
             return PingResult.failed(str(exc))
 
         if timeout_ms < 1:

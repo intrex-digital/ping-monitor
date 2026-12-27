@@ -31,6 +31,7 @@ from app.models.phase8 import (
     ServerAgent,
 )
 from app.models.phase9 import RemoteProbeAssignment, TopologyEdge, TopologyNode
+from app.models.phase10 import ApiToken
 from app.models.ping import OUTCOME_VALUES, PingHourly, PingRecord
 from app.models.reports import ReportSchedule
 from app.models.setting import Setting
@@ -57,6 +58,7 @@ __all__ = [
     "AlertIncident",
     "AlertRule",
     "AlertRuleState",
+    "ApiToken",
     "Base",
     "ConfigBackupProfile",
     "ConfigSnapshot",

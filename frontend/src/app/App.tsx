@@ -13,6 +13,7 @@ import { LogsPage } from '@/features/history/LogsPage'
 import { ObservabilityPage } from '@/features/observability/ObservabilityPage'
 import { Phase8Page } from '@/features/phase8/Phase8Page'
 import { Phase9Page } from '@/features/phase9/Phase9Page'
+import { Phase10Page } from '@/features/phase10/Phase10Page'
 import { PublicViewPage } from '@/features/public/PublicViewPage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -108,6 +109,14 @@ export function App() {
               element={
                 <Console>
                   <Phase9Page />
+                </Console>
+              }
+            />
+            <Route
+              path="/automation"
+              element={
+                <Console>
+                  <Phase10Page />
                 </Console>
               }
             />

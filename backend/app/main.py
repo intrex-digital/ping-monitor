@@ -37,6 +37,9 @@ from app.api.phase8 import agent_router as phase8_agent_router
 from app.api.phase8 import router as phase8_router
 from app.api.phase9 import remote_router as phase9_remote_router
 from app.api.phase9 import router as phase9_router
+from app.api.phase10 import export_router as phase10_export_router
+from app.api.phase10 import metrics_router as phase10_metrics_router
+from app.api.phase10 import router as phase10_router
 from app.api.reports import router as reports_router
 from app.api.service_checks import router as service_checks_router
 from app.api.targets import router as targets_router
@@ -66,6 +69,7 @@ from app.services.observability import ObservabilityService
 from app.services.phase6 import Phase6Service
 from app.services.phase8 import Phase8Service
 from app.services.phase9 import Phase9Service
+from app.services.phase10 import Phase10Service
 from app.services.reports import ReportService
 from app.services.retirement import V2_RUNTIME_FLAG
 from app.services.service_checks import ServiceCheckRunner, ServiceCheckService
@@ -304,6 +308,7 @@ def create_app(
     observability_service: ObservabilityService | None = None,
     phase8_service: Phase8Service | None = None,
     phase9_service: Phase9Service | None = None,
+    phase10_service: Phase10Service | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -418,6 +423,9 @@ def create_app(
     application.state.phase9 = (
         phase9_service if phase9_service is not None else Phase9Service(session_factory)
     )
+    application.state.phase10 = (
+        phase10_service if phase10_service is not None else Phase10Service(session_factory)
+    )
     application.state.alerts = (
         alert_service if alert_service is not None else AlertQueryService(session_factory)
     )
@@ -466,6 +474,9 @@ def create_app(
     application.include_router(phase8_agent_router, prefix=API_PREFIX)
     application.include_router(phase9_router, prefix=API_PREFIX)
     application.include_router(phase9_remote_router, prefix=API_PREFIX)
+    application.include_router(phase10_router, prefix=API_PREFIX)
+    application.include_router(phase10_metrics_router, prefix=API_PREFIX)
+    application.include_router(phase10_export_router, prefix=API_PREFIX)
     application.include_router(diagnostics_router, prefix=API_PREFIX)
     application.include_router(diagnostics_target_router, prefix=API_PREFIX)
     application.include_router(monitoring_router, prefix=API_PREFIX)

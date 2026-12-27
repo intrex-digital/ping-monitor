@@ -41,6 +41,7 @@ const DESTINATIONS: Destination[] = [
   { to: '/observability', label: 'Observability', icon: Activity },
   { to: '/configuration', label: 'Configuration', icon: Wrench },
   { to: '/topology', label: 'Topology', icon: Network },
+  { to: '/automation', label: 'Automation', icon: Settings },
   { to: '/docs', label: 'Docs', icon: BookOpen },
   { to: '/settings', label: 'Settings', icon: Settings },
   { to: '/tools', label: 'Tools', icon: Wrench },

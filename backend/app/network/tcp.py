@@ -8,6 +8,8 @@ rather than a timeout.
 
 from __future__ import annotations
 
+import contextlib
+import ipaddress
 import socket
 import time
 
@@ -30,7 +32,13 @@ class TcpProbe:
         if timeout_ms < 1:
             return PingResult.failed("the timeout must be at least 1 millisecond")
 
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        parsed = None
+        with contextlib.suppress(ValueError):
+            parsed = ipaddress.ip_address(address)
+        sock = socket.socket(
+            socket.AF_INET6 if isinstance(parsed, ipaddress.IPv6Address) else socket.AF_INET,
+            socket.SOCK_STREAM,
+        )
         sock.settimeout(max(timeout_ms / 1000.0, 0.001))
         started = time.perf_counter()
         try:

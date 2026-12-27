@@ -9,6 +9,7 @@ that is decided, strict is the safer default for alerting.
 from __future__ import annotations
 
 import errno
+import ipaddress
 import select
 import socket
 import time
@@ -47,7 +48,16 @@ class UdpProbe:
         if timeout_ms < 1:
             return PingResult.failed("the timeout must be at least 1 millisecond")
 
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            parsed = ipaddress.ip_address(address)
+            family = (
+                socket.AF_INET6
+                if isinstance(parsed, ipaddress.IPv6Address)
+                else socket.AF_INET
+            )
+        except ValueError:
+            family = socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_DGRAM)
         sock.setblocking(False)
         started = time.perf_counter()
         try:

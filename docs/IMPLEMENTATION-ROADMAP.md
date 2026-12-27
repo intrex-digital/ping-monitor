@@ -461,6 +461,18 @@ Acceptance criteria:
 
 **Goal:** support automation and federation.
 
+**Implementation status:** Complete locally. Real IPv6 network polling and bearer-auth integration
+require configured IPv6/PostgreSQL validation.
+
+Completed:
+
+- [x] Scoped API tokens with expiry, revocation, rotation and audit logging.
+- [x] Opt-in Prometheus metrics with Bearer authentication and bounded labels.
+- [x] Grafana/Prometheus and CSV export documentation.
+- [x] IPv6 address normalization for target/API models.
+- [x] IPv4/IPv6 dual-family TCP and UDP probe paths.
+- [x] Explicit unsupported ICMPv6 and IPv6 PMTUD behavior.
+
 Tasks:
 
 - Add API-token management:
