@@ -1,16 +1,14 @@
 """Durable alert evaluation for the version 2 rules.
 
-The evaluator is deliberately synchronous with respect to a caller-supplied `now`: it reads raw
-samples, computes the rule metric, updates `alert_rule_states`, opens/updates/resolves incidents and
-updates `target_states`. Every evaluation is one transaction owned by the caller.
-
-The first implementation evaluates target-by-target against raw samples. That is exact and simple;
-the 500-target load test (TASK-070) will show whether batched metric queries are needed.
+The evaluator batches samples and other shared inputs once per caller-supplied `now`, then computes
+rule metrics and updates alert/health state in the caller's transaction.
 """
 
 from __future__ import annotations
 
 import logging
+import time
+from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -60,6 +58,7 @@ class EvaluationReport:
     updated: int
     resolved: int
     suppressed: int
+    duration_seconds: float = 0.0
 
 
 class AlertEvaluator:
@@ -72,6 +71,7 @@ class AlertEvaluator:
         self._auto_trace = auto_trace
 
     async def evaluate(self, session: AsyncSession, *, now: datetime) -> EvaluationReport:
+        started = time.perf_counter()
         moment = now.astimezone(UTC)
         rules = (
             (
@@ -99,19 +99,144 @@ class AlertEvaluator:
         if not workers:
             workers = [1]
         if not rules or not targets:
-            return EvaluationReport(0, len(rules), 0, 0, 0, 0)
+            return EvaluationReport(
+                0,
+                len(rules),
+                0,
+                0,
+                0,
+                0,
+                duration_seconds=time.perf_counter() - started,
+            )
 
         opened = updated = resolved = suppressed = 0
         max_window = max(max(rule.window_seconds for rule in rules), 300)
+        target_ids = [target.id for target in targets]
+        since = moment - timedelta(seconds=max_window)
+        sample_rows = (
+            await session.execute(
+                select(ProbeSample)
+                .where(
+                    ProbeSample.target_id.in_(target_ids),
+                    ProbeSample.worker_id.in_(workers),
+                    ProbeSample.ts >= since,
+                    ProbeSample.ts <= moment,
+                )
+                .order_by(ProbeSample.target_id, ProbeSample.worker_id, ProbeSample.ts)
+            )
+        ).scalars()
+        samples_by_pair: dict[tuple[int, int], list[ProbeSample]] = defaultdict(list)
+        for sample in sample_rows:
+            samples_by_pair[(sample.target_id, sample.worker_id)].append(sample)
+
+        baseline_rows = (
+            await session.execute(
+                select(TargetBaseline).where(
+                    TargetBaseline.target_id.in_(target_ids),
+                    TargetBaseline.worker_id.in_(workers),
+                )
+            )
+        ).scalars()
+        baselines = {
+            (baseline.target_id, baseline.worker_id): baseline for baseline in baseline_rows
+        }
+
+        state_rows = (
+            await session.execute(
+                select(AlertRuleState).where(
+                    AlertRuleState.rule_id.in_([rule.id for rule in rules]),
+                    AlertRuleState.target_id.in_(target_ids),
+                    AlertRuleState.worker_id.in_(workers),
+                )
+            )
+        ).scalars()
+        rule_states = {
+            (state.rule_id, state.target_id, state.worker_id): state for state in state_rows
+        }
+
+        incident_rows = (
+            await session.execute(
+                select(AlertIncident).where(
+                    AlertIncident.rule_id.in_([rule.id for rule in rules]),
+                    AlertIncident.target_id.in_(target_ids),
+                    AlertIncident.worker_id.in_(workers),
+                    AlertIncident.resolved_at.is_(None),
+                )
+            )
+        ).scalars()
+        open_incidents = {incident.dedup_key: incident for incident in incident_rows}
+
+        maintenance_rows = (
+            await session.execute(
+                select(MaintenanceWindow).where(
+                    MaintenanceWindow.starts_at <= moment,
+                    MaintenanceWindow.ends_at > moment,
+                    or_(
+                        MaintenanceWindow.target_id.in_(target_ids),
+                        and_(
+                            MaintenanceWindow.target_id.is_(None),
+                            or_(
+                                MaintenanceWindow.site.is_(None),
+                                MaintenanceWindow.site.in_(
+                                    {target.site for target in targets if target.site is not None}
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+            )
+        ).scalars()
+        maintenance_targets: set[int] = set()
+        maintenance_sites: set[str] = set()
+        global_maintenance = False
+        for window in maintenance_rows:
+            if window.target_id is not None:
+                maintenance_targets.add(window.target_id)
+            elif window.site is None:
+                global_maintenance = True
+            else:
+                maintenance_sites.add(window.site)
+
+        event_rows = (
+            await session.execute(
+                select(
+                    TargetHealthEvent.target_id,
+                    TargetHealthEvent.worker_id,
+                    func.count(),
+                )
+                .where(
+                    TargetHealthEvent.target_id.in_(target_ids),
+                    TargetHealthEvent.worker_id.in_(workers),
+                    TargetHealthEvent.at >= moment - FLAP_WINDOW,
+                    or_(
+                        and_(
+                            TargetHealthEvent.from_state == "up",
+                            TargetHealthEvent.to_state.in_(("down", "degraded")),
+                        ),
+                        and_(
+                            TargetHealthEvent.from_state.in_(("down", "degraded")),
+                            TargetHealthEvent.to_state == "up",
+                        ),
+                    ),
+                )
+                .group_by(TargetHealthEvent.target_id, TargetHealthEvent.worker_id)
+            )
+        ).all()
+        flap_counts = {(row[0], row[1]): int(row[2]) for row in event_rows}
+
         for target in targets:
-            maintenance = await self._maintenance_active(session, target, moment)
-            baseline = None
+            maintenance = (
+                global_maintenance
+                or target.id in maintenance_targets
+                or (target.site is not None and target.site in maintenance_sites)
+            )
             for worker_id in workers:
-                samples = await self._samples(session, target.id, worker_id, moment, max_window)
+                pair = (target.id, worker_id)
+                samples = samples_by_pair.get(pair, [])
                 if not samples:
                     continue
-                baseline = await self._baseline(session, target.id, worker_id)
-                flap_count = await self._flap_count(session, target.id, worker_id, moment)
+                baseline = baselines.get(pair)
+                flap_count = flap_counts.get(pair, 0)
                 for rule in rules:
                     outcome = await self._evaluate_rule(
                         session,
@@ -122,6 +247,8 @@ class AlertEvaluator:
                         flap_count=flap_count,
                         baseline=baseline,
                         maintenance=maintenance,
+                        rule_states=rule_states,
+                        open_incidents=open_incidents,
                         now=moment,
                     )
                     opened += outcome[0]
@@ -133,6 +260,7 @@ class AlertEvaluator:
                     target=target,
                     worker_id=worker_id,
                     samples=samples,
+                    flap_count=flap_count,
                     now=moment,
                 )
         return EvaluationReport(
@@ -142,6 +270,7 @@ class AlertEvaluator:
             updated=updated,
             resolved=resolved,
             suppressed=suppressed,
+            duration_seconds=time.perf_counter() - started,
         )
 
     async def _evaluate_rule(
@@ -155,6 +284,8 @@ class AlertEvaluator:
         flap_count: int,
         baseline: TargetBaseline | None,
         maintenance: bool,
+        rule_states: dict[tuple[int, int, int], AlertRuleState],
+        open_incidents: dict[str, AlertIncident],
         now: datetime,
     ) -> tuple[int, int, int, int]:
         effective = effective_trigger(target, rule)
@@ -169,7 +300,8 @@ class AlertEvaluator:
         if not metric.eligible or metric.value is None:
             return 0, 0, 0, 0
 
-        state = await session.get(AlertRuleState, (rule.id, target.id, worker_id))
+        state_key = (rule.id, target.id, worker_id)
+        state = rule_states.get(state_key)
         if state is None:
             state = AlertRuleState(
                 rule_id=rule.id,
@@ -177,6 +309,7 @@ class AlertEvaluator:
                 worker_id=worker_id,
             )
             session.add(state)
+            rule_states[state_key] = state
 
         threshold = effective.threshold
         if effective.baseline_multiplier is not None and baseline is not None:
@@ -192,7 +325,7 @@ class AlertEvaluator:
         state.last_evaluated_at = now
         dedup_key = _dedup_key(rule.id, target.id, worker_id)
         group_key = _group_key(target.id, now)
-        incident = await self._open_incident(session, dedup_key)
+        incident = open_incidents.get(dedup_key)
 
         opened = updated = resolved = suppressed = 0
         if triggered:
@@ -245,6 +378,7 @@ class AlertEvaluator:
                 )
                 session.add(incident)
                 await session.flush()
+                open_incidents[dedup_key] = incident
                 enqueue_initial_notifications(
                     session,
                     incident,
@@ -296,14 +430,6 @@ class AlertEvaluator:
             suppressed += 1
 
         return opened, updated, resolved, suppressed
-
-    async def _open_incident(self, session: AsyncSession, dedup_key: str) -> AlertIncident | None:
-        return await session.scalar(
-            select(AlertIncident).where(
-                AlertIncident.dedup_key == dedup_key,
-                AlertIncident.resolved_at.is_(None),
-            )
-        )
 
     @staticmethod
     def _update_incident(incident: AlertIncident, metric: Metric, rule: AlertRule) -> None:
@@ -383,55 +509,6 @@ class AlertEvaluator:
         )
         return row.scalar_one_or_none()
 
-    async def _maintenance_active(
-        self, session: AsyncSession, target: Target, now: datetime
-    ) -> bool:
-        condition = and_(
-            MaintenanceWindow.starts_at <= now,
-            MaintenanceWindow.ends_at > now,
-            or_(
-                MaintenanceWindow.target_id == target.id,
-                and_(
-                    MaintenanceWindow.target_id.is_(None),
-                    MaintenanceWindow.site == target.site,
-                ),
-            ),
-        )
-        return bool(
-            await session.scalar(
-                select(func.count()).select_from(MaintenanceWindow).where(condition)
-            )
-        )
-
-    async def _baseline(
-        self, session: AsyncSession, target_id: int, worker_id: int
-    ) -> TargetBaseline | None:
-        return await session.get(TargetBaseline, (target_id, worker_id))
-
-    async def _samples(
-        self,
-        session: AsyncSession,
-        target_id: int,
-        worker_id: int,
-        now: datetime,
-        window_seconds: int,
-    ) -> list[ProbeSample]:
-        since = now - timedelta(seconds=window_seconds)
-        return list(
-            (
-                await session.execute(
-                    select(ProbeSample)
-                    .where(
-                        ProbeSample.target_id == target_id,
-                        ProbeSample.worker_id == worker_id,
-                        ProbeSample.ts >= since,
-                        ProbeSample.ts <= now,
-                    )
-                    .order_by(ProbeSample.ts)
-                )
-            ).scalars()
-        )
-
     async def _flap_count(
         self, session: AsyncSession, target_id: int, worker_id: int, now: datetime
     ) -> int:
@@ -463,6 +540,7 @@ class AlertEvaluator:
         target: Target,
         worker_id: int,
         samples: list[ProbeSample],
+        flap_count: int,
         now: datetime,
     ) -> None:
         incidents = (
@@ -512,7 +590,7 @@ class AlertEvaluator:
         state.last_sample_at = latest.ts if latest is not None else state.last_sample_at
         state.last_rtt_us = latest.rtt_us if latest is not None else state.last_rtt_us
         state.current_loss_streak = _trailing_losses(samples)
-        state.flap_count_1h = await self._flap_count(session, target.id, worker_id, now)
+        state.flap_count_1h = flap_count
         state.updated_at = now
 
 

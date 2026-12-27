@@ -38,6 +38,61 @@ export interface AlertRule {
   readonly description: string | null
 }
 
+export type AlertMetric =
+  'consecutive_timeouts' | 'loss_pct' | 'rtt_p95_us' | 'jitter_us' | 'flap_count_1h'
+
+export interface AlertRuleInput {
+  name: string
+  metric: AlertMetric
+  operator: 'gt' | 'gte' | 'lt' | 'lte'
+  threshold_value: number
+  baseline_multiplier: number | null
+  window_seconds: number
+  min_samples: number
+  clear_window_seconds: number
+  severity: Severity
+  enabled: boolean
+  description: string | null
+}
+
+export interface MaintenanceWindow {
+  readonly id: number
+  readonly name: string
+  readonly starts_at: string
+  readonly ends_at: string
+  readonly target_id: number | null
+  readonly site: string | null
+}
+
+export interface MaintenanceWindowInput {
+  name: string
+  starts_at: string
+  ends_at: string
+  target_id: number | null
+  site: string | null
+}
+
+export interface TargetDependency {
+  readonly target_id: number
+  readonly depends_on_target_id: number
+  readonly depends_on_name: string
+  readonly depends_on_host: string
+}
+
+export interface RuleTestResult {
+  readonly target_id: number
+  readonly eligible: boolean
+  readonly triggered: boolean
+  readonly value: number | null
+  readonly threshold: number
+  readonly sample_count: number
+}
+
+export interface OperationalHealth {
+  readonly probe: Readonly<Record<string, boolean | number | string | null>>
+  readonly retention: Readonly<Record<string, unknown>>
+}
+
 export interface Incident {
   readonly id: number
   readonly rule_id: number

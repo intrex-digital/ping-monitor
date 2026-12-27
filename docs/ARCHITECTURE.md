@@ -112,9 +112,16 @@ The pipeline separates four responsibilities:
    local worker in the first implementation, more later.
 3. **Ingestion** — a batch writer appends `probe_samples`, upserts the affected `probe_rollups_1m`,
    updates `target_states` and appends `target_health_events` in one transaction.
-4. **Alert evaluator** — evaluates rules every 15 s over rolling raw/rollup windows, with durable
-   trigger/clear timers, minimum samples, maintenance windows and dependency suppression; it opens and
-   resolves `alert_incidents`.
+4. **Alert evaluator** — evaluates rules on a configurable interval (2 s by default, bounded to
+   2–60 s) over rolling raw/rollup windows. Samples, baselines, maintenance windows, flap counts,
+   rule states and open incidents are batch-loaded per pass; durable trigger/clear timers,
+   maintenance and dependency suppression open and resolve `alert_incidents`.
+
+`PINGMONITOR_EVALUATION_INTERVAL_SECONDS` configures the evaluator interval. The authenticated
+`GET /api/operational` endpoint reports probe backlog/in-flight work, evaluation timing, ingestion
+queue/drop/flush status and retention status. Retention runs at startup and daily, with a five-minute
+retry after failure; raw partitions are retained until one-minute rollup sent counts cover the raw
+sample count.
 
 `targets` is canonical for monitor configuration. The physical `hosts` table remains the stable ID
 surface for `/api/hosts` and legacy history; `targets.legacy_host_id` explicitly maps each compatible
@@ -232,12 +239,14 @@ in the design document.
 | `GET /api/monitoring/status`, `POST /start`, `/stop` | Inspect and toggle the background monitor engine |
 | `WS /api/live` | Live status and tool output |
 
-The version 2 design adds `/api/targets`, `/api/targets/{id}/samples`, `/api/targets/{id}/series`,
-`/api/alerts/rules`, `/api/alerts/incidents` and `/api/health/engine`; `/api/hosts` remains an alias
-during migration. Path diagnostics add `/api/diagnostics/*` and target trace history; the existing
-`/api/tools/*` endpoints remain the simple interactive tools. See `PROBE-TELEMETRY-AND-ALERTING.md`
-and `PATH-DIAGNOSTICS.md`.
+The version 2 API adds `/api/targets`, `/api/targets/{id}/samples`, `/api/targets/{id}/series`,
+alert rule CRUD/copy/test, maintenance-window CRUD and cycle-safe dependency operations under
+`/api/alerts`, plus `/api/alerts/incidents`; `/api/hosts` remains a compatibility surface. Path
+diagnostics add `/api/diagnostics/*` and target trace history; the existing `/api/tools/*` endpoints
+remain the simple interactive tools. See `PROBE-TELEMETRY-AND-ALERTING.md` and
+`PATH-DIAGNOSTICS.md`.
 | `GET /api/health` | Session-protected API liveness |
+| `GET /api/operational` | Session-protected probe, ingestion and retention metrics |
 | `GET /healthz` | Loopback-only readiness: database and engine |
 
 ## HTTP edge

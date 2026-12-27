@@ -96,9 +96,7 @@ async def test_a_new_incident_invokes_the_auto_trace_hook(
     await _samples(session, target, now=now, statuses=[1, 1, 1, 1, 1])
     seen: list[tuple[int, int, int, str]] = []
 
-    async def auto_trace(
-        target_id: int, worker_id: int, incident_id: int, reason: str
-    ) -> None:
+    async def auto_trace(target_id: int, worker_id: int, incident_id: int, reason: str) -> None:
         seen.append((target_id, worker_id, incident_id, reason))
 
     await AlertEvaluator(auto_trace=auto_trace).evaluate(session, now=now)
@@ -189,6 +187,27 @@ async def test_a_maintenance_window_prevents_opening_a_new_incident(
 
     await AlertEvaluator().evaluate(session, now=now)
 
+    assert await _incidents(session, target) == []
+
+
+async def test_global_maintenance_window_suppresses_every_target(
+    session: AsyncSession,
+) -> None:
+    target = await _target(session)
+    now = datetime.now(UTC)
+    await _samples(session, target, now=now, statuses=[1, 1, 1, 1, 1])
+    session.add(
+        MaintenanceWindow(
+            name="global maintenance",
+            starts_at=now - timedelta(minutes=1),
+            ends_at=now + timedelta(minutes=10),
+        )
+    )
+    await session.flush()
+
+    report = await AlertEvaluator().evaluate(session, now=now)
+
+    assert report.opened == 0
     assert await _incidents(session, target) == []
 
 

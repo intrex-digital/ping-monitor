@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,6 +19,7 @@ from sqlalchemy.pool import NullPool
 from app.core.database import create_session_factory, session_scope
 from app.main import create_app
 from app.models import AlertIncident, ProbeRollup1m, ProbeSample, TargetState
+from app.services.alert_config import AlertConfigService
 from app.services.alerts import AlertQueryService
 from app.services.targets import TargetService
 from tests.fakes import PASSWORD, FakeAuthenticator
@@ -35,6 +37,7 @@ async def api(
         FakeAuthenticator(),
         target_service=TargetService(factory),
         alert_service=AlertQueryService(factory),
+        alert_config_service=AlertConfigService(factory),
     )
     client = TestClient(app)
     client.post("/api/auth/login", json={"password": PASSWORD})
@@ -184,3 +187,95 @@ async def test_a_firing_incident_is_listed_and_target_delete_cleans_it(
     assert removed.status_code == 204
     remaining = [item for item in client.get("/api/targets").json() if item["id"] == target["id"]]
     assert remaining == []
+
+
+async def test_alert_rule_maintenance_and_dependency_management(
+    api: tuple[TestClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    client, _factory = api
+    suffix = uuid4().hex
+    primary = client.post(
+        "/api/targets", json=_target_input(f"10.99.1.{int(suffix[:2], 16) % 200 + 1}")
+    ).json()
+    dependent = client.post(
+        "/api/targets", json=_target_input(f"10.99.2.{int(suffix[2:4], 16) % 200 + 1}")
+    ).json()
+    rule_payload = {
+        "name": f"test-rule-{suffix}",
+        "metric": "loss_pct",
+        "operator": "gte",
+        "threshold_value": 20,
+        "window_seconds": 60,
+        "min_samples": 3,
+        "clear_window_seconds": 30,
+        "severity": "warning",
+    }
+    created = client.post("/api/alerts/rules", json=rule_payload)
+    assert created.status_code == 201
+    rule_id = created.json()["id"]
+
+    copied = client.post(
+        f"/api/alerts/rules/{rule_id}/copy",
+        json={"name": f"copy-{suffix}"},
+    )
+    assert copied.status_code == 201
+    copy_id = copied.json()["id"]
+    assert copied.json()["enabled"] is False
+
+    tested = client.post(
+        f"/api/alerts/rules/{rule_id}/test",
+        json={"target_id": primary["id"]},
+    )
+    assert tested.status_code == 200
+    assert tested.json()["eligible"] is False
+
+    dependency = client.post(
+        "/api/alerts/dependencies",
+        json={
+            "target_id": dependent["id"],
+            "depends_on_target_id": primary["id"],
+        },
+    )
+    assert dependency.status_code == 201
+    assert dependency.json()["depends_on_name"] == primary["name"]
+    assert (
+        client.post(
+            "/api/alerts/dependencies",
+            json={
+                "target_id": primary["id"],
+                "depends_on_target_id": dependent["id"],
+            },
+        ).status_code
+        == 409
+    )
+    listing = client.get(f"/api/alerts/dependencies?target_id={dependent['id']}")
+    assert listing.status_code == 200
+    assert len(listing.json()) == 1
+
+    now = datetime.now(UTC)
+    window = client.post(
+        "/api/alerts/maintenance",
+        json={
+            "name": f"window-{suffix}",
+            "starts_at": now.isoformat(),
+            "ends_at": (now + timedelta(hours=1)).isoformat(),
+        },
+    )
+    assert window.status_code == 201
+    window_id = window.json()["id"]
+    assert window.json()["target_id"] is None
+    assert (
+        client.patch(
+            f"/api/alerts/maintenance/{window_id}",
+            json={"name": f"updated-window-{suffix}"},
+        ).status_code
+        == 200
+    )
+    assert client.delete(f"/api/alerts/maintenance/{window_id}").status_code == 204
+
+    assert (
+        client.delete(f"/api/alerts/dependencies/{dependent['id']}/{primary['id']}").status_code
+        == 204
+    )
+    assert client.delete(f"/api/alerts/rules/{copy_id}").status_code == 204
+    assert client.delete(f"/api/alerts/rules/{rule_id}").status_code == 204

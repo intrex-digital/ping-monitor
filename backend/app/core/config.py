@@ -36,10 +36,14 @@ BGP_SOURCE_ENV = "PINGMONITOR_BGP_SOURCE"
 PORT_SCAN_REMOTE_ENV = "PINGMONITOR_PORT_SCAN_REMOTE"
 IPINFO_TOKEN_ENV = "PINGMONITOR_IPINFO_TOKEN"
 LOOKUP_CACHE_TTL_ENV = "PINGMONITOR_LOOKUP_CACHE_TTL"
+EVALUATION_INTERVAL_ENV = "PINGMONITOR_EVALUATION_INTERVAL_SECONDS"
 
 DEFAULT_BGP_SOURCE = "routeviews"
 DEFAULT_LOOKUP_CACHE_TTL = 3600
 MAX_LOOKUP_CACHE_TTL = 604800
+DEFAULT_EVALUATION_INTERVAL_SECONDS = 2.0
+MIN_EVALUATION_INTERVAL_SECONDS = 2.0
+MAX_EVALUATION_INTERVAL_SECONDS = 60.0
 
 # The private development instance from ARCHITECTURE.md: 127.0.0.1, port 15432.
 DEFAULT_DATABASE_URL = "postgresql+asyncpg://pingmonitor:pingmonitor@127.0.0.1:15432/pingmonitor"
@@ -115,6 +119,7 @@ class Settings:
     port_scan_remote: bool = False
     ipinfo_token: str | None = None
     lookup_cache_ttl: int = DEFAULT_LOOKUP_CACHE_TTL
+    evaluation_interval_seconds: float = DEFAULT_EVALUATION_INTERVAL_SECONDS
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str] | None = None) -> "Settings":
@@ -143,6 +148,12 @@ class Settings:
             ipinfo_token=_optional_text(source.get(IPINFO_TOKEN_ENV)),
             lookup_cache_ttl=_bounded_int(
                 source.get(LOOKUP_CACHE_TTL_ENV), DEFAULT_LOOKUP_CACHE_TTL, 0, MAX_LOOKUP_CACHE_TTL
+            ),
+            evaluation_interval_seconds=_bounded_float(
+                source.get(EVALUATION_INTERVAL_ENV),
+                DEFAULT_EVALUATION_INTERVAL_SECONDS,
+                MIN_EVALUATION_INTERVAL_SECONDS,
+                MAX_EVALUATION_INTERVAL_SECONDS,
             ),
         )
 
@@ -210,6 +221,16 @@ def _bounded_int(value: str | None, default: int, low: int, high: int) -> int:
         return default
     try:
         number = int(value)
+    except ValueError:
+        return default
+    return number if low <= number <= high else default
+
+
+def _bounded_float(value: str | None, default: float, low: float, high: float) -> float:
+    if value is None or not value.strip():
+        return default
+    try:
+        number = float(value)
     except ValueError:
         return default
     return number if low <= number <= high else default

@@ -80,10 +80,15 @@ class LocalProbeWorker:
         self._tick_seconds = tick_seconds
         self._clock = clock
         self._semaphore = asyncio.Semaphore(concurrency)
+        self._in_flight = 0
 
     @property
     def concurrency(self) -> int:
         return self._concurrency
+
+    @property
+    def in_flight(self) -> int:
+        return self._in_flight
 
     async def run(self, stop: asyncio.Event) -> None:
         """Dispatch due targets until `stop` is set."""
@@ -94,6 +99,7 @@ class LocalProbeWorker:
                 if capacity > 0:
                     for target in self._scheduler.due(self._clock(), limit=capacity):
                         tasks.add(asyncio.create_task(self._probe(target)))
+                    self._in_flight = len(tasks)
 
                 if tasks:
                     done, pending = await asyncio.wait(
@@ -105,6 +111,7 @@ class LocalProbeWorker:
                         with contextlib.suppress(Exception):
                             task.result()
                     tasks = set(pending)
+                    self._in_flight = len(tasks)
                 else:
                     with contextlib.suppress(TimeoutError):
                         await asyncio.wait_for(stop.wait(), timeout=self._tick_seconds)
@@ -113,6 +120,7 @@ class LocalProbeWorker:
                 task.cancel()
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
+            self._in_flight = 0
 
     async def run_once(self, *, now: float | None = None) -> list[ProbeOutcome]:
         """Probe every due target in bounded batches and wait; used by smoke tests."""

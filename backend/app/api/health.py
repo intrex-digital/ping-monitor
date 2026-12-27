@@ -35,6 +35,20 @@ async def read_health() -> HealthResponse:
     return HealthResponse(status="ok")
 
 
+@router.get("/operational", summary="Report monitor and retention status")
+async def read_operational(request: Request) -> dict[str, object]:
+    target_runner = getattr(request.app.state, "target_runner", None)
+    maintenance = getattr(request.app.state, "maintenance_status", None)
+    status_reader = getattr(target_runner, "operational_status", None)
+    probe = status_reader() if callable(status_reader) else {"running": False, "available": False}
+    return {
+        "probe": probe,
+        "retention": maintenance
+        if isinstance(maintenance, dict)
+        else {"last_error": "Retention service is not configured"},
+    }
+
+
 async def _database_ready() -> bool:
     """True when a trivial query completes inside the timeout."""
     try:

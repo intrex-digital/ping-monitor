@@ -65,15 +65,30 @@ async def test_maintenance_keeps_an_unrolled_raw_day_and_drops_it_after_rollup(
                 "INSERT INTO probe_rollups_1m "
                 "(target_id, worker_id, bucket_start, sent_count, ok_count, loss_pct, "
                 "rtt_min_us, rtt_avg_us, rtt_max_us, consecutive_loss_max) "
-                "VALUES (:target, 1, :bucket, 1, 1, 0, 1000, 1000, 1000, 0)"
+                "VALUES (:target, 1, :bucket, 0, 0, 0, NULL, NULL, NULL, 0)"
             ),
             {"target": target_id, "bucket": datetime(2020, 1, 1, 12, tzinfo=UTC)},
         )
 
     second = await service.run(now=now)
-    assert "probe_samples_20200101" in second.dropped
-    assert "probe_rollups_1m_20200101" in second.dropped
-    assert "probe_rollups_1h_202001" in second.dropped
+    assert "probe_samples_20200101" in second.skipped
+    assert "probe_samples_20200101" not in second.dropped
+
+    async with session_scope(factory) as session:
+        await session.execute(
+            text(
+                "UPDATE probe_rollups_1m SET sent_count = 1, ok_count = 1, loss_pct = 0, "
+                "rtt_min_us = 1000, rtt_avg_us = 1000, rtt_max_us = 1000 "
+                "WHERE target_id = :target AND worker_id = 1 "
+                "AND bucket_start = :bucket"
+            ),
+            {"target": target_id, "bucket": datetime(2020, 1, 1, 12, tzinfo=UTC)},
+        )
+
+    third = await service.run(now=now)
+    assert "probe_samples_20200101" in third.dropped
+    assert "probe_rollups_1m_20200101" in third.dropped
+    assert "probe_rollups_1h_202001" in third.dropped
     async with session_scope(factory) as session:
         assert await session.scalar(text("SELECT to_regclass('probe_samples_20200101')")) is None
         await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})

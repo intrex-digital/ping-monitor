@@ -2,15 +2,33 @@
 
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import UTC, datetime, time
 from decimal import Decimal
 from typing import Any, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.deps import get_current_user
-from app.models import User
+from app.models import AlertRule, User
+from app.schemas.alert_config import (
+    AlertRuleUpdate,
+    AlertRuleWrite,
+    DependencyRead,
+    MaintenanceWindowRead,
+    MaintenanceWindowUpdate,
+    MaintenanceWindowWrite,
+    RuleCopy,
+    RuleTestRead,
+    RuleTestRequest,
+)
+from app.services.alert_config import (
+    AlertConfigConflictError,
+    AlertConfigError,
+    AlertConfigInvalidError,
+    AlertConfigNotFoundError,
+    AlertConfigService,
+)
 from app.services.alert_delivery import AlertDeliveryError, AlertDeliveryService
 from app.services.alerts import AlertQueryService
 from app.services.incidents import IncidentClosedError, IncidentNotFoundError, IncidentService
@@ -32,11 +50,28 @@ def get_incident_service(request: Request) -> IncidentService:
     return cast(IncidentService, service)
 
 
+def get_alert_config_service(request: Request) -> AlertConfigService:
+    service = getattr(request.app.state, "alert_config", None)
+    if service is None:
+        raise RuntimeError("the application was built without an alert configuration service")
+    return cast(AlertConfigService, service)
+
+
 def get_delivery_service(request: Request) -> AlertDeliveryService:
     service = getattr(request.app.state, "alert_delivery", None)
     if service is None:
         raise RuntimeError("the application was built without an alert delivery service")
     return cast(AlertDeliveryService, service)
+
+
+def _config_problem(error: AlertConfigError) -> HTTPException:
+    if isinstance(error, AlertConfigNotFoundError):
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
+    if isinstance(error, AlertConfigConflictError):
+        return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
+    if isinstance(error, AlertConfigInvalidError):
+        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error))
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error))
 
 
 class RuleRead(BaseModel):
@@ -139,6 +174,202 @@ async def list_rules(
         )
         for rule in rules
     ]
+
+
+@router.post("/rules", response_model=RuleRead, status_code=status.HTTP_201_CREATED)
+async def create_rule(
+    payload: AlertRuleWrite,
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> RuleRead:
+    try:
+        rule = await service.create_rule(payload)
+    except AlertConfigError as error:
+        raise _config_problem(error) from error
+    return _rule_read(rule)
+
+
+@router.patch("/rules/{rule_id}", response_model=RuleRead)
+async def update_rule(
+    rule_id: int,
+    payload: AlertRuleUpdate,
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> RuleRead:
+    try:
+        rule = await service.update_rule(rule_id, payload)
+    except AlertConfigError as error:
+        raise _config_problem(error) from error
+    return _rule_read(rule)
+
+
+@router.delete("/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_rule(
+    rule_id: int,
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> Response:
+    try:
+        await service.delete_rule(rule_id)
+    except AlertConfigError as error:
+        raise _config_problem(error) from error
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/rules/{rule_id}/copy", response_model=RuleRead, status_code=status.HTTP_201_CREATED)
+async def copy_rule(
+    rule_id: int,
+    payload: RuleCopy,
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> RuleRead:
+    try:
+        rule = await service.copy_rule(rule_id, payload.name)
+    except AlertConfigError as error:
+        raise _config_problem(error) from error
+    return _rule_read(rule)
+
+
+@router.post("/rules/{rule_id}/test", response_model=RuleTestRead)
+async def dry_run_rule(
+    rule_id: int,
+    payload: RuleTestRequest,
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> RuleTestRead:
+    try:
+        return await service.test_rule(rule_id, payload.target_id, now=datetime.now(UTC))
+    except AlertConfigError as error:
+        raise _config_problem(error) from error
+
+
+@router.get("/maintenance", response_model=list[MaintenanceWindowRead])
+async def list_maintenance(
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> list[MaintenanceWindowRead]:
+    return [
+        MaintenanceWindowRead.model_validate(window)
+        for window in await service.maintenance_windows()
+    ]
+
+
+@router.post(
+    "/maintenance",
+    response_model=MaintenanceWindowRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_maintenance(
+    payload: MaintenanceWindowWrite,
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> MaintenanceWindowRead:
+    try:
+        window = await service.create_maintenance(payload)
+    except AlertConfigError as error:
+        raise _config_problem(error) from error
+    return MaintenanceWindowRead.model_validate(window)
+
+
+@router.patch("/maintenance/{window_id}", response_model=MaintenanceWindowRead)
+async def update_maintenance(
+    window_id: int,
+    payload: MaintenanceWindowUpdate,
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> MaintenanceWindowRead:
+    try:
+        window = await service.update_maintenance(window_id, payload)
+    except AlertConfigError as error:
+        raise _config_problem(error) from error
+    return MaintenanceWindowRead.model_validate(window)
+
+
+@router.delete("/maintenance/{window_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_maintenance(
+    window_id: int,
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> Response:
+    try:
+        await service.delete_maintenance(window_id)
+    except AlertConfigError as error:
+        raise _config_problem(error) from error
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class DependencyWrite(BaseModel):
+    target_id: int = Field(gt=0)
+    depends_on_target_id: int = Field(gt=0)
+
+
+@router.get("/dependencies", response_model=list[DependencyRead])
+async def list_dependencies(
+    target_id: int = Query(gt=0),
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> list[DependencyRead]:
+    try:
+        rows = await service.dependencies(target_id)
+    except AlertConfigError as error:
+        raise _config_problem(error) from error
+    return [
+        DependencyRead(
+            target_id=edge.target_id,
+            depends_on_target_id=edge.depends_on_target_id,
+            depends_on_name=target.name,
+            depends_on_host=target.host_or_ip,
+        )
+        for edge, target in rows
+    ]
+
+
+@router.post("/dependencies", response_model=DependencyRead, status_code=status.HTTP_201_CREATED)
+async def add_dependency(
+    payload: DependencyWrite,
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> DependencyRead:
+    try:
+        edge = await service.add_dependency(payload.target_id, payload.depends_on_target_id)
+        rows = await service.dependencies(edge.target_id)
+    except AlertConfigError as error:
+        raise _config_problem(error) from error
+    target = next(
+        item
+        for item_edge, item in rows
+        if item_edge.depends_on_target_id == edge.depends_on_target_id
+    )
+    return DependencyRead(
+        target_id=edge.target_id,
+        depends_on_target_id=edge.depends_on_target_id,
+        depends_on_name=target.name,
+        depends_on_host=target.host_or_ip,
+    )
+
+
+@router.delete(
+    "/dependencies/{target_id}/{depends_on_target_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_dependency(
+    target_id: int,
+    depends_on_target_id: int,
+    service: AlertConfigService = Depends(get_alert_config_service),
+) -> Response:
+    try:
+        await service.remove_dependency(target_id, depends_on_target_id)
+    except AlertConfigError as error:
+        raise _config_problem(error) from error
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _rule_read(rule: AlertRule) -> RuleRead:
+    return RuleRead(
+        id=rule.id,
+        name=rule.name,
+        metric=rule.metric,
+        operator=rule.operator,
+        threshold_value=float(rule.threshold_value),
+        baseline_multiplier=(
+            None if rule.baseline_multiplier is None else float(rule.baseline_multiplier)
+        ),
+        window_seconds=rule.window_seconds,
+        min_samples=rule.min_samples,
+        clear_window_seconds=rule.clear_window_seconds,
+        severity=rule.severity,
+        enabled=rule.enabled,
+        description=rule.description,
+    )
 
 
 @router.get("/channels", response_model=list[ChannelRead])
@@ -318,4 +549,9 @@ async def list_incident_notifications(
     ]
 
 
-__all__ = ["get_alert_service", "get_delivery_service", "router"]
+__all__ = [
+    "get_alert_config_service",
+    "get_alert_service",
+    "get_delivery_service",
+    "router",
+]

@@ -179,6 +179,11 @@ Acceptance criteria:
 
 **Goal:** make alerting configurable and scale it to 500 targets.
 
+**Implementation status:** Rule, maintenance-window and dependency management are available in the
+authenticated Alerts screen and APIs. Evaluation inputs are batch-loaded; operational metrics and
+startup/daily retention are exposed. Full PostgreSQL integration and the 500-target soak still need
+to be run against an available test database/load harness.
+
 Tasks:
 
 - Add CRUD APIs for alert rules.

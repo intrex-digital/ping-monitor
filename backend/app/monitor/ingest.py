@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -222,6 +223,10 @@ class IngestionWriter:
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._dropped = 0
+        self._failed_flushes = 0
+        self._last_flush_success_at: datetime | None = None
+        self._last_flush_error: str | None = None
+        self._retry_batches: deque[list[IngestedSample]] = deque()
         self._last_seal = 0.0
         self._first_seal = True
 
@@ -229,8 +234,20 @@ class IngestionWriter:
     def dropped(self) -> int:
         return self._dropped
 
+    @property
+    def failed_flushes(self) -> int:
+        return self._failed_flushes
+
+    @property
+    def last_flush_success_at(self) -> datetime | None:
+        return self._last_flush_success_at
+
+    @property
+    def last_flush_error(self) -> str | None:
+        return self._last_flush_error
+
     def __len__(self) -> int:
-        return self._queue.qsize()
+        return self._queue.qsize() + sum(len(batch) for batch in self._retry_batches)
 
     def enqueue(self, outcome: ProbeOutcome) -> bool:
         """Queue one result; when full, drop the oldest and count it."""
@@ -261,6 +278,11 @@ class IngestionWriter:
         if self._task is not None:
             await self._task
             self._task = None
+        if len(self):
+            logger.error(
+                "probe ingestion stopped with %d sample(s) still queued after failed flushes",
+                len(self),
+            )
 
     async def flush(self, samples: Sequence[IngestedSample]) -> Ingested:
         """Write one batch in a short transaction."""
@@ -269,18 +291,21 @@ class IngestionWriter:
 
     async def _run(self) -> None:
         while not self._stop.is_set():
-            try:
-                first = await asyncio.wait_for(self._queue.get(), timeout=self._flush_seconds)
-            except TimeoutError:
-                await self._seal_if_due()
-                continue
-
-            batch = [first]
-            while len(batch) < self._batch_size:
+            if self._retry_batches:
+                batch = self._retry_batches.popleft()
+            else:
                 try:
-                    batch.append(self._queue.get_nowait())
-                except asyncio.QueueEmpty:
-                    break
+                    first = await asyncio.wait_for(self._queue.get(), timeout=self._flush_seconds)
+                except TimeoutError:
+                    await self._seal_if_due()
+                    continue
+
+                batch = [first]
+                while len(batch) < self._batch_size:
+                    try:
+                        batch.append(self._queue.get_nowait())
+                    except asyncio.QueueEmpty:
+                        break
 
             await self._flush_with_retry(batch)
             await self._seal_if_due()
@@ -290,11 +315,19 @@ class IngestionWriter:
         while not self._stop.is_set():
             try:
                 await self.flush(batch)
+                self._last_flush_success_at = datetime.now(UTC)
+                self._last_flush_error = None
                 return
-            except Exception:
+            except Exception as error:
+                self._failed_flushes += 1
+                self._last_flush_error = str(error)
                 logger.exception("probe ingestion failed; retrying in %.1fs", delay)
+                if self._stop.is_set():
+                    self._retry_batches.appendleft(list(batch))
+                    return
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 10.0)
+        self._retry_batches.appendleft(list(batch))
 
     async def _seal_if_due(self) -> None:
         now = asyncio.get_running_loop().time()

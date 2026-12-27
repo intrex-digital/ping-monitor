@@ -13,6 +13,7 @@ import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, status
@@ -41,6 +42,7 @@ from app.monitor.runner import EngineRunner
 from app.monitor.target_runner import TargetProbeRunner
 from app.network.dns import DnsCache
 from app.network.icmp import IcmpPinger
+from app.services.alert_config import AlertConfigService
 from app.services.alert_delivery import AlertDeliveryService
 from app.services.alerts import AlertQueryService
 from app.services.auth import Authenticator, AuthService
@@ -49,6 +51,7 @@ from app.services.history import HistoryService
 from app.services.hosts import HostService
 from app.services.importing import HostImportService
 from app.services.incidents import IncidentService
+from app.services.maintenance import MaintenanceService
 from app.services.retirement import V2_RUNTIME_FLAG
 from app.services.settings import SettingsService
 from app.services.stats import StatsService
@@ -62,6 +65,8 @@ __all__ = ["APP_VERSION", "create_app"]
 
 logger = logging.getLogger(__name__)
 ALERT_LIFECYCLE_INTERVAL_SECONDS = 5.0
+RETENTION_INTERVAL_SECONDS = 24 * 60 * 60
+RETENTION_RETRY_SECONDS = 5 * 60
 
 # The API lives under /api so the built web UI can own every other path.
 API_PREFIX = "/api"
@@ -87,6 +92,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     background_stop = asyncio.Event()
     delivery_task: asyncio.Task[None] | None = None
     lifecycle_task: asyncio.Task[None] | None = None
+    retention_task: asyncio.Task[None] | None = None
     try:
         if not v2_runtime:
             await runner.start()
@@ -105,6 +111,17 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             lifecycle_task = asyncio.create_task(
                 _run_incident_lifecycle(incident_service, background_stop),
                 name="incident-lifecycle",
+            )
+        maintenance_service: MaintenanceService | None = getattr(
+            application.state, "maintenance", None
+        )
+        maintenance_status: dict[str, object] | None = getattr(
+            application.state, "maintenance_status", None
+        )
+        if maintenance_service is not None and maintenance_status is not None:
+            retention_task = asyncio.create_task(
+                _run_retention(maintenance_service, maintenance_status, background_stop),
+                name="telemetry-retention",
             )
 
         # Apply saved settings after the engine starts so restart preserves its configuration.
@@ -134,7 +151,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         background_stop.set()
-        for task in (delivery_task, lifecycle_task):
+        for task in (delivery_task, lifecycle_task, retention_task):
             if task is not None:
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
@@ -159,6 +176,34 @@ async def _run_incident_lifecycle(service: IncidentService, stop: asyncio.Event)
             await asyncio.wait_for(stop.wait(), timeout=ALERT_LIFECYCLE_INTERVAL_SECONDS)
 
 
+async def _run_retention(
+    service: MaintenanceService, status_state: dict[str, object], stop: asyncio.Event
+) -> None:
+    while not stop.is_set():
+        status_state["last_run_at"] = datetime.now(UTC)
+        try:
+            report = await service.run()
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            status_state["last_error"] = str(error)
+            logger.exception("scheduled telemetry retention failed")
+            delay = RETENTION_RETRY_SECONDS
+        else:
+            status_state["last_success_at"] = datetime.now(UTC)
+            status_state["last_error"] = None
+            status_state["last_report"] = {
+                "created": len(report.created),
+                "dropped": len(report.dropped),
+                "skipped": len(report.skipped),
+                "health_events_deleted": report.health_events_deleted,
+                "incidents_deleted": report.incidents_deleted,
+            }
+            delay = RETENTION_INTERVAL_SECONDS
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=delay)
+
+
 def create_app(
     authenticator: Authenticator | None = None,
     throttle: LoginThrottle | None = None,
@@ -172,6 +217,7 @@ def create_app(
     tools: ToolService | None = None,
     target_service: TargetService | None = None,
     alert_service: AlertQueryService | None = None,
+    alert_config_service: AlertConfigService | None = None,
     diagnostics_service: PathDiagnosticsService | None = None,
     incident_service: IncidentService | None = None,
     target_runner: TargetProbeRunner | None = None,
@@ -207,6 +253,7 @@ def create_app(
             session_factory,
             diagnostics=resolved_diagnostics,
             hub=hub,
+            eval_interval_seconds=get_settings().evaluation_interval_seconds,
         )
 
     application.state.v2_runtime = v2_runtime
@@ -265,6 +312,11 @@ def create_app(
     application.state.alerts = (
         alert_service if alert_service is not None else AlertQueryService(session_factory)
     )
+    application.state.alert_config = (
+        alert_config_service
+        if alert_config_service is not None
+        else AlertConfigService(session_factory)
+    )
     resolved_incidents = (
         incident_service if incident_service is not None else IncidentService(session_factory)
     )
@@ -272,6 +324,13 @@ def create_app(
     application.state.alert_delivery = (
         alert_delivery if alert_delivery is not None else AlertDeliveryService(session_factory)
     )
+    application.state.maintenance = MaintenanceService(session_factory)
+    application.state.maintenance_status = {
+        "last_run_at": None,
+        "last_success_at": None,
+        "last_error": None,
+        "last_report": None,
+    }
     application.state.diagnostics = resolved_diagnostics
     application.state.updates = UpdateService()
 

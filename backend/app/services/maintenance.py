@@ -217,12 +217,12 @@ class MaintenanceService:
             return True
         rollups = await session.scalar(
             text(
-                "SELECT count(*) FROM probe_rollups_1m "
+                "SELECT COALESCE(sum(sent_count), 0) FROM probe_rollups_1m "
                 "WHERE bucket_start >= :start AND bucket_start < :end"
             ),
             {"start": day, "end": day + timedelta(days=1)},
         )
-        return bool(rollups)
+        return int(rollups or 0) >= int(count)
 
     async def _delete_rows(
         self,

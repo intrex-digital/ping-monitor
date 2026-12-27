@@ -53,3 +53,19 @@ def test_writer_queue_drops_the_oldest_when_full() -> None:
 
     assert len(writer) == 2
     assert writer.dropped == 1
+
+
+async def test_failed_shutdown_flush_remains_queued_and_is_observable() -> None:
+    writer = IngestionWriter(None, queue_capacity=2, batch_size=2)  # type: ignore[arg-type]
+    sample = IngestedSample(target_id=1, worker_id=1, ts=datetime.now(UTC), status=0)
+
+    async def fail_flush(_samples: object) -> None:
+        writer._stop.set()
+        raise RuntimeError("database unavailable")
+
+    writer.flush = fail_flush  # type: ignore[method-assign]
+    await writer._flush_with_retry([sample])
+
+    assert writer.failed_flushes == 1
+    assert writer.last_flush_error == "database unavailable"
+    assert len(writer) == 1

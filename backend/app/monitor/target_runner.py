@@ -82,6 +82,9 @@ class TargetProbeRunner:
         self._running = False
         self._eval_task: asyncio.Task[None] | None = None
         self._start_lock = asyncio.Lock()
+        self._last_evaluation_at: datetime | None = None
+        self._evaluation_duration_seconds = 0.0
+        self._evaluation_errors = 0
 
     @property
     def running(self) -> bool:
@@ -90,6 +93,25 @@ class TargetProbeRunner:
     @property
     def scheduled_targets(self) -> int:
         return len(self._scheduler)
+
+    def operational_status(
+        self,
+    ) -> dict[str, int | float | bool | datetime | str | None]:
+        return {
+            "running": self._running,
+            "scheduled_targets": self.scheduled_targets,
+            "due_probe_backlog": self._scheduler.due_after(0, now=time.monotonic()),
+            "probe_in_flight": 0 if self._worker is None else self._worker.in_flight,
+            "evaluation_interval_seconds": self._eval_interval,
+            "evaluation_duration_seconds": self._evaluation_duration_seconds,
+            "evaluation_errors": self._evaluation_errors,
+            "last_evaluation_at": self._last_evaluation_at,
+            "ingest_queue_depth": len(self._writer),
+            "ingest_dropped": self._writer.dropped,
+            "ingest_failed_flushes": self._writer.failed_flushes,
+            "ingest_last_success_at": self._writer.last_flush_success_at,
+            "ingest_last_error": self._writer.last_flush_error,
+        }
 
     def statuses(self) -> list[HostStatus]:
         """Current status snapshots for Console hosts linked to targets."""
@@ -279,6 +301,17 @@ class TargetProbeRunner:
             await asyncio.sleep(self._eval_interval)
 
     async def evaluate_once(self) -> None:
+        started = time.perf_counter()
+        try:
+            await self._evaluate_once()
+        except Exception:
+            self._evaluation_errors += 1
+            raise
+        finally:
+            self._evaluation_duration_seconds = time.perf_counter() - started
+            self._last_evaluation_at = datetime.now(UTC)
+
+    async def _evaluate_once(self) -> None:
         """Run alert rules and sync TargetState for targets without active alert rules."""
         now = datetime.now(UTC)
         async with session_scope(self._session_factory) as session:
@@ -343,9 +376,7 @@ class TargetProbeRunner:
             sent, received = self._totals.get(target.id, (0, 0))
             sent_10m, received_10m = totals.get(target.id, (0, 0))
             loss = (sent - received) / sent * 100 if sent else 0.0
-            loss_10m = (
-                (sent_10m - received_10m) / sent_10m * 100 if sent_10m else 0.0
-            )
+            loss_10m = (sent_10m - received_10m) / sent_10m * 100 if sent_10m else 0.0
             statuses.append(
                 HostStatus(
                     host_id=target.legacy_host_id,
@@ -389,34 +420,79 @@ class TargetProbeRunner:
             return
 
         since_10m = now - timedelta(minutes=10)
-        for target in targets:
-            samples = (
+        target_ids = [target.id for target in targets]
+        recent_rows = (
+            (
+                await session.execute(
+                    select(ProbeSample)
+                    .where(
+                        ProbeSample.target_id.in_(target_ids),
+                        ProbeSample.worker_id == self._worker_id,
+                        ProbeSample.ts >= since_10m,
+                    )
+                    .order_by(ProbeSample.target_id, ProbeSample.ts.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        samples_by_target: dict[int, list[ProbeSample]] = {}
+        for sample in recent_rows:
+            samples_by_target.setdefault(sample.target_id, []).append(sample)
+
+        missing_ids = set(target_ids) - samples_by_target.keys()
+        latest_by_target: dict[int, ProbeSample] = {}
+        if missing_ids:
+            ranked = (
+                select(
+                    ProbeSample.target_id.label("target_id"),
+                    ProbeSample.worker_id.label("worker_id"),
+                    ProbeSample.ts.label("ts"),
+                    func.row_number()
+                    .over(
+                        partition_by=(ProbeSample.target_id, ProbeSample.worker_id),
+                        order_by=ProbeSample.ts.desc(),
+                    )
+                    .label("sample_rank"),
+                )
+                .where(
+                    ProbeSample.target_id.in_(missing_ids),
+                    ProbeSample.worker_id == self._worker_id,
+                )
+                .subquery()
+            )
+            latest_rows = (
                 (
                     await session.execute(
                         select(ProbeSample)
-                        .where(
-                            ProbeSample.target_id == target.id,
-                            ProbeSample.worker_id == self._worker_id,
-                            ProbeSample.ts >= since_10m,
+                        .join(
+                            ranked,
+                            (ranked.c.target_id == ProbeSample.target_id)
+                            & (ranked.c.worker_id == ProbeSample.worker_id)
+                            & (ranked.c.ts == ProbeSample.ts),
                         )
-                        .order_by(ProbeSample.ts.asc())
+                        .where(ranked.c.sample_rank == 1)
                     )
                 )
                 .scalars()
                 .all()
             )
+            latest_by_target = {sample.target_id: sample for sample in latest_rows}
+
+        state_rows = (
+            await session.execute(
+                select(TargetState).where(
+                    TargetState.target_id.in_(target_ids),
+                    TargetState.worker_id == self._worker_id,
+                )
+            )
+        ).scalars().all()
+        states_by_target = {state.target_id: state for state in state_rows}
+
+        for target in targets:
+            samples = samples_by_target.get(target.id)
             if not samples:
-                latest_sample = (
-                    await session.execute(
-                        select(ProbeSample)
-                        .where(
-                            ProbeSample.target_id == target.id,
-                            ProbeSample.worker_id == self._worker_id,
-                        )
-                        .order_by(ProbeSample.ts.desc())
-                        .limit(1)
-                    )
-                ).scalar_one_or_none()
+                latest_sample = latest_by_target.get(target.id)
                 if latest_sample is None:
                     continue
                 samples = [latest_sample]
@@ -435,7 +511,7 @@ class TargetProbeRunner:
             else:
                 health = "degraded"
 
-            state = await session.get(TargetState, (target.id, self._worker_id))
+            state = states_by_target.get(target.id)
             previous = state.health_state if state is not None else "unknown"
             if state is None:
                 state = TargetState(
@@ -445,6 +521,7 @@ class TargetProbeRunner:
                     state_since=now,
                 )
                 session.add(state)
+                states_by_target[target.id] = state
             elif state.health_state != health:
                 state.health_state = health
                 state.state_since = now

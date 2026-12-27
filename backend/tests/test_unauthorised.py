@@ -136,6 +136,13 @@ class StubAlerts:
         return []
 
 
+class StubAlertConfig:
+    """The alert configuration service without a database."""
+
+    async def maintenance_windows(self) -> list[object]:
+        return []
+
+
 class StubAlertDelivery:
     """The alert delivery service without a database or external notification providers."""
 
@@ -188,6 +195,7 @@ def make_app() -> FastAPI:
         stats_service=StubStats(),  # type: ignore[arg-type]
         target_service=StubTargets(),  # type: ignore[arg-type]
         alert_service=StubAlerts(),  # type: ignore[arg-type]
+        alert_config_service=StubAlertConfig(),  # type: ignore[arg-type]
         alert_delivery=StubAlertDelivery(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
