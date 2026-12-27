@@ -2,7 +2,8 @@
 
 **Source:** `PingMonitor review and roadmap.md` dated 27 December 2026
 **Baseline:** PingMonitor 1.9.13, commit `f5272c3`
-**Status:** Phases 0–2 implementation complete; Phase 2 release validation remains pending.
+**Status:** Phases 0–3 implementation complete. Phase 4 is implemented locally; PostgreSQL migration
+and integration validation remain pending.
 
 ## 1. Objective
 
@@ -213,45 +214,51 @@ Acceptance criteria:
 
 **Goal:** expand device monitoring from reachability to application and certificate health.
 
-Tasks:
+**Implementation status:** Complete locally. The migration and database-backed incident/rollup paths
+still require validation against PostgreSQL.
 
-- Add HTTP(S) checks:
+Completed:
+
+- [x] Add HTTP(S) checks:
   - status code ranges;
   - DNS/TLS verification;
   - keyword present/absent checks;
   - response time;
   - redirects and size limits;
   - method/headers/body for authorized operators.
-- Add DNS answer checks:
+- [x] Add DNS answer checks:
   - record type;
   - expected answer;
   - expected resolver;
   - no-shell bounded DNS client.
-- Add SMTP checks:
+- [x] Add SMTP checks:
   - TCP and STARTTLS;
   - EHLO;
   - optional authentication;
   - no mail sending.
-- Add TLS certificate monitoring:
+- [x] Add TLS certificate monitoring:
   - expiry;
   - issuer;
   - subject/SAN;
   - chain validation;
   - warnings at 30, 14 and 7 days.
-- Add domain expiry monitoring:
+- [x] Add domain expiry monitoring:
   - RDAP/registrar source;
   - cached result;
   - explicit third-party egress policy.
-- Add scheduled and on-demand check execution.
-- Add service-check results to rollups and incidents.
+- [x] Add scheduled and on-demand check execution.
+- [x] Add service-check results to hourly rollups and the shared incident/outbox lifecycle.
 
-Acceptance criteria:
+Acceptance criteria verified locally:
 
-- HTTP/DNS/SMTP/TLS/domain checks support independent target configuration.
-- Unsafe or unbounded redirect/body/response behavior is rejected or capped.
-- Default egress remains off.
-- Certificate and domain alerts fire at 30, 14 and 7 days.
-- Service failures share the same incident lifecycle and alert channels.
+- [x] HTTP/DNS/SMTP/TLS/domain checks support independent target configuration.
+- [x] Unsafe or unbounded redirect/body/response behavior is rejected or capped.
+- [x] Default egress remains off.
+- [x] Certificate and domain alerts escalate at 30, 14 and 7 days.
+- [x] Service failures use the shared incident lifecycle and alert channels.
+
+Pending validation: apply migration `0010` and run its PostgreSQL integration tests on a configured
+database. Hermetic tests use local protocol fixtures and do not make public network requests.
 
 ### Phase 5 — Groups, Sites, SLA and Reports
 

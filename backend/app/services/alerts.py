@@ -25,7 +25,15 @@ class AlertQueryService:
 
     async def rules(self) -> list[AlertRule]:
         async with session_scope(self._session_factory) as session:
-            return list((await session.execute(select(AlertRule).order_by(AlertRule.id))).scalars())
+            return list(
+                (
+                    await session.execute(
+                        select(AlertRule)
+                        .where(~AlertRule.name.like("service-check:%"))
+                        .order_by(AlertRule.id)
+                    )
+                ).scalars()
+            )
 
     async def incidents(
         self,

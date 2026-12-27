@@ -143,6 +143,27 @@ class StubAlertConfig:
         return []
 
 
+class StubServiceChecks:
+    """The service-check service without a database or network activity."""
+
+    async def list_checks(self, _target_id: int | None = None) -> list[object]:
+        return []
+
+    async def results(self, check_id: int, *, limit: int = 100) -> list[object]:
+        _ = check_id, limit
+        return []
+
+    async def rollups(self, check_id: int, *, hours: int = 24) -> list[object]:
+        _ = check_id, hours
+        return []
+
+    async def delete(self, check_id: int) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(check_id))
+
+    async def run(self, check_id: int) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(check_id))
+
+
 class StubAlertDelivery:
     """The alert delivery service without a database or external notification providers."""
 
@@ -196,6 +217,7 @@ def make_app() -> FastAPI:
         target_service=StubTargets(),  # type: ignore[arg-type]
         alert_service=StubAlerts(),  # type: ignore[arg-type]
         alert_config_service=StubAlertConfig(),  # type: ignore[arg-type]
+        service_check_service=StubServiceChecks(),  # type: ignore[arg-type]
         alert_delivery=StubAlertDelivery(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )

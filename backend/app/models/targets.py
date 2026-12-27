@@ -232,6 +232,93 @@ class TargetDependency(Base):
     )
 
 
+class ServiceCheck(Base):
+    """An application-layer check with configuration independent of its reachability probe."""
+
+    __tablename__ = "service_checks"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('http','dns','smtp','tls','domain')",
+            name="kind",
+        ),
+        CheckConstraint("interval_seconds BETWEEN 30 AND 86400", name="interval"),
+        Index("ix_service_checks_due", "enabled", "next_run_at"),
+        Index("ix_service_checks_target", "target_id", "id"),
+        PrimaryKeyConstraint("id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    target_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    config_json: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    interval_seconds: Mapped[int] = mapped_column(Integer, server_default="300", nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+
+
+class ServiceCheckResult(Base):
+    """A bounded result record for one scheduled or on-demand service check."""
+
+    __tablename__ = "service_check_results"
+    __table_args__ = (
+        CheckConstraint("duration_ms >= 0", name="duration"),
+        Index("ix_service_check_results_checked_at", "checked_at"),
+        Index("ix_service_check_results_check_at", "check_id", "checked_at"),
+        Index("ix_service_check_results_target_at", "target_id", "checked_at"),
+        PrimaryKeyConstraint("id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    check_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("service_checks.id", ondelete="CASCADE"), nullable=False
+    )
+    target_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
+    )
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    details_json: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    error_detail: Mapped[str | None] = mapped_column(String(1000))
+
+
+class ServiceCheckRollup(Base):
+    """Hourly service-check result and latency aggregates."""
+
+    __tablename__ = "service_check_rollups"
+    __table_args__ = (
+        CheckConstraint("sent_count >= 0", name="sent"),
+        CheckConstraint("ok_count >= 0 AND ok_count <= sent_count", name="ok"),
+        CheckConstraint("total_duration_ms >= 0 AND max_duration_ms >= 0", name="duration"),
+        Index("ix_service_check_rollups_bucket_start", "bucket_start"),
+        Index("ix_service_check_rollups_target_bucket", "target_id", "bucket_start"),
+        PrimaryKeyConstraint("check_id", "bucket_start"),
+    )
+
+    check_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("service_checks.id", ondelete="CASCADE"), nullable=False
+    )
+    target_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False
+    )
+    bucket_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    sent_count: Mapped[int] = mapped_column(BigInteger, server_default="0", nullable=False)
+    ok_count: Mapped[int] = mapped_column(BigInteger, server_default="0", nullable=False)
+    total_duration_ms: Mapped[int] = mapped_column(BigInteger, server_default="0", nullable=False)
+    max_duration_ms: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+
+
 class TargetBaseline(Base):
     """The seven-day median used by the latency rule."""
 

@@ -184,7 +184,7 @@ when those tasks are implemented, with attribution.
   7-day chart covers the whole window rather than the newest few minutes.
 - Times are stored in UTC and shown in local time.
 
-### Planned version 2 tables
+### Version 2 tables
 
 | Table | Contents | Retention |
 |---|---|---|
@@ -198,9 +198,13 @@ when those tasks are implemented, with attribution.
 | `alert_rules`, `alert_rule_states` | Rule definitions and trigger/clear timers | Until removed / current |
 | `alert_incidents` | Firing and resolved incidents | 2 years |
 | `notification_outbox` (0007) | Auditable notification payloads, channels and status | 90 days |
-| `alert_incidents` lifecycle fields (0007) | Dedup/group/ack/escalation/recovery state | 2 years || `maintenance_windows`, `target_dependencies` | Noise control | Until removed |
+| `alert_incidents` lifecycle fields (0007) | Dedup/group/ack/escalation/recovery state | 2 years |
+| `maintenance_windows`, `target_dependencies` | Noise control | Until removed |
 | `target_baselines` | 7-day median used by latency rules | Current |
 | `probe_leases` | Duplicate-probe prevention | Expired rows pruned |
+| `service_checks` | Per-target HTTP, DNS, SMTP, TLS and domain-check configuration | Until removed |
+| `service_check_results` | Scheduled/on-demand check outcomes and bounded details | 90 days |
+| `service_check_rollups` | Hourly service-check counts and duration aggregates | 90 days |
 
 ### Planned path diagnostics
 
@@ -238,16 +242,19 @@ in the design document.
 | `POST /api/settings/password` | Change the administrator password |
 | `GET /api/monitoring/status`, `POST /start`, `/stop` | Inspect and toggle the background monitor engine |
 | `WS /api/live` | Live status and tool output |
+| `GET /api/health` | Session-protected API liveness |
+| `GET /api/operational` | Session-protected probe, ingestion, service-check and retention metrics |
+| `/api/service-checks` | Authenticated service-check configuration, execution, results and rollups |
+| `GET /healthz` | Loopback-only readiness: database and engine |
 
 The version 2 API adds `/api/targets`, `/api/targets/{id}/samples`, `/api/targets/{id}/series`,
 alert rule CRUD/copy/test, maintenance-window CRUD and cycle-safe dependency operations under
-`/api/alerts`, plus `/api/alerts/incidents`; `/api/hosts` remains a compatibility surface. Path
-diagnostics add `/api/diagnostics/*` and target trace history; the existing `/api/tools/*` endpoints
-remain the simple interactive tools. See `PROBE-TELEMETRY-AND-ALERTING.md` and
-`PATH-DIAGNOSTICS.md`.
-| `GET /api/health` | Session-protected API liveness |
-| `GET /api/operational` | Session-protected probe, ingestion and retention metrics |
-| `GET /healthz` | Loopback-only readiness: database and engine |
+`/api/alerts`, plus `/api/alerts/incidents`. Service checks use `/api/service-checks` for
+configuration, history, hourly rollups and on-demand runs; scheduled checks run in a bounded worker.
+Service failures and expiry warnings create shared alert incidents and notification-outbox entries.
+`/api/hosts` remains a compatibility surface. Path diagnostics add `/api/diagnostics/*` and target
+trace history; the existing `/api/tools/*` endpoints remain the simple interactive tools. See
+`PROBE-TELEMETRY-AND-ALERTING.md` and `PATH-DIAGNOSTICS.md`.
 
 ## HTTP edge
 
@@ -299,6 +306,13 @@ it.
   source address under the `pingmonitor.audit` logger. Secrets are never recorded.
 - The database password is encrypted with Windows DPAPI, the configuration folder is restricted to
   administrators and the service account, and no plaintext password file is left behind.
+- External service checks remain disabled unless `PINGMONITOR_EXTERNAL_LOOKUPS=1`; domain registration
+  checks additionally require `PINGMONITOR_RDAP_LOOKUPS=1`. Private/loopback IP targets can be checked
+  without enabling public egress. HTTP response size, redirects, timeout, headers and request body are
+  bounded; cross-origin redirects do not forward authorization or cookie headers. HTTP credentials and
+  SMTP passwords use environment-variable references, not plaintext values in the database.
+- SMTP checks establish the connection, issue EHLO, optionally negotiate STARTTLS/authenticate, and
+  never send mail. TLS checks verify the certificate chain and hostname by default.
 - The service log rotates at 10 MB with five files kept.
 - The web UI uses plain HTTP in version 1, so use it only on a trusted network. HTTPS should follow
   (ADR-010).

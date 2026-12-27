@@ -62,6 +62,7 @@ class AlertConfigService:
 
     async def create_rule(self, payload: AlertRuleWrite) -> AlertRule:
         values = _rule_values(payload)
+        _reject_service_check_rule_name(str(values["name"]))
         async with session_scope(self._session_factory) as session:
             rule = AlertRule(**values)
             session.add(rule)
@@ -74,6 +75,7 @@ class AlertConfigService:
             rule = await session.get(AlertRule, rule_id)
             if rule is None:
                 raise AlertConfigNotFoundError(f"alert rule {rule_id} does not exist")
+            _reject_system_rule(rule)
             merged = {
                 "name": rule.name,
                 "metric": rule.metric,
@@ -94,6 +96,7 @@ class AlertConfigService:
                 validated = AlertRuleWrite.model_validate(merged)
             except ValidationError as error:
                 raise AlertConfigInvalidError(str(error)) from error
+            _reject_service_check_rule_name(validated.name)
             values = _rule_values(validated)
             for key, value in values.items():
                 setattr(rule, key, value)
@@ -107,11 +110,13 @@ class AlertConfigService:
             rule = await session.get(AlertRule, rule_id)
             if rule is None:
                 raise AlertConfigNotFoundError(f"alert rule {rule_id} does not exist")
+            _reject_system_rule(rule)
             chosen_name = (
                 name.strip() if name is not None else await _available_copy_name(session, rule.name)
             )
             if not chosen_name:
                 raise AlertConfigInvalidError("Enter a name for the copied rule")
+            _reject_service_check_rule_name(chosen_name)
             copy = AlertRule(
                 name=chosen_name,
                 metric=rule.metric,
@@ -135,6 +140,7 @@ class AlertConfigService:
             rule = await session.get(AlertRule, rule_id)
             if rule is None:
                 raise AlertConfigNotFoundError(f"alert rule {rule_id} does not exist")
+            _reject_system_rule(rule)
             incident_count = int(
                 await session.scalar(
                     select(func.count())
@@ -154,6 +160,7 @@ class AlertConfigService:
             rule = await session.get(AlertRule, rule_id)
             if rule is None:
                 raise AlertConfigNotFoundError(f"alert rule {rule_id} does not exist")
+            _reject_system_rule(rule)
             target = await session.get(Target, target_id)
             if target is None:
                 raise AlertConfigNotFoundError(f"target {target_id} does not exist")
@@ -341,6 +348,16 @@ class AlertConfigService:
             )
             if removed_target_id is None:
                 raise AlertConfigNotFoundError("That dependency does not exist")
+
+
+def _reject_service_check_rule_name(name: str) -> None:
+    if name.startswith("service-check:"):
+        raise AlertConfigInvalidError("that alert rule name is reserved for service checks")
+
+
+def _reject_system_rule(rule: AlertRule) -> None:
+    if rule.name.startswith("service-check:"):
+        raise AlertConfigNotFoundError("alert rule does not exist")
 
 
 def _rule_values(payload: AlertRuleWrite) -> dict[str, object]:

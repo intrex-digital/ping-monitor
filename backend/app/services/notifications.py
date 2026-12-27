@@ -21,12 +21,22 @@ def incident_payload(
     value: float | None,
     threshold: float,
 ) -> dict[str, Any]:
-    return {
-        "title": f"[{rule.severity}] {incident.state}: {target.name} - {rule.name}",
-        "message": (
+    rule_name = rule.name
+    if rule.metric == "service_check_failure":
+        name_parts = rule.name.split(":", maxsplit=2)
+        if len(name_parts) == 3 and name_parts[2]:
+            rule_name = name_parts[2]
+    message = (
+        f"{target.host_or_ip}: {rule.description or rule.name}"
+        if rule.metric == "service_check_failure"
+        else (
             f"{target.host_or_ip}: {rule.metric} is {value!s}; "
             f"threshold {rule.operator} {threshold:g}."
-        ),
+        )
+    )
+    return {
+        "title": f"[{rule.severity}] {incident.state}: {target.name} - {rule_name}",
+        "message": message,
         "incident": {
             "id": incident.id,
             "dedup_key": incident.dedup_key,

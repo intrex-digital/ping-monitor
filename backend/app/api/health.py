@@ -38,11 +38,16 @@ async def read_health() -> HealthResponse:
 @router.get("/operational", summary="Report monitor and retention status")
 async def read_operational(request: Request) -> dict[str, object]:
     target_runner = getattr(request.app.state, "target_runner", None)
+    service_check_runner = getattr(request.app.state, "service_check_runner", None)
     maintenance = getattr(request.app.state, "maintenance_status", None)
     status_reader = getattr(target_runner, "operational_status", None)
+    service_status_reader = getattr(service_check_runner, "operational_status", None)
     probe = status_reader() if callable(status_reader) else {"running": False, "available": False}
     return {
         "probe": probe,
+        "service_checks": service_status_reader()
+        if callable(service_status_reader)
+        else {"running": False, "available": False},
         "retention": maintenance
         if isinstance(maintenance, dict)
         else {"last_error": "Retention service is not configured"},

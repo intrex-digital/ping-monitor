@@ -10,6 +10,7 @@ import {
 
 import { Badge, Card } from '@/components'
 import { useIncidents } from '@/features/alerts/useAlerts'
+import { ServiceChecksPanel } from '@/features/targets/ServiceChecksPanel'
 import { useTargetSamples, useTargetSeries } from '@/features/targets/useTargets'
 import type { StatisticsRange } from '@/types/monitoring'
 import type { TargetSummary } from '@/types/target'
@@ -212,6 +213,8 @@ export function TargetDetailPanel({
           </div>
         ) : null}
       </Card>
+
+      <ServiceChecksPanel targetId={target.id} host={target.host_or_ip} />
     </div>
   )
 }

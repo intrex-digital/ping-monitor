@@ -30,6 +30,7 @@ from app.api.health import router as health_router
 from app.api.hosts import router as hosts_router
 from app.api.live import router as live_router
 from app.api.monitoring import router as monitoring_router
+from app.api.service_checks import router as service_checks_router
 from app.api.targets import router as targets_router
 from app.api.targets import workers_router
 from app.api.tools import router as tools_router
@@ -53,6 +54,7 @@ from app.services.importing import HostImportService
 from app.services.incidents import IncidentService
 from app.services.maintenance import MaintenanceService
 from app.services.retirement import V2_RUNTIME_FLAG
+from app.services.service_checks import ServiceCheckRunner, ServiceCheckService
 from app.services.settings import SettingsService
 from app.services.stats import StatsService
 from app.services.targets import TargetService
@@ -93,11 +95,16 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     delivery_task: asyncio.Task[None] | None = None
     lifecycle_task: asyncio.Task[None] | None = None
     retention_task: asyncio.Task[None] | None = None
+    service_check_runner: ServiceCheckRunner | None = getattr(
+        application.state, "service_check_runner", None
+    )
     try:
         if not v2_runtime:
             await runner.start()
         if target_runner is not None:
             await target_runner.start()
+        if service_check_runner is not None:
+            await service_check_runner.start()
         delivery_service: AlertDeliveryService | None = getattr(
             application.state, "alert_delivery", None
         )
@@ -120,7 +127,12 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         )
         if maintenance_service is not None and maintenance_status is not None:
             retention_task = asyncio.create_task(
-                _run_retention(maintenance_service, maintenance_status, background_stop),
+                _run_retention(
+                    maintenance_service,
+                    maintenance_status,
+                    background_stop,
+                    getattr(application.state, "service_checks", None),
+                ),
                 name="telemetry-retention",
             )
 
@@ -157,6 +169,8 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                     await task
         if target_runner is not None:
             await target_runner.stop()
+        if service_check_runner is not None:
+            await service_check_runner.stop()
         diagnostics = getattr(application.state, "diagnostics", None)
         if diagnostics is not None:
             await diagnostics.stop()
@@ -177,12 +191,20 @@ async def _run_incident_lifecycle(service: IncidentService, stop: asyncio.Event)
 
 
 async def _run_retention(
-    service: MaintenanceService, status_state: dict[str, object], stop: asyncio.Event
+    service: MaintenanceService,
+    status_state: dict[str, object],
+    stop: asyncio.Event,
+    service_check_service: ServiceCheckService | None = None,
 ) -> None:
     while not stop.is_set():
         status_state["last_run_at"] = datetime.now(UTC)
         try:
             report = await service.run()
+            service_check_results_deleted, service_check_rollups_deleted = (
+                (0, 0)
+                if service_check_service is None
+                else await service_check_service.delete_expired_data()
+            )
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -198,6 +220,8 @@ async def _run_retention(
                 "skipped": len(report.skipped),
                 "health_events_deleted": report.health_events_deleted,
                 "incidents_deleted": report.incidents_deleted,
+                "service_check_results_deleted": service_check_results_deleted,
+                "service_check_rollups_deleted": service_check_rollups_deleted,
             }
             delay = RETENTION_INTERVAL_SECONDS
         with contextlib.suppress(TimeoutError):
@@ -222,6 +246,7 @@ def create_app(
     incident_service: IncidentService | None = None,
     target_runner: TargetProbeRunner | None = None,
     alert_delivery: AlertDeliveryService | None = None,
+    service_check_service: ServiceCheckService | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -263,6 +288,13 @@ def create_app(
     application.state.throttle = throttle if throttle is not None else LoginThrottle()
     application.state.runner = resolved_runner
     application.state.target_runner = resolved_target_runner
+    resolved_service_checks = (
+        service_check_service
+        if service_check_service is not None
+        else ServiceCheckService(session_factory)
+    )
+    application.state.service_checks = resolved_service_checks
+    application.state.service_check_runner = ServiceCheckRunner(resolved_service_checks)
     application.state.live = hub
     resolved_tools = (
         tools if tools is not None else ToolService(IcmpPinger(), hub=hub, resolver=DnsCache())
@@ -346,6 +378,7 @@ def create_app(
     )
     application.include_router(hosts_router, prefix=API_PREFIX)
     application.include_router(targets_router, prefix=API_PREFIX)
+    application.include_router(service_checks_router, prefix=API_PREFIX)
     application.include_router(workers_router, prefix=API_PREFIX)
     application.include_router(alerts_router, prefix=API_PREFIX)
     application.include_router(diagnostics_router, prefix=API_PREFIX)

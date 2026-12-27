@@ -37,7 +37,7 @@ class AlertRule(Base):
     __table_args__ = (
         CheckConstraint(
             "metric IN ('consecutive_timeouts','loss_pct','rtt_p95_us','jitter_us',"
-            "'flap_count_1h')",
+            "'flap_count_1h','service_check_failure')",
             name="metric",
         ),
         CheckConstraint("operator IN ('gt','gte','lt','lte')", name="operator"),
