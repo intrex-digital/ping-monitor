@@ -133,9 +133,11 @@ All buttons have hover, focus, disabled and loading states.
 
 ## Layout
 
-- One full-width top bar on every page: the **PulseMonitor** brand, then either the section links
-  (Public, Console, Targets, Alerts, Logs, Docs, Settings, Tools) plus the theme control, Live
-  indicator/account/Sign out, or - on the public page - the theme control and **Go to Console**.
+- One full-width top bar on every page. Signed-in navigation is grouped into **Overview**, **Monitor**,
+  **Manage**, **System** and **Tools & help** menus, with the active destination highlighted. Menus
+  open on click/tap, close on outside click or Escape, and remain keyboard accessible. Narrow screens
+  use one expandable, categorized navigation panel. Theme, monitoring status and sign out stay in the
+  utility area; the public page keeps the theme control and **Go to Console**.
 - The console is a single page: Add/Edit host, Import, host detail and the confirmations are dialogs;
   Settings and Tools are pages; Export downloads a file. Only Logs, Settings and Tools are separate
   routes.
@@ -176,7 +178,7 @@ reusing `ToolResults`, with loading, empty, partial and error states like the ex
 ## UX Requirements
 
 ### Responsive
-- **Under 768px:** the top bar wraps, and table rows become cards.
+- **Under 768px:** the top bar uses a grouped menu, and table rows become cards.
 - **768 to 1199px:** the monitoring table scrolls horizontally when it cannot fit.
 - **1200px and above:** the full grid fits the available width; the shell has no fixed sidebar.
 

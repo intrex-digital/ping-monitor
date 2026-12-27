@@ -2,22 +2,26 @@ import {
   Activity,
   Bell,
   BookOpen,
+  ChevronDown,
   Eye,
   FileText,
   FolderTree,
   LayoutDashboard,
   LogOut,
+  Menu,
   Network,
   Power,
   Settings,
+  ShieldCheck,
   Target as TargetIcon,
   Wrench,
   Users,
-  ShieldCheck,
+  X,
 } from 'lucide-react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import type { LucideIcon } from 'lucide-react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { useLiveConnected } from '@/features/live/useLiveStatus'
 import { ThemeToggle } from '@/features/theme/ThemeToggle'
@@ -27,32 +31,70 @@ import { fetchMonitoringStatus, startMonitoring, stopMonitoring } from '@/servic
 interface Destination {
   to: string
   label: string
-  icon: typeof Eye
+  icon: LucideIcon
   end?: boolean
 }
 
-/** The signed-in bar lists every section, so a person can move anywhere from anywhere. */
-const DESTINATIONS: Destination[] = [
-  { to: '/', label: 'Public', icon: Eye, end: true },
-  { to: '/console', label: 'Console', icon: LayoutDashboard },
-  { to: '/targets', label: 'Targets', icon: TargetIcon },
-  { to: '/inventory', label: 'Groups & sites', icon: FolderTree },
-  { to: '/alerts', label: 'Alerts', icon: Bell },
-  { to: '/reports', label: 'Reports', icon: FileText },
-  { to: '/logs', label: 'Logs', icon: Activity },
-  { to: '/observability', label: 'Observability', icon: Activity },
-  { to: '/configuration', label: 'Configuration', icon: Wrench },
-  { to: '/topology', label: 'Topology', icon: Network },
-  { to: '/automation', label: 'Automation', icon: Settings },
-  { to: '/users', label: 'Users', icon: Users },
-  { to: '/hardening', label: 'Hardening', icon: ShieldCheck },
-  { to: '/docs', label: 'Docs', icon: BookOpen },
-  { to: '/settings', label: 'Settings', icon: Settings },
-  { to: '/tools', label: 'Tools', icon: Wrench },
-]
+interface NavigationGroup {
+  id: string
+  label: string
+  icon: LucideIcon
+  destinations: Destination[]
+}
 
-const LINK =
-  'inline-flex h-9 items-center gap-1.5 rounded-control px-2.5 text-body hover:bg-background'
+const NAVIGATION_GROUPS: NavigationGroup[] = [
+  {
+    id: 'overview',
+    label: 'Overview',
+    icon: LayoutDashboard,
+    destinations: [
+      { to: '/', label: 'Public status', icon: Eye, end: true },
+      { to: '/console', label: 'Console', icon: LayoutDashboard },
+    ],
+  },
+  {
+    id: 'monitor',
+    label: 'Monitor',
+    icon: Activity,
+    destinations: [
+      { to: '/targets', label: 'Targets', icon: TargetIcon },
+      { to: '/inventory', label: 'Groups & sites', icon: FolderTree },
+      { to: '/alerts', label: 'Alerts', icon: Bell },
+      { to: '/reports', label: 'Reports', icon: FileText },
+      { to: '/logs', label: 'Logs', icon: Activity },
+      { to: '/observability', label: 'Observability', icon: Activity },
+    ],
+  },
+  {
+    id: 'manage',
+    label: 'Manage',
+    icon: Wrench,
+    destinations: [
+      { to: '/configuration', label: 'Configuration', icon: Wrench },
+      { to: '/topology', label: 'Topology', icon: Network },
+      { to: '/automation', label: 'Automation', icon: Settings },
+    ],
+  },
+  {
+    id: 'system',
+    label: 'System',
+    icon: Settings,
+    destinations: [
+      { to: '/users', label: 'Users', icon: Users },
+      { to: '/hardening', label: 'Hardening', icon: ShieldCheck },
+      { to: '/settings', label: 'Settings', icon: Settings },
+    ],
+  },
+  {
+    id: 'resources',
+    label: 'Tools & help',
+    icon: BookOpen,
+    destinations: [
+      { to: '/tools', label: 'Tools', icon: Wrench },
+      { to: '/docs', label: 'Docs', icon: BookOpen },
+    ],
+  },
+]
 
 interface FrameProps {
   home: string
@@ -60,49 +102,227 @@ interface FrameProps {
   sections?: boolean
 }
 
+function isDestinationActive(pathname: string, destination: Destination) {
+  if (destination.end) return pathname === destination.to
+  return pathname === destination.to || pathname.startsWith(`${destination.to}/`)
+}
+
+function DestinationLink({
+  destination,
+  onNavigate,
+}: {
+  destination: Destination
+  onNavigate: () => void
+}) {
+  const Icon = destination.icon
+
+  return (
+    <NavLink
+      to={destination.to}
+      end={destination.end}
+      onClick={onNavigate}
+      className={({ isActive }) =>
+        `group flex min-h-10 min-w-0 items-center gap-2.5 rounded-control px-3 py-2 text-body transition-colors ${
+          isActive ? 'bg-background font-medium text-primary' : 'text-ink hover:bg-background'
+        }`
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <Icon
+            aria-hidden="true"
+            className={`size-4 shrink-0 ${isActive ? 'text-primary' : 'text-accent'}`}
+          />
+          <span className="truncate">{destination.label}</span>
+        </>
+      )}
+    </NavLink>
+  )
+}
+
 /**
- * The shared header. The brand is the page identity; there is no second page name beside it. The
- * signed-in variant adds the section links, the public variant keeps only its one action.
+ * The shared header keeps the section links in a small set of interactive groups. Narrow screens
+ * use a single expandable navigation panel instead of wrapping every destination into more rows.
  */
 function TopBarFrame({ home, right, sections = false }: FrameProps) {
+  const [openGroup, setOpenGroup] = useState<string | null>(null)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const mobileButtonRef = useRef<HTMLButtonElement>(null)
+  const groupButtonRefs = useRef(new Map<string, HTMLButtonElement>())
+  const navigationId = useId()
+  const location = useLocation()
+
+  useEffect(() => {
+    if (!openGroup && !mobileOpen) return
+
+    function closeOnOutsidePointer(event: PointerEvent) {
+      if (!(event.target instanceof Element) || !event.target.closest('[data-navigation-menu]')) {
+        setOpenGroup(null)
+        setMobileOpen(false)
+      }
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      if (openGroup) groupButtonRefs.current.get(openGroup)?.focus()
+      else mobileButtonRef.current?.focus()
+      setOpenGroup(null)
+      setMobileOpen(false)
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [mobileOpen, openGroup])
+
+  function closeMenus() {
+    setOpenGroup(null)
+    setMobileOpen(false)
+  }
+
   return (
-    <header className="border-b border-border bg-surface">
-      <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
-        <Link to={home} className="text-page-title font-semibold text-primary">
+    <header className="relative z-30 border-b border-border bg-surface">
+      <div className="relative mx-auto flex w-full max-w-[1600px] flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4">
+        <Link to={home} className="shrink-0 text-page-title font-semibold text-primary">
           PulseMonitor
         </Link>
 
         {sections ? (
           <nav
-            aria-label="Sections"
-            className="order-3 flex w-full flex-wrap gap-0.5 sm:order-none sm:w-auto"
+            aria-label="Primary navigation"
+            data-navigation-menu
+            className="hidden min-w-0 flex-1 items-center gap-1 xl:flex"
           >
-            {DESTINATIONS.map((destination) => (
-              <NavLink
-                key={destination.to}
-                to={destination.to}
-                end={destination.end}
-                className={({ isActive }) =>
-                  `${LINK} ${isActive ? 'bg-background font-medium text-primary' : 'text-ink'}`
-                }
-              >
-                <destination.icon aria-hidden="true" className="size-[18px] text-accent" />
-                {destination.label}
-              </NavLink>
-            ))}
+            {NAVIGATION_GROUPS.map((group) => {
+              const GroupIcon = group.icon
+              const isOpen = openGroup === group.id
+              const isActive = group.destinations.some((destination) =>
+                isDestinationActive(location.pathname, destination),
+              )
+              const menuId = `${navigationId}-${group.id}-menu`
+
+              return (
+                <div key={group.id} className="relative">
+                  <button
+                    ref={(node) => {
+                      if (node) groupButtonRefs.current.set(group.id, node)
+                      else groupButtonRefs.current.delete(group.id)
+                    }}
+                    type="button"
+                    aria-haspopup="true"
+                    aria-expanded={isOpen}
+                    aria-controls={menuId}
+                    data-active={isActive || undefined}
+                    onClick={() => {
+                      setMobileOpen(false)
+                      setOpenGroup((current) => (current === group.id ? null : group.id))
+                    }}
+                    className={`inline-flex h-10 items-center gap-2 rounded-control border border-transparent px-3 text-body font-medium transition-colors hover:border-border hover:bg-background ${
+                      isActive || isOpen ? 'bg-background text-primary' : 'text-ink'
+                    }`}
+                  >
+                    <GroupIcon aria-hidden="true" className="size-4 text-accent" />
+                    <span>{group.label}</span>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`size-4 text-muted transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+
+                  <div
+                    id={menuId}
+                    hidden={!isOpen}
+                    className={`absolute left-0 top-full z-50 mt-2 w-64 rounded-control border border-border bg-surface p-2 ${
+                      group.destinations.length > 4 ? 'sm:w-[30rem]' : ''
+                    }`}
+                  >
+                    <p className="px-3 pb-2 pt-1 text-label font-medium uppercase tracking-wide text-muted">
+                      {group.label}
+                    </p>
+                    <ul
+                      className={`grid gap-1 ${
+                        group.destinations.length > 4 ? 'grid-cols-2' : 'grid-cols-1'
+                      }`}
+                    >
+                      {group.destinations.map((destination) => (
+                        <li key={destination.to}>
+                          <DestinationLink destination={destination} onNavigate={closeMenus} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )
+            })}
           </nav>
         ) : null}
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <ThemeToggle />
           {right}
+          {sections ? (
+            <button
+              ref={mobileButtonRef}
+              data-navigation-menu
+              type="button"
+              className="inline-flex h-9 items-center gap-2 rounded-control border border-border px-2.5 text-body font-medium text-ink hover:bg-background xl:hidden"
+              aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileOpen}
+              aria-controls={`${navigationId}-mobile`}
+              onClick={() => {
+                setOpenGroup(null)
+                setMobileOpen((current) => !current)
+              }}
+            >
+              {mobileOpen ? (
+                <X aria-hidden="true" className="size-4" />
+              ) : (
+                <Menu aria-hidden="true" className="size-4" />
+              )}
+              <span className="hidden sm:inline">{mobileOpen ? 'Close' : 'Menu'}</span>
+            </button>
+          ) : null}
         </div>
+
+        {sections ? (
+          <nav
+            id={`${navigationId}-mobile`}
+            aria-label="Mobile navigation"
+            data-navigation-menu
+            hidden={!mobileOpen}
+            className="absolute left-3 right-3 top-full z-50 mt-2 rounded-control border border-border bg-surface p-3 sm:left-4 sm:right-4 xl:hidden"
+          >
+            <div className="grid max-h-[min(70vh,40rem)] grid-cols-1 gap-4 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
+              {NAVIGATION_GROUPS.map((group) => (
+                <section key={group.id} aria-labelledby={`${navigationId}-${group.id}-heading`}>
+                  <h2
+                    id={`${navigationId}-${group.id}-heading`}
+                    className="px-3 pb-1 text-label font-medium uppercase tracking-wide text-muted"
+                  >
+                    {group.label}
+                  </h2>
+                  <ul className="grid gap-1">
+                    {group.destinations.map((destination) => (
+                      <li key={destination.to}>
+                        <DestinationLink destination={destination} onNavigate={closeMenus} />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          </nav>
+        ) : null}
       </div>
     </header>
   )
 }
 
-/** The signed-in header: section links, service toggle, theme and sign out. */
+/** The signed-in header: grouped navigation, service status, theme and sign out. */
 export function AdminTopBar() {
   const isConnected = useLiveConnected()
   const queryClient = useQueryClient()
@@ -159,14 +379,17 @@ export function AdminTopBar() {
         <>
           <button
             type="button"
-            className="inline-flex h-9 items-center gap-1.5 rounded-control border border-border px-2.5 text-label font-medium text-ink hover:bg-background disabled:opacity-60"
+            className="inline-flex h-9 min-w-10 items-center justify-center gap-1.5 rounded-control border border-border px-2.5 text-label font-medium text-ink hover:bg-background disabled:opacity-60"
             onClick={() => toggleService.mutate(!isServiceOn)}
             disabled={toggleService.isPending}
             aria-pressed={isServiceOn}
+            aria-label={label}
             title={title}
           >
             <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dotClass}`} />
-            <span>{label}</span>
+            <span aria-hidden="true" className="hidden sm:inline">
+              {label}
+            </span>
             <Power aria-hidden="true" className="size-3.5 text-muted" />
           </button>
           <button
@@ -174,9 +397,9 @@ export function AdminTopBar() {
             className="inline-flex size-9 items-center justify-center rounded-control text-ink hover:bg-background"
             onClick={handleSignOut}
             title="Sign out"
+            aria-label="Sign out"
           >
             <LogOut aria-hidden="true" className="size-[18px]" />
-            <span className="sr-only">Sign out</span>
           </button>
         </>
       }

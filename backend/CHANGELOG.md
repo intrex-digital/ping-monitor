@@ -2,6 +2,12 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.3] - 2026-12-28
+
+### Improved
+- **Navigation**: Grouped signed-in destinations into responsive, keyboard-accessible menus with
+  active-route highlighting and outside-click/Escape dismissal.
+
 ## [2.0.2] - 2026-12-27
 
 ### Fixed

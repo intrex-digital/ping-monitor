@@ -24,11 +24,11 @@ vi.mock('@/features/auth/useSession', () => ({
 }))
 vi.mock('@/services/auth', () => ({ logout: vi.fn() }))
 
-function renderTopBar() {
+function renderTopBar(initialEntry = '/console') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <AdminTopBar />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -95,5 +95,87 @@ describe('AdminTopBar', () => {
 
     const toggle = await screen.findByRole('button', { name: 'Offline' })
     expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('organizes destinations into expandable groups and marks the current destination', async () => {
+    fetchMonitoringStatusMock.mockResolvedValue({
+      running: true,
+      state: 'running',
+      hosts: 1,
+      last_error: null,
+    })
+
+    renderTopBar('/targets')
+
+    const monitorMenu = screen.getByRole('button', { name: 'Monitor' })
+    expect(monitorMenu).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('link', { name: 'Targets' })).not.toBeInTheDocument()
+
+    await userEvent.click(monitorMenu)
+
+    expect(monitorMenu).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('link', { name: 'Targets' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Observability' })).toBeInTheDocument()
+  })
+
+  it('closes the open group with Escape and keeps keyboard focus on its trigger', async () => {
+    fetchMonitoringStatusMock.mockResolvedValue({
+      running: true,
+      state: 'running',
+      hosts: 1,
+      last_error: null,
+    })
+
+    renderTopBar()
+
+    const manageMenu = screen.getByRole('button', { name: 'Manage' })
+    await userEvent.click(manageMenu)
+    expect(manageMenu).toHaveAttribute('aria-expanded', 'true')
+
+    await userEvent.keyboard('{Escape}')
+
+    expect(manageMenu).toHaveAttribute('aria-expanded', 'false')
+    expect(manageMenu).toHaveFocus()
+  })
+
+  it('closes section navigation when a utility control is clicked', async () => {
+    fetchMonitoringStatusMock.mockResolvedValue({
+      running: true,
+      state: 'running',
+      hosts: 1,
+      last_error: null,
+    })
+
+    renderTopBar()
+
+    const monitorMenu = screen.getByRole('button', { name: 'Monitor' })
+    await userEvent.click(monitorMenu)
+    expect(monitorMenu).toHaveAttribute('aria-expanded', 'true')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dark theme' }))
+
+    expect(monitorMenu).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('opens a grouped navigation panel for narrow layouts and closes after navigation', async () => {
+    fetchMonitoringStatusMock.mockResolvedValue({
+      running: true,
+      state: 'running',
+      hosts: 1,
+      last_error: null,
+    })
+
+    renderTopBar()
+
+    const mobileMenu = screen.getByRole('button', { name: 'Open navigation menu' })
+    await userEvent.click(mobileMenu)
+
+    expect(mobileMenu).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('navigation', { name: 'Mobile navigation' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    expect(screen.getByRole('button', { name: 'Open navigation menu' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
   })
 })
