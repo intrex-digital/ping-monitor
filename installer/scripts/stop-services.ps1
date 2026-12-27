@@ -5,7 +5,7 @@
 # .DESCRIPTION
 #     The installer calls this before it replaces the program files of an existing installation.
 #     Replacing a running executable fails with "file in use", and on Windows a running service cannot
-#     be overwritten. The services are started again by install-service.ps1 at the end of the upgrade.
+#     be overwritten. Both the current and pre-rebrand service names are stopped.
 #
 #     Must run as an administrator.
 #
@@ -19,7 +19,7 @@ param()
 $ErrorActionPreference = 'Stop'
 
 # Application first, then its database, so neither is left talking to a half-stopped dependency.
-foreach ($name in @('PulseMonitor', 'PulseMonitorDatabase')) {
+foreach ($name in @('PulseMonitor', 'PingMonitor', 'PulseMonitorDatabase', 'PingMonitorDatabase')) {
     $service = Get-Service -Name $name -ErrorAction SilentlyContinue
     if ($null -eq $service) {
         continue

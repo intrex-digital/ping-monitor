@@ -99,6 +99,9 @@ These are the checks the build machine cannot do:
 - [ ] Reboot; both services are `Running`, `/healthz` is ready and the log continues.
 - [ ] Upgrade from 1.0.2; hosts, history and settings remain and a dump lands in
       `%ProgramData%\PulseMonitor\backup`.
+- [ ] Upgrade from PingMonitor 1.9.x; both legacy services stop, the PostgreSQL cluster and
+      configuration move from `%ProgramData%\PingMonitor`, and old service registrations are removed.
+      The pre-upgrade dump is retained in `%ProgramData%\PingMonitor\backup`.
 - [ ] Uninstall keeping the data, reinstall, and find the data.
 - [ ] Uninstall deleting the data; no service, file or firewall rule remains.
 - [ ] Try an address the machine does not own; the wizard refuses it.

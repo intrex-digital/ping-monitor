@@ -260,8 +260,52 @@ function Get-DatabaseLogTail {
     return ($parts -join [Environment]::NewLine)
 }
 
+function Migrate-LegacyData {
+    $programData = $env:ProgramData
+    if (-not $programData) {
+        return
+    }
+    $defaultDataRoot = Join-Path $programData 'PulseMonitor'
+    if (-not [string]::Equals(
+            [System.IO.Path]::GetFullPath($DataRoot),
+            [System.IO.Path]::GetFullPath($defaultDataRoot),
+            [System.StringComparison]::OrdinalIgnoreCase)) {
+        return
+    }
+
+    $legacyRoot = Join-Path $programData 'PingMonitor'
+    $legacyPgData = Join-Path $legacyRoot 'pgdata'
+    if (-not (Test-Path -LiteralPath (Join-Path $legacyPgData 'PG_VERSION'))) {
+        return
+    }
+    if (Test-Path -LiteralPath $pgData) {
+        throw "Both legacy and PulseMonitor PostgreSQL data directories exist. Setup will not choose or overwrite either: '$legacyPgData' and '$pgData'."
+    }
+
+    Write-Step 'migrating the PingMonitor database'
+    Move-Item -LiteralPath $legacyPgData -Destination $pgData
+
+    $legacyConfig = Join-Path $legacyRoot 'config'
+    if (Test-Path -LiteralPath $legacyConfig) {
+        New-Item -ItemType Directory -Path $configDir -Force | Out-Null
+        foreach ($file in Get-ChildItem -LiteralPath $legacyConfig -File) {
+            if ($file.Name -eq 'application-password.txt') {
+                continue
+            }
+            $destination = Join-Path $configDir $file.Name
+            if ($file.Name -eq 'postgres-superuser.txt') {
+                Copy-Item -LiteralPath $file.FullName -Destination $destination -Force
+            } elseif (-not (Test-Path -LiteralPath $destination)) {
+                Copy-Item -LiteralPath $file.FullName -Destination $destination
+            }
+        }
+    }
+    Write-Host "The PostgreSQL cluster was moved to $pgData; legacy backups and logs remain in $legacyRoot."
+}
 
 try {
+    Migrate-LegacyData
+
     Write-Step 'checking the machine'
     $initdb = Join-Path $BinDir 'initdb.exe'
     $psql = Join-Path $BinDir 'psql.exe'

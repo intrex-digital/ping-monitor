@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PulseMonitor"
-#define AppVersion "2.0.0"
+#define AppVersion "2.0.1"
 #define AppPublisher "PulseMonitor"
 #define ServiceName "PulseMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=2.0.0.0
+VersionInfoVersion=2.0.1.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -54,6 +54,7 @@ Source: "services\PulseMonitor.xml"; DestDir: "{app}"; DestName: "PulseMonitorSe
 Source: "scripts\test-port.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\test-address.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\stop-services.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "scripts\migrate-legacy-install.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\init-database.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\install-service.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\uninstall-service.ps1"; DestDir: "{app}"
@@ -73,7 +74,10 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Filename: "https://localhost:{code:GetPort}/"; Description: "Open the dashboard"; Flags: postinstall shellexec nowait
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-service.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "StopPulseMonitorService"
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-service.ps1"" -InstallRoot ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "StopPulseMonitorService"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\PingMonitor"
 
 [Code]
 var
@@ -326,7 +330,7 @@ var
 begin
   Script := ExpandConstant('{app}\uninstall-service.ps1');
   if FileExists(Script) then
-    RunPowerShell(Script, '', Code);
+    RunPowerShell(Script, '-InstallRoot "' + ExpandConstant('{app}') + '"', Code);
 end;
 
 { Stops the install with an explanation and takes the partial install with it. }
@@ -341,7 +345,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
-  DataRoot, Backup, PgDump, AppExe, Script, Detail: String;
+  DataRoot, Backup, PgDump, AppExe, LegacyAppExe, LegacyPgData, NewPgData, Script, Detail: String;
 begin
   Result := '';
 
@@ -353,7 +357,29 @@ begin
 
   DataRoot := ExpandConstant('{commonappdata}\{#AppName}');
   AppExe := ExpandConstant('{app}\PulseMonitor\PulseMonitor.exe');
+  LegacyAppExe := ExpandConstant('{app}\PingMonitor\PingMonitor.exe');
+  LegacyPgData := ExpandConstant('{commonappdata}\PingMonitor\pgdata\PG_VERSION');
+  NewPgData := ExpandConstant('{commonappdata}\PulseMonitor\pgdata\PG_VERSION');
   PgDump := ExpandConstant('{app}\PostgreSQL\bin\pg_dump.exe');
+
+  { A failed earlier 2.0 install may already have copied the new executable without migrating the
+    legacy database. Prefer the old binary until the cluster itself has been migrated. }
+  if FileExists(LegacyAppExe) and FileExists(LegacyPgData) and not FileExists(NewPgData) then
+  begin
+    AppExe := LegacyAppExe;
+    DataRoot := ExpandConstant('{commonappdata}\PingMonitor');
+  end
+  else if not FileExists(AppExe) and FileExists(LegacyAppExe) then
+  begin
+    AppExe := LegacyAppExe;
+    DataRoot := ExpandConstant('{commonappdata}\PingMonitor');
+  end;
+
+  if FileExists(LegacyPgData) and not FileExists(AppExe) then
+  begin
+    Result := 'A PingMonitor database exists, but its application executable was not found, so Setup cannot create the required pre-upgrade backup.';
+    Exit;
+  end;
 
   if FileExists(AppExe) then
   begin
@@ -376,17 +402,17 @@ begin
       Result := 'The backup before upgrading failed, so nothing was changed.';
       Exit;
     end;
+  end;
 
-    { A running service cannot be replaced, and stopping it after the file copy is too late. }
-    ExtractTemporaryFile('stop-services.ps1');
-    Script := ExpandConstant('{tmp}\stop-services.ps1');
-    if not RunPowerShell(Script, '', Code) or (Code <> 0) then
-    begin
-      Detail := LogTail(DataRoot + '\logs\service.log', 10);
-      Result := 'The running services could not be stopped, so nothing was changed.' +
-        LineBreak + LineBreak + Detail;
-      Exit;
-    end;
+  { A running service cannot be replaced, and stopping it after the file copy is too late. }
+  ExtractTemporaryFile('stop-services.ps1');
+  Script := ExpandConstant('{tmp}\stop-services.ps1');
+  if not RunPowerShell(Script, '', Code) or (Code <> 0) then
+  begin
+    Detail := LogTail(DataRoot + '\logs\service.log', 10);
+    Result := 'The running services could not be stopped, so nothing was changed.' +
+      LineBreak + LineBreak + Detail;
+    Exit;
   end;
 end;
 
@@ -414,6 +440,14 @@ begin
   if not RunPowerShell(Script, '-Address "' + ChosenAddress + '"', Code) or (Code <> 0) then
     AbortInstall('The address ' + ChosenAddress +
       ' cannot be used on this machine. Enter one of its own IPv4 addresses, 127.0.0.1, or 0.0.0.0.');
+
+  { The rebrand kept the Inno AppId, so upgrades reuse the PingMonitor install directory. Retire
+    the old service names after files are copied, but before PostgreSQL registers the new service. }
+  ExtractTemporaryFile('migrate-legacy-install.ps1');
+  Script := ExpandConstant('{tmp}\migrate-legacy-install.ps1');
+  if not RunPowerShell(Script,
+      '-InstallRoot "' + ExpandConstant('{app}') + '"', Code) or (Code <> 0) then
+    AbortInstall('The previous PingMonitor services could not be removed. Setup stopped before starting PulseMonitor.');
 
   { The database: initdb, the role and database, and the protected connection string. }
   ExtractTemporaryFile('init-database.ps1');
@@ -453,7 +487,8 @@ begin
   ExtractTemporaryFile('install-service.ps1');
   Script := ExpandConstant('{tmp}\install-service.ps1');
   if not RunPowerShell(Script,
-      '-Port ' + ChosenPort + ' -HostAddress "' + ChosenAddress + '" -SkipShortcut',
+      '-InstallRoot "' + ExpandConstant('{app}') + '" -Port ' + ChosenPort +
+      ' -HostAddress "' + ChosenAddress + '" -SkipShortcut',
       Code) or (Code <> 0) then
   begin
     { Prefer the installer script output when available, falling back to WinSW logs. }
@@ -489,7 +524,7 @@ begin
       and leaving it registered would keep a port open after the program is gone. }
     Script := ExpandConstant('{app}\uninstall-service.ps1');
     if FileExists(Script) then
-      RunPowerShell(Script, '', Code)
+      RunPowerShell(Script, '-InstallRoot "' + ExpandConstant('{app}') + '"', Code)
     else
       MsgBox('The uninstaller script was not found, so the services may still be registered. ' +
         'Remove the PulseMonitor and PulseMonitorDatabase services manually.', mbError, MB_OK);
@@ -506,6 +541,7 @@ begin
     if not KeepData then
     begin
       DelTree(DataRoot, True, True, True);
+      DelTree(ExpandConstant('{commonappdata}\PingMonitor'), True, True, True);
     end;
   end;
 end;

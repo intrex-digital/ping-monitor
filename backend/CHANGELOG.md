@@ -2,6 +2,14 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.1] - 2026-12-27
+
+### Fixed
+- **Windows upgrade from PingMonitor 1.9.x**: Stop the legacy services before replacing PostgreSQL
+  files, back up through the previous executable, migrate its database/configuration to the
+  PulseMonitor data directory, and remove the old service registrations. Installer service commands
+  now use the selected install directory, including upgrades that retain the old folder name.
+
 ## [2.0.0] - 2026-12-27
 
 ### Added
