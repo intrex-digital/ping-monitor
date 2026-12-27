@@ -136,8 +136,7 @@ function layoutGraph(
 
   // Place upstreams on the left column
   if (upstreams.length > 0) {
-    const startY =
-      centerY - ((upstreams.length - 1) * (sideNodeH + sideGapY)) / 2
+    const startY = centerY - ((upstreams.length - 1) * (sideNodeH + sideGapY)) / 2
     const colX = 94
     upstreams.forEach((node, index) => {
       positioned.push({
@@ -152,8 +151,7 @@ function layoutGraph(
 
   // Place downstreams on the right column
   if (downstreams.length > 0) {
-    const startY =
-      centerY - ((downstreams.length - 1) * (sideNodeH + sideGapY)) / 2
+    const startY = centerY - ((downstreams.length - 1) * (sideNodeH + sideGapY)) / 2
     const colX = width - 94
     downstreams.forEach((node, index) => {
       positioned.push({
@@ -234,7 +232,8 @@ export function BgpGraph({
   const [zoom, setZoom] = useState(1)
 
   const layout = useMemo(() => layoutGraph(graph, roleFilter), [graph, roleFilter])
-  const selectedNode = layout.nodeById.get(selectedId) ?? layout.nodeById.get(graph.root_asn) ?? null
+  const selectedNode =
+    layout.nodeById.get(selectedId) ?? layout.nodeById.get(graph.root_asn) ?? null
   const hoveredNode = hoveredId ? (layout.nodeById.get(hoveredId) ?? null) : null
   const activeHighlightNode = hoveredNode ?? selectedNode
 
@@ -253,7 +252,11 @@ export function BgpGraph({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Graph role filter">
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Graph role filter"
+        >
           {(
             [
               { id: 'all', label: `All (${String(graph.summary.total)})` },
@@ -390,7 +393,10 @@ export function BgpGraph({
                   (activeHighlightNode.role === 'target' ||
                     edge.from === activeHighlightNode.id ||
                     edge.to === activeHighlightNode.id)
-                const strokeWidth = Math.min(3.5, Math.max(1.2, ((edge.peers ?? 1) / 100) * 1.8 + 1.2))
+                const strokeWidth = Math.min(
+                  3.5,
+                  Math.max(1.2, ((edge.peers ?? 1) / 100) * 1.8 + 1.2),
+                )
                 return (
                   <path
                     key={`${edge.from}-${edge.to}-${String(idx)}`}
@@ -455,30 +461,15 @@ export function BgpGraph({
                       {node.asn}
                     </text>
                     {node.role === 'target' ? (
-                      <text
-                        textAnchor="middle"
-                        y={14}
-                        fontSize={11}
-                        fill="rgba(255,255,255,0.9)"
-                      >
+                      <text textAnchor="middle" y={14} fontSize={11} fill="rgba(255,255,255,0.9)">
                         {truncateLabel(descText || graph.af, 20)}
                       </text>
                     ) : descText ? (
-                      <text
-                        textAnchor="middle"
-                        y={11}
-                        fontSize={9.5}
-                        fill="var(--color-muted)"
-                      >
+                      <text textAnchor="middle" y={11} fontSize={9.5} fill="var(--color-muted)">
                         {truncateLabel(descText, 16)}
                       </text>
                     ) : (
-                      <text
-                        textAnchor="middle"
-                        y={11}
-                        fontSize={9.5}
-                        fill="var(--color-muted)"
-                      >
+                      <text textAnchor="middle" y={11} fontSize={9.5} fill="var(--color-muted)">
                         {node.peers !== undefined ? `${String(node.peers)} peers` : node.role}
                       </text>
                     )}
@@ -488,67 +479,67 @@ export function BgpGraph({
             </g>
           </svg>
 
-          {hoveredNode ? (
-            (() => {
-              const svgW = Math.round(layout.width * zoom)
-              const svgH = Math.round(layout.height * zoom)
-              const estW = 248
-              const estH = 88
-              const pad = 8
-              const nodeLeft = (hoveredNode.x - hoveredNode.width / 2) * zoom
-              const nodeRight = (hoveredNode.x + hoveredNode.width / 2) * zoom
-              const nodeTop = (hoveredNode.y - hoveredNode.height / 2) * zoom
-              const nodeBottom = (hoveredNode.y + hoveredNode.height / 2) * zoom
-              const nodeCenterX = hoveredNode.x * zoom
-              const nodeCenterY = hoveredNode.y * zoom
+          {hoveredNode
+            ? (() => {
+                const svgW = Math.round(layout.width * zoom)
+                const svgH = Math.round(layout.height * zoom)
+                const estW = 248
+                const estH = 88
+                const pad = 8
+                const nodeLeft = (hoveredNode.x - hoveredNode.width / 2) * zoom
+                const nodeRight = (hoveredNode.x + hoveredNode.width / 2) * zoom
+                const nodeTop = (hoveredNode.y - hoveredNode.height / 2) * zoom
+                const nodeBottom = (hoveredNode.y + hoveredNode.height / 2) * zoom
+                const nodeCenterX = hoveredNode.x * zoom
+                const nodeCenterY = hoveredNode.y * zoom
 
-              let leftPx: number
-              let topPx: number
+                let leftPx: number
+                let topPx: number
 
-              if (hoveredNode.role === 'upstream') {
-                leftPx = nodeRight + 10
-                topPx = nodeCenterY - estH / 2
-              } else if (hoveredNode.role === 'downstream') {
-                leftPx = nodeLeft - estW - 10
-                topPx = nodeCenterY - estH / 2
-              } else if (hoveredNode.role === 'peer') {
-                leftPx = nodeCenterX - estW / 2
-                topPx = hoveredNode.y < layout.height / 2 ? nodeBottom + 8 : nodeTop - estH - 8
-              } else {
-                leftPx = nodeCenterX - estW / 2
-                topPx = nodeTop - estH - 8
-                if (topPx < pad) topPx = nodeBottom + 8
-              }
+                if (hoveredNode.role === 'upstream') {
+                  leftPx = nodeRight + 10
+                  topPx = nodeCenterY - estH / 2
+                } else if (hoveredNode.role === 'downstream') {
+                  leftPx = nodeLeft - estW - 10
+                  topPx = nodeCenterY - estH / 2
+                } else if (hoveredNode.role === 'peer') {
+                  leftPx = nodeCenterX - estW / 2
+                  topPx = hoveredNode.y < layout.height / 2 ? nodeBottom + 8 : nodeTop - estH - 8
+                } else {
+                  leftPx = nodeCenterX - estW / 2
+                  topPx = nodeTop - estH - 8
+                  if (topPx < pad) topPx = nodeBottom + 8
+                }
 
-              leftPx = Math.max(pad, Math.min(svgW - estW - pad, Math.round(leftPx)))
-              topPx = Math.max(pad, Math.min(svgH - estH - pad, Math.round(topPx)))
+                leftPx = Math.max(pad, Math.min(svgW - estW - pad, Math.round(leftPx)))
+                topPx = Math.max(pad, Math.min(svgH - estH - pad, Math.round(topPx)))
 
-              const tooltipDesc =
-                hoveredNode.description ??
-                (hoveredNode.label && hoveredNode.label !== hoveredNode.asn
-                  ? hoveredNode.label
-                  : 'No description available')
+                const tooltipDesc =
+                  hoveredNode.description ??
+                  (hoveredNode.label && hoveredNode.label !== hoveredNode.asn
+                    ? hoveredNode.label
+                    : 'No description available')
 
-              return (
-                <div
-                  role="tooltip"
-                  className="pointer-events-none absolute z-10 w-[248px] rounded-control border border-border bg-surface px-2.5 py-1.5 text-label shadow-md"
-                  style={{ left: `${String(leftPx)}px`, top: `${String(topPx)}px` }}
-                >
-                  <div className="flex items-center gap-1.5 font-mono font-semibold text-ink">
-                    <span>{hoveredNode.asn}</span>
-                    <Badge tone={ROLE_STYLES[hoveredNode.role].tone}>
-                      {ROLE_STYLES[hoveredNode.role].label}
-                    </Badge>
+                return (
+                  <div
+                    role="tooltip"
+                    className="pointer-events-none absolute z-10 w-[248px] rounded-control border border-border bg-surface px-2.5 py-1.5 text-label shadow-md"
+                    style={{ left: `${String(leftPx)}px`, top: `${String(topPx)}px` }}
+                  >
+                    <div className="flex items-center gap-1.5 font-mono font-semibold text-ink">
+                      <span>{hoveredNode.asn}</span>
+                      <Badge tone={ROLE_STYLES[hoveredNode.role].tone}>
+                        {ROLE_STYLES[hoveredNode.role].label}
+                      </Badge>
+                    </div>
+                    <p className="mt-0.5 break-words text-ink">{tooltipDesc}</p>
+                    {hoveredNode.peers !== undefined ? (
+                      <p className="text-[11px] text-muted">{hoveredNode.peers} peers</p>
+                    ) : null}
                   </div>
-                  <p className="mt-0.5 break-words text-ink">{tooltipDesc}</p>
-                  {hoveredNode.peers !== undefined ? (
-                    <p className="text-[11px] text-muted">{hoveredNode.peers} peers</p>
-                  ) : null}
-                </div>
-              )
-            })()
-          ) : null}
+                )
+              })()
+            : null}
         </div>
       </div>
 

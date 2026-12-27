@@ -1,12 +1,18 @@
 """Integration tests for the version 2 target, incident and public APIs."""
 
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import NullPool
 
 from app.core.database import create_session_factory, session_scope
@@ -20,7 +26,9 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-async def api(database_url: str):
+async def api(
+    database_url: str,
+) -> AsyncIterator[tuple[TestClient, async_sessionmaker[AsyncSession]]]:
     engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
     factory = create_session_factory(engine)
     app = create_app(
@@ -58,7 +66,9 @@ def _target_input(address: str = "10.99.0.1") -> dict[str, object]:
     }
 
 
-async def test_target_crud_state_series_samples_and_public_view(api) -> None:
+async def test_target_crud_state_series_samples_and_public_view(
+    api: tuple[TestClient, async_sessionmaker[AsyncSession]],
+) -> None:
     client, factory = api
     created = client.post("/api/targets", json=_target_input())
     assert created.status_code == 201
@@ -138,7 +148,9 @@ async def test_target_crud_state_series_samples_and_public_view(api) -> None:
     assert updated.json()["payload_bytes"] == 32
 
 
-async def test_a_firing_incident_is_listed_and_target_delete_cleans_it(api) -> None:
+async def test_a_firing_incident_is_listed_and_target_delete_cleans_it(
+    api: tuple[TestClient, async_sessionmaker[AsyncSession]],
+) -> None:
     client, factory = api
     target = client.post("/api/targets", json=_target_input("10.99.0.2")).json()
     now = datetime.now(UTC)

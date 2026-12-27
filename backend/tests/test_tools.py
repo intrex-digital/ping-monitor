@@ -167,17 +167,19 @@ def test_a_pathping_reports_sent_received_loss_and_latency() -> None:
 
 
 def test_a_pathping_counts_partial_loss() -> None:
-    class CyclingPinger(ScriptedPinger):
+    class CyclingPinger:
         def __init__(self) -> None:
-            super().__init__()
             self.answers = [
                 PingResult.reply(10.0, address="10.0.0.1"),
                 PingResult.timeout(),
                 PingResult.reply(30.0, address="10.0.0.1"),
                 PingResult.timeout(),
             ]
+            self.calls: list[tuple[str, int | None]] = []
 
-        def ping(self, address: str, *, timeout_ms: int = 1000, ttl: int | None = None):
+        def ping(
+            self, address: str, *, timeout_ms: int = 1000, ttl: int | None = None
+        ) -> PingResult:
             self.calls.append((address, ttl))
             return self.answers.pop(0)
 

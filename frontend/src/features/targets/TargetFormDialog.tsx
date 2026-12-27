@@ -106,9 +106,7 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
     const available = allConsoleHosts
       .filter((item) => !existingTargetHosts.has(item.address.toLowerCase()))
       .map((item) => item.id)
-    applySelection(
-      available.length > 0 ? available : allConsoleHosts.map((item) => item.id),
-    )
+    applySelection(available.length > 0 ? available : allConsoleHosts.map((item) => item.id))
   }
 
   function clearSelection() {

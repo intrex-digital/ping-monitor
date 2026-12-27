@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -47,7 +47,7 @@ async def test_check_for_updates_detects_newer_github_release(tmp_path: Path) ->
     assert result.installer_url == "https://example.com/PingMonitor-Setup.exe"
     assert result.installer_size_bytes == 123456
     assert isinstance(result.checked_at, datetime)
-    assert result.checked_at.tzinfo == timezone.utc
+    assert result.checked_at.tzinfo == UTC
 
 
 @pytest.mark.asyncio

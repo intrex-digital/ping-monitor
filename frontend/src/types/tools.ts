@@ -15,17 +15,7 @@ export type ToolName =
   | 'bgp_info'
 
 export type DnsRecordType =
-  | 'ALL'
-  | 'A'
-  | 'AAAA'
-  | 'MX'
-  | 'NS'
-  | 'TXT'
-  | 'CNAME'
-  | 'SOA'
-  | 'PTR'
-  | 'SRV'
-  | 'CAA'
+  'ALL' | 'A' | 'AAAA' | 'MX' | 'NS' | 'TXT' | 'CNAME' | 'SOA' | 'PTR' | 'SRV' | 'CAA'
 
 export interface DnsRecord {
   readonly type: string

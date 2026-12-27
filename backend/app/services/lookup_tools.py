@@ -624,9 +624,7 @@ class MxLookupRunner:
 
     def _run_query(self, target: str) -> MxLookup:
         if self._fallback_resolver is not None:
-            return self._query(
-                target, self._resolver, fallback_resolver=self._fallback_resolver
-            )
+            return self._query(target, self._resolver, fallback_resolver=self._fallback_resolver)
         return self._query(target, self._resolver)
 
     async def run(self, run_id: str, domain: str, client: str, emit: Emit) -> None:
@@ -648,9 +646,7 @@ class MxLookupRunner:
             self._refused(run_id, target, client, str(error), emit, started)
             return
 
-        resolver_key = "|".join(
-            part for part in (self._resolver, self._fallback_resolver) if part
-        )
+        resolver_key = "|".join(part for part in (self._resolver, self._fallback_resolver) if part)
         key = f"mx:{target}:{resolver_key or 'system'}"
         cached = self._cache.get(key)
         if cached is not None:
@@ -795,13 +791,9 @@ class DnsLookupRunner:
         self._timeout = timeout
         self._max_ttl = max_ttl
 
-    def _effective_resolvers(
-        self, resolver_override: str | None
-    ) -> tuple[str | None, str | None]:
+    def _effective_resolvers(self, resolver_override: str | None) -> tuple[str | None, str | None]:
         override = (
-            resolver_override.strip()
-            if resolver_override and resolver_override.strip()
-            else None
+            resolver_override.strip() if resolver_override and resolver_override.strip() else None
         )
         if override is None:
             return self._resolver, self._fallback_resolver

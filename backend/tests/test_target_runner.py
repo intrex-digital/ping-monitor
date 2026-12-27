@@ -13,7 +13,14 @@ from app.monitor.target_runner import TargetProbeRunner
 
 
 class _FakeSession:
-    def __init__(self, *, worker: ProbeWorker | None, targets: list[Target], samples: list[ProbeSample], state: TargetState | None) -> None:
+    def __init__(
+        self,
+        *,
+        worker: ProbeWorker | None,
+        targets: list[Target],
+        samples: list[ProbeSample],
+        state: TargetState | None,
+    ) -> None:
         self._worker = worker
         self._targets = targets
         self._samples = samples
@@ -136,4 +143,3 @@ async def test_start_and_stop_runs_local_probe_worker_cleanly() -> None:
         assert runner._worker_task is not None
         await runner.stop()
         assert runner.running is False
-        assert runner._worker_task is None

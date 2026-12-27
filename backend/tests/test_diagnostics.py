@@ -1,11 +1,18 @@
 """Persistence tests for the path-diagnostic job queue."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import NullPool
 
 from app.core.database import create_session_factory, session_scope
@@ -59,7 +66,7 @@ class FakePathEngine:
 
 
 @pytest.fixture
-async def factory(database_url: str):
+async def factory(database_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
     yield create_session_factory(engine)
     await engine.dispose()
@@ -107,7 +114,9 @@ class SilentEngine(FakePathEngine):
         )
 
 
-async def test_an_mtr_job_persists_run_and_hops(factory) -> None:
+async def test_an_mtr_job_persists_run_and_hops(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
     async with session_scope(factory) as session:
         target = Target(name="path-target", host_or_ip="10.200.0.1")
         session.add(target)
@@ -128,7 +137,7 @@ async def test_an_mtr_job_persists_run_and_hops(factory) -> None:
     assert job.output_summary is not None
     run_id = job.output_summary["run_id"]
 
-    run, hops = await service.trace(run_id)
+    run, hops = await service.trace(cast(int, run_id))
     assert run is not None
     assert run.path_hash == "a" * 64
     assert len(hops) == 1
@@ -141,7 +150,9 @@ async def test_an_mtr_job_persists_run_and_hops(factory) -> None:
     await service.stop()
 
 
-async def test_silent_icmp_trace_attaches_tcp_fallback_evidence(factory) -> None:
+async def test_silent_icmp_trace_attaches_tcp_fallback_evidence(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
     async with session_scope(factory) as session:
         target = Target(name="filtered-target", host_or_ip="10.200.0.4")
         session.add(target)
@@ -168,7 +179,9 @@ async def test_silent_icmp_trace_attaches_tcp_fallback_evidence(factory) -> None
         await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})
 
 
-async def test_one_active_diagnostic_per_target(factory) -> None:
+async def test_one_active_diagnostic_per_target(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
     async with session_scope(factory) as session:
         target = Target(name="path-target-2", host_or_ip="10.200.0.2")
         session.add(target)
@@ -186,7 +199,9 @@ async def test_one_active_diagnostic_per_target(factory) -> None:
         await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})
 
 
-async def test_auto_trace_respects_cooldown_and_suppression(factory) -> None:
+async def test_auto_trace_respects_cooldown_and_suppression(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
     async with session_scope(factory) as session:
         target = Target(name="auto-target", host_or_ip="10.200.0.3")
         session.add(target)

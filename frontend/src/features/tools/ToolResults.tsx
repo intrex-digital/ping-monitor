@@ -137,7 +137,10 @@ function RttBar({ value, max }: { value: number | null | undefined; max: number 
 
 function isIpLiteral(value: string): boolean {
   const trimmed = value.trim()
-  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(trimmed) || (trimmed.includes(':') && /^[0-9a-fA-F:]+$/.test(trimmed))
+  return (
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(trimmed) ||
+    (trimmed.includes(':') && /^[0-9a-fA-F:]+$/.test(trimmed))
+  )
 }
 
 function PingTable({ events }: { events: readonly ToolEvent[] }) {
@@ -165,7 +168,10 @@ function PingTable({ events }: { events: readonly ToolEvent[] }) {
             value={`${lossPct.toFixed(1)}%`}
             tone={lossPct === 0 ? 'up' : lossPct >= 50 ? 'down' : 'warning'}
           />
-          <KpiCard label="Min / Avg" value={`${formatLatency(minRtt)} / ${formatLatency(avgRtt)}`} />
+          <KpiCard
+            label="Min / Avg"
+            value={`${formatLatency(minRtt)} / ${formatLatency(avgRtt)}`}
+          />
           <KpiCard label="Max RTT" value={formatLatency(rtts.length > 0 ? maxRtt : null)} />
         </div>
       ) : null}
@@ -298,7 +304,9 @@ function PathpingTable({ events }: { events: readonly ToolEvent[] }) {
                   <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-border">
                     <span
                       className={`block h-full rounded-full ${lossTone}`}
-                      style={{ width: `${String(Math.max(loss > 0 ? 10 : 100, Math.min(100, loss || 100)))}%` }}
+                      style={{
+                        width: `${String(Math.max(loss > 0 ? 10 : 100, Math.min(100, loss || 100)))}%`,
+                      }}
                     />
                   </span>
                 </div>
@@ -395,7 +403,10 @@ function DnsLookupTable({
   event: ToolEvent | undefined
   onPivot?: ToolPivotHandler
 }) {
-  const records: readonly DnsRecord[] = useMemo(() => event?.dns_records ?? [], [event?.dns_records])
+  const records: readonly DnsRecord[] = useMemo(
+    () => event?.dns_records ?? [],
+    [event?.dns_records],
+  )
   const [typeFilter, setTypeFilter] = useState<string>('ALL')
   const [textFilter, setTextFilter] = useState('')
 
@@ -433,7 +444,9 @@ function DnsLookupTable({
           <KpiCard
             label="Resolver"
             value={event.resolver}
-            sub={event.fallback_used ? 'Secondary fallback used' : event.cached ? 'Cached' : undefined}
+            sub={
+              event.fallback_used ? 'Secondary fallback used' : event.cached ? 'Cached' : undefined
+            }
             tone={event.fallback_used ? 'warning' : undefined}
           />
           <KpiCard
@@ -474,7 +487,10 @@ function DnsLookupTable({
           </div>
           {records.length > 4 ? (
             <label className="relative flex items-center">
-              <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-muted" />
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2.5 size-3.5 text-muted"
+              />
               <input
                 type="search"
                 aria-label="Filter DNS records"
@@ -549,7 +565,9 @@ function MxLookupTable({
           <KpiCard
             label="Resolver"
             value={event.resolver}
-            sub={event.fallback_used ? 'Secondary fallback used' : event.cached ? 'Cached' : undefined}
+            sub={
+              event.fallback_used ? 'Secondary fallback used' : event.cached ? 'Cached' : undefined
+            }
             tone={event.fallback_used ? 'warning' : undefined}
           />
           <KpiCard
@@ -610,7 +628,8 @@ function SntpLookupTable({ event }: { event: ToolEvent | undefined }) {
   const poolRows = (event?.rows ?? []).filter(isSntpPoolRow)
   if (poolRows.length > 0) {
     const okRows = poolRows.filter((row) => !row.error && typeof row.delay_ms === 'number')
-    const bestDelay = okRows.length > 0 ? Math.min(...okRows.map((r) => r.delay_ms as number)) : null
+    const bestDelay =
+      okRows.length > 0 ? Math.min(...okRows.map((r) => r.delay_ms as number)) : null
     const avgDelay =
       okRows.length > 0
         ? okRows.reduce((sum, r) => sum + (r.delay_ms as number), 0) / okRows.length
@@ -627,7 +646,9 @@ function SntpLookupTable({ event }: { event: ToolEvent | undefined }) {
           <KpiCard
             label="Responded"
             value={`${String(okRows.length)}/${String(poolRows.length)}`}
-            tone={okRows.length === poolRows.length ? 'up' : okRows.length === 0 ? 'down' : 'warning'}
+            tone={
+              okRows.length === poolRows.length ? 'up' : okRows.length === 0 ? 'down' : 'warning'
+            }
           />
           <KpiCard
             label="Fastest delay"
@@ -773,7 +794,11 @@ function PortScanTable({ event }: { event: ToolEvent | undefined }) {
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <KpiCard label="Target" value={event?.address ?? '-'} sub={event?.scope} />
-        <KpiCard label="Open" value={String(counts.open)} tone={counts.open > 0 ? 'up' : undefined} />
+        <KpiCard
+          label="Open"
+          value={String(counts.open)}
+          tone={counts.open > 0 ? 'up' : undefined}
+        />
         <KpiCard label="Closed" value={String(counts.closed)} />
         <KpiCard
           label="Filtered"
@@ -836,7 +861,10 @@ function PortScanTable({ event }: { event: ToolEvent | undefined }) {
           </TableShell>
         </>
       ) : (
-        <TableShell caption="Port scan summary" headings={['Target', 'Scope', 'Scanned', 'Summary']}>
+        <TableShell
+          caption="Port scan summary"
+          headings={['Target', 'Scope', 'Scanned', 'Summary']}
+        >
           <tr>
             <Cell mono>{event?.address ?? '-'}</Cell>
             <Cell>{event?.scope ?? '-'}</Cell>
@@ -895,15 +923,21 @@ function IpLookupTable({
     <div className="flex flex-col gap-3">
       {event?.address ? (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <KpiCard label="Address" value={event.address} sub={event.scope ?? event.classification} />
-          <KpiCard label="Location" value={location !== '-' ? location : 'Unknown'} sub={event.timezone ?? undefined} />
           <KpiCard
-            label="ASN"
-            value={event.asn ?? '-'}
-            sub={event.org ?? event.isp ?? undefined}
+            label="Address"
+            value={event.address}
+            sub={event.scope ?? event.classification}
           />
+          <KpiCard
+            label="Location"
+            value={location !== '-' ? location : 'Unknown'}
+            sub={event.timezone ?? undefined}
+          />
+          <KpiCard label="ASN" value={event.asn ?? '-'} sub={event.org ?? event.isp ?? undefined} />
           <div className="flex flex-col justify-between rounded-control border border-border bg-background/60 px-3 py-2">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Quick actions</p>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+              Quick actions
+            </p>
             <div className="mt-1 flex flex-wrap gap-1">
               {onPivot && event.asn ? (
                 <PivotButton
@@ -1032,7 +1066,10 @@ function BgpInfoTable({
                   <Cell mono>
                     {String(row.peer_asn ?? '-')}
                     {onSelectAsn && typeof row.peer_asn === 'string' ? (
-                      <PivotButton label="Graph" onClick={() => onSelectAsn(String(row.peer_asn))} />
+                      <PivotButton
+                        label="Graph"
+                        onClick={() => onSelectAsn(String(row.peer_asn))}
+                      />
                     ) : null}
                   </Cell>
                   <Cell>{String(row.description ?? row.name ?? '-')}</Cell>

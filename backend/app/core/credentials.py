@@ -6,6 +6,8 @@ because the service runs as `LocalService`, not as the administrator who ran the
 user-scoped key would be unreadable by the account that needs it.
 """
 
+from __future__ import annotations
+
 import base64
 import contextlib
 import ctypes

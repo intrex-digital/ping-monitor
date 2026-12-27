@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.monitor.writer import BatchWriter, PendingResult, repository_persister
 
-NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
+NOW = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
 
 
 def make_result(host_id: int = 1) -> PendingResult:

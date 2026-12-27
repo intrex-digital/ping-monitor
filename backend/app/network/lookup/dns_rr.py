@@ -231,8 +231,7 @@ def _decode_rdata(data: bytes, rdata_offset: int, rdlength: int, record_type: in
             return None
         serial, refresh, retry, expire, minimum = struct.unpack_from("!IIIII", data, pos)
         return (
-            f"{mname.rstrip('.')} {rname.rstrip('.')} "
-            f"{serial} {refresh} {retry} {expire} {minimum}"
+            f"{mname.rstrip('.')} {rname.rstrip('.')} {serial} {refresh} {retry} {expire} {minimum}"
         )
     if record_type == QTYPE_SRV and rdlength >= 7:
         priority, weight, port = struct.unpack_from("!HHH", data, rdata_offset)

@@ -67,7 +67,9 @@ async def list_targets(service: TargetService = Depends(get_target_service)) -> 
 
 
 async def _reload_target_runner(request: Request) -> None:
-    target_runner = cast(TargetProbeRunner | None, getattr(request.app.state, "target_runner", None))
+    target_runner = cast(
+        TargetProbeRunner | None, getattr(request.app.state, "target_runner", None)
+    )
     if target_runner is not None:
         await target_runner.reload()
 

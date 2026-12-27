@@ -9,6 +9,8 @@ at once. `ctypes` releases the GIL for the duration of the call, which is what l
 keep hundreds of echoes in flight.
 """
 
+from __future__ import annotations
+
 import ctypes
 import ipaddress
 import time

@@ -1,6 +1,8 @@
 """Tests for ICMP MTR and PMTUD path diagnostics."""
 
 import asyncio
+from collections.abc import Coroutine
+from typing import Any
 
 import pytest
 
@@ -36,7 +38,7 @@ class ScriptedPathProbe:
         return answers[index % len(answers)]
 
 
-def run(coroutine):
+def run[T](coroutine: Coroutine[Any, Any, T]) -> T:
     return asyncio.run(coroutine)
 
 

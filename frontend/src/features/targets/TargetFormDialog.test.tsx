@@ -101,9 +101,7 @@ describe('TargetFormDialog', () => {
       </QueryClientProvider>,
     )
 
-    await userEvent.click(
-      screen.getByRole('button', { name: /Pick from Console device list/i }),
-    )
+    await userEvent.click(screen.getByRole('button', { name: /Pick from Console device list/i }))
 
     await userEvent.click(await screen.findByRole('checkbox', { name: /Core Router/i }))
     await userEvent.click(screen.getByRole('checkbox', { name: /Edge Switch/i }))

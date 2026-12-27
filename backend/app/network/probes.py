@@ -13,7 +13,7 @@ from dataclasses import replace
 from typing import Protocol
 
 from app.network.base import DEFAULT_TIMEOUT_MS, Pinger
-from app.network.dns import DnsCache
+from app.network.dns import DnsCache, Resolution
 from app.network.icmp import IcmpPinger
 from app.network.results import PingResult
 from app.network.tcp import TcpProbe
@@ -38,6 +38,25 @@ class HostProbe(Protocol):
         ...
 
 
+class Resolver(Protocol):
+    """The resolver surface used by `ProbeExecutor`."""
+
+    def resolve(self, host: str) -> Resolution: ...
+
+
+class TransportProbe(Protocol):
+    """The TCP or UDP probe surface used by `ProbeExecutor`."""
+
+    def probe(
+        self,
+        host: str,
+        *,
+        port: int,
+        timeout_ms: int,
+        payload_bytes: int = 56,
+    ) -> PingResult: ...
+
+
 def _is_literal(host: str) -> bool:
     try:
         ipaddress.IPv4Address(host.strip())
@@ -52,10 +71,10 @@ class ProbeExecutor:
     def __init__(
         self,
         *,
-        resolver: DnsCache | None = None,
+        resolver: Resolver | None = None,
         icmp: Pinger | None = None,
-        tcp: TcpProbe | None = None,
-        udp: UdpProbe | None = None,
+        tcp: TransportProbe | None = None,
+        udp: TransportProbe | None = None,
     ) -> None:
         self._resolver = resolver if resolver is not None else DnsCache()
         self._icmp = icmp if icmp is not None else IcmpPinger()

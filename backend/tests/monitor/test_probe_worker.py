@@ -157,7 +157,7 @@ async def test_a_lease_conflict_defers_without_delivering_a_result() -> None:
 
 async def test_a_broken_probe_becomes_an_error_result() -> None:
     class BrokenProbe:
-        def probe(self, address: str, **_kwargs: object):
+        def probe(self, address: str, **_kwargs: object) -> PingResult:
             raise RuntimeError("socket broke")
 
     scheduler = ProbeScheduler(jitter=lambda _id, _round: 0.0)
@@ -205,11 +205,14 @@ async def test_the_run_loop_stops_cleanly() -> None:
 
 @pytest.mark.parametrize("concurrency", [0, -1])
 def test_concurrency_must_be_positive(concurrency: int) -> None:
+    async def collect(_outcome: ProbeOutcome) -> None:
+        return
+
     with pytest.raises(ValueError, match="at least 1"):
         LocalProbeWorker(
             scheduler=ProbeScheduler(),
             probe=FakeProbe(),
             leases=FakeLeases(),
-            on_result=lambda _outcome: None,  # type: ignore[arg-type]
+            on_result=collect,
             concurrency=concurrency,
         )

@@ -1,12 +1,18 @@
 """Retention and partition-maintenance tests."""
 
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import NullPool
 
 from app.core.database import create_session_factory, session_scope
@@ -17,14 +23,14 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-async def factory(database_url: str):
+async def factory(database_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
     yield create_session_factory(engine)
     await engine.dispose()
 
 
 async def test_maintenance_keeps_an_unrolled_raw_day_and_drops_it_after_rollup(
-    factory,
+    factory: async_sessionmaker[AsyncSession],
 ) -> None:
     old_day = datetime(2020, 1, 1, tzinfo=UTC).date()
     now = datetime(2026, 12, 12, tzinfo=UTC)
@@ -73,7 +79,9 @@ async def test_maintenance_keeps_an_unrolled_raw_day_and_drops_it_after_rollup(
         await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})
 
 
-async def test_maintenance_deletes_old_health_incidents_and_leases(factory) -> None:
+async def test_maintenance_deletes_old_health_incidents_and_leases(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
     now = datetime(2026, 12, 12, tzinfo=UTC)
     async with session_scope(factory) as session:
         target = Target(name="retention-rows", host_or_ip="10.111.0.2")

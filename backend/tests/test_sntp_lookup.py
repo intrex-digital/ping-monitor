@@ -39,8 +39,10 @@ def make_runner(
     query: Callable[[str], SntpLookup] = successful_query,
     server: str | None = "10.0.0.1",
 ) -> SntpLookupRunner:
-    chosen = settings if settings is not None else Settings.from_environment(
-        {SNTP_SERVER_ENV: "10.0.0.1"}
+    chosen = (
+        settings
+        if settings is not None
+        else Settings.from_environment({SNTP_SERVER_ENV: "10.0.0.1"})
     )
     return SntpLookupRunner(
         LookupPolicy(chosen),

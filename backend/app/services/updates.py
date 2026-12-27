@@ -14,7 +14,7 @@ import tempfile
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.version import APP_VERSION
@@ -129,7 +129,9 @@ class UpdateService:
             with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            raise UpdateError(f"GitHub returned HTTP {exc.code} while checking for updates.") from exc
+            raise UpdateError(
+                f"GitHub returned HTTP {exc.code} while checking for updates."
+            ) from exc
         except urllib.error.URLError as exc:
             raise UpdateError(f"Could not reach GitHub: {exc.reason}") from exc
         except Exception as exc:
@@ -168,12 +170,14 @@ class UpdateService:
             update_available=update_available,
             install_mode=self.install_mode,
             release_name=str(payload.get("name") or raw_tag),
-            release_url=str(payload.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases"),
+            release_url=str(
+                payload.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases"
+            ),
             published_at=str(payload["published_at"]) if payload.get("published_at") else None,
             release_notes=str(payload.get("body") or "").strip(),
             installer_url=installer_url,
             installer_size_bytes=installer_size_bytes,
-            checked_at=datetime.now(timezone.utc),
+            checked_at=datetime.now(UTC),
         )
 
     def _run_source_update_sync(self, target_version: str) -> UpdateApplyResult:
@@ -226,13 +230,15 @@ class UpdateService:
             headers={"User-Agent": f"PingMonitor/{APP_VERSION}"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:
-                with temp_path.open("wb") as out:
-                    while True:
-                        chunk = response.read(65536)
-                        if not chunk:
-                            break
-                        out.write(chunk)
+            with (
+                urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response,
+                temp_path.open("wb") as out,
+            ):
+                while True:
+                    chunk = response.read(65536)
+                    if not chunk:
+                        break
+                    out.write(chunk)
             temp_path.replace(target_path)
         except Exception as exc:
             if temp_path.exists():
@@ -240,6 +246,17 @@ class UpdateService:
             raise UpdateError(f"Failed to download installer from GitHub: {exc}") from exc
 
         return target_path
+
+    @staticmethod
+    def _launch_installer_sync(staged: Path) -> None:
+        creationflags = 0
+        if os.name == "nt":
+            creationflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        subprocess.Popen(
+            [str(staged), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+            creationflags=creationflags,
+            close_fds=True,
+        )
 
     async def apply_update(self) -> UpdateApplyResult:
         """Apply the latest GitHub update in source mode, or download/stage the installer."""
@@ -267,21 +284,15 @@ class UpdateService:
         self._staged_installer = staged
 
         if _is_interactive_admin():
-            creationflags = 0
-            if os.name == "nt":
-                creationflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-            subprocess.Popen(
-                [str(staged), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
-                creationflags=creationflags,
-                close_fds=True,
-            )
+            await asyncio.to_thread(self._launch_installer_sync, staged)
             return UpdateApplyResult(
                 status="installing",
                 install_mode="packaged",
                 current_version=check.current_version,
                 target_version=check.latest_version,
                 message=(
-                    f"Downloaded PingMonitor v{check.latest_version} and started the silent upgrade. "
+                    f"Downloaded PingMonitor v{check.latest_version} "
+                    "and started the silent upgrade. "
                     "The service will restart automatically."
                 ),
                 restart_required=True,

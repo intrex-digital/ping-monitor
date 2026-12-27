@@ -199,12 +199,7 @@ const TOOL_ITEMS: readonly ToolNavItem[] = [
   },
 ]
 
-const TOOL_GROUPS = [
-  'Connectivity',
-  'DNS & Mail',
-  'Address & Routing',
-  'Time & Security',
-] as const
+const TOOL_GROUPS = ['Connectivity', 'DNS & Mail', 'Address & Routing', 'Time & Security'] as const
 
 const VALID_TOOL_IDS = new Set<ActiveToolId>(TOOL_ITEMS.map((item) => item.id))
 
@@ -323,7 +318,10 @@ function csvCell(value: unknown): string {
   return str
 }
 
-function extractExportRows(tool: ToolName, events: readonly ToolEvent[]): Record<string, unknown>[] {
+function extractExportRows(
+  tool: ToolName,
+  events: readonly ToolEvent[],
+): Record<string, unknown>[] {
   if (tool === 'ping') {
     return events
       .filter((e) => e.event === 'line')
@@ -535,7 +533,8 @@ export function ToolsPage() {
 
   const currentRunId = activeId === 'path_diagnostics' ? null : (runsByTool[activeId] ?? null)
   const runEvents = useMemo(
-    () => (currentRunId === null ? [] : toolEvents.filter((event) => event.run_id === currentRunId)),
+    () =>
+      currentRunId === null ? [] : toolEvents.filter((event) => event.run_id === currentRunId),
     [toolEvents, currentRunId],
   )
   const finished = useMemo(
@@ -1004,8 +1003,7 @@ export function ToolsPage() {
                     const Icon = item.icon
                     const selected = activeId === item.id
                     const running = isToolRunning(item.id)
-                    const hasResult =
-                      item.id !== 'path_diagnostics' && Boolean(runsByTool[item.id])
+                    const hasResult = item.id !== 'path_diagnostics' && Boolean(runsByTool[item.id])
                     const sourceState =
                       item.id === 'sntp_lookup'
                         ? (sources?.sntp_pool ?? sources?.sntp_lookup)
@@ -1218,7 +1216,11 @@ export function ToolsPage() {
                 </div>
 
                 {/* Quick interactive record type pills */}
-                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="DNS record type">
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="group"
+                  aria-label="DNS record type"
+                >
                   {dnsRecordTypes.map((type) => (
                     <button
                       key={type}

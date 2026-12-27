@@ -1,10 +1,16 @@
 """Shadow comparison and legacy-retirement readiness tests."""
 
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import NullPool
 
 from app.core.database import create_session_factory, session_scope
@@ -15,13 +21,15 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-async def factory(database_url: str):
+async def factory(database_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
     yield create_session_factory(engine)
     await engine.dispose()
 
 
-async def test_shadow_comparison_counts_both_histories(factory) -> None:
+async def test_shadow_comparison_counts_both_histories(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
     now = datetime.now(UTC)
     async with session_scope(factory) as session:
         host = (
@@ -67,7 +75,9 @@ async def test_shadow_comparison_counts_both_histories(factory) -> None:
         await session.execute(text("DELETE FROM hosts WHERE id = :id"), {"id": host})
 
 
-async def test_retirement_refuses_without_a_v2_runtime(factory) -> None:
+async def test_retirement_refuses_without_a_v2_runtime(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
     service = LegacyRetirementService(factory)
 
     readiness = await service.readiness()

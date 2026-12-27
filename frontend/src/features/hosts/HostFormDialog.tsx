@@ -52,9 +52,7 @@ export function HostFormDialog({ host, onClose }: HostFormDialogProps) {
   const isSaving = submittingBatch || createHost.isPending || updateHost.isPending
 
   const isAdding = host === null
-  const allValid = entries.every(
-    (entry) => entry.name.trim() !== '' && entry.address.trim() !== '',
-  )
+  const allValid = entries.every((entry) => entry.name.trim() !== '' && entry.address.trim() !== '')
 
   function updateEntry(id: number, patch: Partial<Omit<HostDraft, 'id'>>) {
     setEntries((prev) => prev.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)))
@@ -113,11 +111,7 @@ export function HostFormDialog({ host, onClose }: HostFormDialogProps) {
       }
       const failedLabel = remaining[0]?.name.trim() || remaining[0]?.address.trim() || 'host'
       const reason = caught instanceof ApiError ? caught.message : 'Could not save the host.'
-      setError(
-        entries.length > 1
-          ? `Failed on "${failedLabel}": ${reason}`
-          : reason,
-      )
+      setError(entries.length > 1 ? `Failed on "${failedLabel}": ${reason}` : reason)
     } finally {
       setSubmittingBatch(false)
     }

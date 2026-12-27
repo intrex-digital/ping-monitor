@@ -1,14 +1,15 @@
 """Unit tests for the evaluator's metric calculations."""
 
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
-from app.models import AlertRule
+from app.models import AlertRule, ProbeSample
 from app.monitor.alerts import _metric
 
 
-def sample(now: datetime, seconds_ago: int, status: int, rtt_us: int | None = None):
-    return SimpleNamespace(
+def sample(now: datetime, seconds_ago: int, status: int, rtt_us: int | None = None) -> ProbeSample:
+    return ProbeSample(
+        target_id=1,
+        worker_id=1,
         ts=now - timedelta(seconds=seconds_ago),
         status=status,
         rtt_us=rtt_us,

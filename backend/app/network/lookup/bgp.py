@@ -368,9 +368,7 @@ def _enrich_routeviews_descriptions(
                     missing_origins.append(num)
         if not any(not row.get("description") for row in rows):
             return rows
-        descs = _lookup_asn_descriptions(
-            missing_origins, fetch=fetch, cache=cache, max_ttl=max_ttl
-        )
+        descs = _lookup_asn_descriptions(missing_origins, fetch=fetch, cache=cache, max_ttl=max_ttl)
         enriched: list[dict[str, object]] = []
         for row in rows:
             if row.get("description"):
@@ -622,13 +620,7 @@ def _build_graph_payload(
         if peer_asn <= 0 or peer_asn == asn:
             continue
         raw_type = str(item.get("type") or "").lower()
-        role = (
-            "upstream"
-            if raw_type == "left"
-            else "downstream"
-            if raw_type == "right"
-            else "peer"
-        )
+        role = "upstream" if raw_type == "left" else "downstream" if raw_type == "right" else "peer"
         v4_peers = _safe_int(item.get("v4_peers"))
         v6_peers = _safe_int(item.get("v6_peers"))
         af_peers = v4_peers if af == 4 else v6_peers

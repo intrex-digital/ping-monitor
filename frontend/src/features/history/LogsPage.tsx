@@ -119,7 +119,9 @@ export function LogsPage() {
                       {entry.up_at === null ? '-' : formatTime(entry.up_at)}
                     </td>
                     <td className="px-2.5 tabular-nums">
-                      {entry.duration_seconds === null ? 'ongoing' : formatDuration(entry.duration_seconds)}
+                      {entry.duration_seconds === null
+                        ? 'ongoing'
+                        : formatDuration(entry.duration_seconds)}
                     </td>
                   </tr>
                 ))}

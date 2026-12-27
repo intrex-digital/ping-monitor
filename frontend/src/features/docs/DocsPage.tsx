@@ -142,7 +142,9 @@ export function DocsPage() {
                   type="button"
                   onClick={() => chooseLanguage(option)}
                   className={`rounded-[5px] px-3 py-1.5 text-label ${
-                    language === option ? 'bg-primary text-on-primary' : 'text-ink hover:bg-background'
+                    language === option
+                      ? 'bg-primary text-on-primary'
+                      : 'text-ink hover:bg-background'
                   }`}
                   aria-pressed={language === option}
                 >

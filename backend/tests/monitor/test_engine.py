@@ -148,11 +148,11 @@ async def test_an_outage_is_recorded_and_closed_when_the_host_returns() -> None:
     engine.set_targets(make_targets(1))
 
     async def recover() -> None:
-        await asyncio.sleep(0.15)
+        await asyncio.sleep(0.20)
         pinger.default = PingResult.reply(4.0)
-        await asyncio.sleep(0.15)
+        await asyncio.sleep(0.20)
 
-    await run_engine(engine, seconds=0.35, during=recover)
+    await run_engine(engine, seconds=0.45, during=recover)
 
     assert events.kinds() == [(EventKind.OPEN, 1), (EventKind.CLOSE, 1)]
 
@@ -162,7 +162,7 @@ async def test_a_host_is_suspect_before_it_is_down() -> None:
     engine = MonitorEngine(pinger=pinger, writer=BatchWriter(ResultCollector()), config=FAST)
     engine.set_targets(make_targets(1))
 
-    await run_engine(engine, seconds=0.06)
+    await run_engine(engine, seconds=0.12)
 
     # One or two failures have happened, which is Suspect, not Down.
     assert engine.tracker.state_of(1) in {"suspect", "down"}

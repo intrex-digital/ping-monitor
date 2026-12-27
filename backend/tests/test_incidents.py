@@ -1,11 +1,17 @@
 """Incident acknowledgement, escalation and outbox tests."""
 
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import NullPool
 
 from app.core.database import create_session_factory, session_scope
@@ -16,13 +22,17 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-async def factory(database_url: str):
+async def factory(database_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
     yield create_session_factory(engine)
     await engine.dispose()
 
 
-async def _incident(factory, *, next_escalation_at: datetime | None = None):
+async def _incident(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    next_escalation_at: datetime | None = None,
+) -> tuple[int, int]:
     async with session_scope(factory) as session:
         target = Target(name="incident-target", host_or_ip="10.210.0.1")
         session.add(target)
@@ -47,7 +57,9 @@ async def _incident(factory, *, next_escalation_at: datetime | None = None):
         return target.id, incident.id
 
 
-async def test_acknowledgement_pauses_escalation(factory) -> None:
+async def test_acknowledgement_pauses_escalation(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
     target_id, incident_id = await _incident(
         factory, next_escalation_at=datetime.now(UTC) + timedelta(minutes=10)
     )
@@ -63,7 +75,9 @@ async def test_acknowledgement_pauses_escalation(factory) -> None:
         await session.execute(text("DELETE FROM targets WHERE id = :id"), {"id": target_id})
 
 
-async def test_unacknowledged_incident_advances_tier_and_emits_outbox(factory) -> None:
+async def test_unacknowledged_incident_advances_tier_and_emits_outbox(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
     now = datetime.now(UTC)
     target_id, incident_id = await _incident(factory, next_escalation_at=now - timedelta(seconds=1))
     service = IncidentService(factory)

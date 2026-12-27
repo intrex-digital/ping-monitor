@@ -109,7 +109,7 @@ def test_bgp_info_and_whois_views_come_from_rdap() -> None:
 def test_bgp_graph_builds_full_adjacency_graph_from_ripestat() -> None:
     def fake_fetch(url: str, **_kwargs: Any) -> TextResponse:
         if "as-overview" in url:
-            body = {"data": {"holder": "GOOGLE"}}
+            body: dict[str, object] = {"data": {"holder": "GOOGLE"}}
         else:
             body = {
                 "data": {
