@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -31,6 +31,12 @@ from app.models import (
 from app.network.service_checks import ServiceCheckOutcome, run_service_check
 from app.schemas.service_checks import ServiceCheckCreate, validate_check_config
 from app.services.notifications import enqueue_initial_notifications, enqueue_recovery_notification
+from app.services.scope import (
+    TargetScopes,
+    load_target_scopes,
+    maintenance_applies,
+    primary_root_group,
+)
 
 logger = logging.getLogger(__name__)
 SERVICE_CHECK_RETENTION_DAYS = 90
@@ -305,8 +311,18 @@ class ServiceCheckService:
         rule = await self._system_rule(session, check)
         rule.severity = outcome.severity or "warning"
         rule.description = (outcome.error or outcome.status)[:1000]
+        scopes = await load_target_scopes(session, [target])
+        root_group = primary_root_group(
+            scopes.groups.get(target.id, frozenset()),
+            scopes.group_parents,
+        )
+        group_key = (
+            f"group:{root_group}:service-check:{check.kind}"
+            if root_group is not None
+            else f"target:{target.id}:service-check:{check.id}"
+        )
         suppressed, suppressed_by, parent_incident_id = await self._suppression(
-            session, target, worker_id, now
+            session, target, worker_id, group_key, scopes, now
         )
 
         if is_alerting:
@@ -324,16 +340,19 @@ class ServiceCheckService:
                     suppressed=suppressed,
                     suppressed_by=suppressed_by,
                     dedup_key=f"service-check:{check.id}",
-                    group_key=f"target:{target.id}",
+                    group_key=group_key,
                     parent_incident_id=parent_incident_id,
                     last_seen_at=now,
                 )
                 session.add(incident)
                 await session.flush()
                 incident.escalation_tier = self._alert_tier(outcome)
-                enqueue_initial_notifications(
-                    session, incident, rule, target, value=1.0, threshold=1.0
-                )
+                if suppressed_by is not None:
+                    incident.notification_state = "suppressed"
+                else:
+                    enqueue_initial_notifications(
+                        session, incident, rule, target, value=1.0, threshold=1.0
+                    )
             else:
                 was_suppressed = incident.suppressed
                 incident.last_seen_at = now
@@ -356,27 +375,22 @@ class ServiceCheckService:
 
     @staticmethod
     async def _suppression(
-        session: AsyncSession, target: Target, worker_id: int, now: datetime
+        session: AsyncSession,
+        target: Target,
+        worker_id: int,
+        group_key: str,
+        scopes: TargetScopes,
+        now: datetime,
     ) -> tuple[bool, int | None, int | None]:
-        active_window = await session.scalar(
-            select(MaintenanceWindow.id)
-            .where(
-                MaintenanceWindow.starts_at <= now,
-                MaintenanceWindow.ends_at > now,
-                or_(
-                    MaintenanceWindow.target_id == target.id,
-                    and_(
-                        MaintenanceWindow.target_id.is_(None),
-                        or_(
-                            MaintenanceWindow.site.is_(None),
-                            MaintenanceWindow.site == target.site,
-                        ),
-                    ),
-                ),
+        active_windows = (
+            await session.execute(
+                select(MaintenanceWindow).where(
+                    MaintenanceWindow.starts_at <= now,
+                    MaintenanceWindow.ends_at > now,
+                )
             )
-            .limit(1)
-        )
-        if active_window is not None:
+        ).scalars()
+        if any(maintenance_applies(window, target, scopes) for window in active_windows):
             return True, None, None
 
         upstream_ids = (
@@ -386,22 +400,39 @@ class ServiceCheckService:
                 )
             )
         ).scalars().all()
-        if not upstream_ids:
-            return False, None, None
-        upstream_incident = await session.execute(
+        if upstream_ids:
+            upstream_incident = await session.execute(
+                select(AlertIncident.target_id, AlertIncident.id)
+                .join(AlertRule, AlertRule.id == AlertIncident.rule_id)
+                .where(
+                    AlertIncident.target_id.in_(upstream_ids),
+                    AlertIncident.worker_id == worker_id,
+                    AlertIncident.state == "firing",
+                    AlertIncident.suppressed.is_(False),
+                    AlertRule.metric == "consecutive_timeouts",
+                )
+                .order_by(AlertIncident.opened_at.desc())
+                .limit(1)
+            )
+            row = upstream_incident.first()
+            if row is not None:
+                return True, row[0], row[1]
+
+        group_incident = await session.execute(
             select(AlertIncident.target_id, AlertIncident.id)
             .join(AlertRule, AlertRule.id == AlertIncident.rule_id)
             .where(
-                AlertIncident.target_id.in_(upstream_ids),
+                AlertIncident.group_key == group_key,
+                AlertIncident.target_id != target.id,
                 AlertIncident.worker_id == worker_id,
                 AlertIncident.state == "firing",
                 AlertIncident.suppressed.is_(False),
-                AlertRule.metric == "consecutive_timeouts",
+                AlertRule.metric == "service_check_failure",
             )
-            .order_by(AlertIncident.opened_at.desc())
+            .order_by(AlertIncident.opened_at, AlertIncident.id)
             .limit(1)
         )
-        row = upstream_incident.first()
+        row = group_incident.first()
         return (False, None, None) if row is None else (True, row[0], row[1])
 
     @staticmethod

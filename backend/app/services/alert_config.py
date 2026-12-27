@@ -15,9 +15,11 @@ from app.core.database import session_scope
 from app.models import (
     AlertIncident,
     AlertRule,
+    DeviceGroup,
     MaintenanceWindow,
     ProbeSample,
     ProbeWorker,
+    Site,
     Target,
     TargetBaseline,
     TargetDependency,
@@ -64,6 +66,7 @@ class AlertConfigService:
         values = _rule_values(payload)
         _reject_service_check_rule_name(str(values["name"]))
         async with session_scope(self._session_factory) as session:
+            await _validate_scope_ids(session, values.get("group_id"), values.get("site_id"))
             rule = AlertRule(**values)
             session.add(rule)
             await _flush_conflict(session, "a rule with that name already exists")
@@ -90,6 +93,8 @@ class AlertConfigService:
                 "severity": rule.severity,
                 "enabled": rule.enabled,
                 "description": rule.description,
+                "group_id": rule.group_id,
+                "site_id": rule.site_id,
             }
             merged.update(changes.model_dump(exclude_unset=True))
             try:
@@ -98,6 +103,7 @@ class AlertConfigService:
                 raise AlertConfigInvalidError(str(error)) from error
             _reject_service_check_rule_name(validated.name)
             values = _rule_values(validated)
+            await _validate_scope_ids(session, values.get("group_id"), values.get("site_id"))
             for key, value in values.items():
                 setattr(rule, key, value)
             rule.updated_at = datetime.now(UTC)
@@ -129,6 +135,8 @@ class AlertConfigService:
                 severity=rule.severity,
                 enabled=False,
                 description=rule.description,
+                group_id=rule.group_id,
+                site_id=rule.site_id,
             )
             session.add(copy)
             await _flush_conflict(session, "a rule with that name already exists")
@@ -229,17 +237,15 @@ class AlertConfigService:
 
     async def create_maintenance(self, payload: MaintenanceWindowWrite) -> MaintenanceWindow:
         async with session_scope(self._session_factory) as session:
-            if (
-                payload.target_id is not None
-                and await session.get(Target, payload.target_id) is None
-            ):
-                raise AlertConfigNotFoundError(f"target {payload.target_id} does not exist")
+            await _validate_maintenance_scope(session, payload)
             window = MaintenanceWindow(
                 name=payload.name,
                 starts_at=payload.starts_at.astimezone(UTC),
                 ends_at=payload.ends_at.astimezone(UTC),
                 target_id=payload.target_id,
                 site=_clean(payload.site),
+                site_id=payload.site_id,
+                group_id=payload.group_id,
             )
             session.add(window)
             await session.flush()
@@ -259,6 +265,8 @@ class AlertConfigService:
             ends_at = values.get("ends_at", window.ends_at)
             target_id = values.get("target_id", window.target_id)
             site = values.get("site", window.site)
+            site_id = values.get("site_id", window.site_id)
+            group_id = values.get("group_id", window.group_id)
             try:
                 checked = MaintenanceWindowWrite.model_validate(
                     {
@@ -267,20 +275,20 @@ class AlertConfigService:
                         "ends_at": ends_at,
                         "target_id": target_id,
                         "site": site,
+                        "site_id": site_id,
+                        "group_id": group_id,
                     }
                 )
             except ValueError as error:
                 raise AlertConfigInvalidError(str(error)) from error
-            if (
-                checked.target_id is not None
-                and await session.get(Target, checked.target_id) is None
-            ):
-                raise AlertConfigNotFoundError(f"target {checked.target_id} does not exist")
+            await _validate_maintenance_scope(session, checked)
             window.name = checked.name
             window.starts_at = checked.starts_at.astimezone(UTC)
             window.ends_at = checked.ends_at.astimezone(UTC)
             window.target_id = checked.target_id
             window.site = _clean(checked.site)
+            window.site_id = checked.site_id
+            window.group_id = checked.group_id
             await session.flush()
             await session.refresh(window)
             return window
@@ -389,6 +397,23 @@ async def _available_copy_name(session: AsyncSession, name: str) -> str:
 
 def _clean(value: str | None) -> str | None:
     return value.strip() if value is not None and value.strip() else None
+
+
+async def _validate_scope_ids(
+    session: AsyncSession, group_id: int | None, site_id: int | None
+) -> None:
+    if group_id is not None and await session.get(DeviceGroup, group_id) is None:
+        raise AlertConfigNotFoundError(f"group {group_id} does not exist")
+    if site_id is not None and await session.get(Site, site_id) is None:
+        raise AlertConfigNotFoundError(f"site {site_id} does not exist")
+
+
+async def _validate_maintenance_scope(
+    session: AsyncSession, payload: MaintenanceWindowWrite
+) -> None:
+    if payload.target_id is not None and await session.get(Target, payload.target_id) is None:
+        raise AlertConfigNotFoundError(f"target {payload.target_id} does not exist")
+    await _validate_scope_ids(session, payload.group_id, payload.site_id)
 
 
 def _would_create_dependency_cycle(

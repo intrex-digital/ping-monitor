@@ -26,6 +26,8 @@ class AlertRuleWrite(BaseModel):
     severity: AlertSeverity
     enabled: bool = True
     description: str | None = Field(default=None, max_length=2000)
+    group_id: int | None = Field(default=None, gt=0)
+    site_id: int | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def _strip_name(self) -> AlertRuleWrite:
@@ -34,6 +36,7 @@ class AlertRuleWrite(BaseModel):
             raise ValueError("Enter a name for the rule")
         if self.description is not None:
             self.description = self.description.strip() or None
+        _validate_rule_scope(self.group_id, self.site_id)
         return self
 
 
@@ -49,6 +52,8 @@ class AlertRuleUpdate(BaseModel):
     severity: AlertSeverity | None = None
     enabled: bool | None = None
     description: str | None = Field(default=None, max_length=2000)
+    group_id: int | None = Field(default=None, gt=0)
+    site_id: int | None = Field(default=None, gt=0)
 
 
 class RuleCopy(BaseModel):
@@ -74,6 +79,8 @@ class MaintenanceWindowWrite(BaseModel):
     ends_at: datetime
     target_id: int | None = Field(default=None, gt=0)
     site: str | None = Field(default=None, max_length=100)
+    site_id: int | None = Field(default=None, gt=0)
+    group_id: int | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def _validate_window(self) -> MaintenanceWindowWrite:
@@ -81,7 +88,7 @@ class MaintenanceWindowWrite(BaseModel):
         if not self.name:
             raise ValueError("Enter a name for the maintenance window")
         _validate_window_times(self.starts_at, self.ends_at)
-        _validate_scope(self.target_id, self.site)
+        _validate_scope(self.target_id, self.site, self.site_id, self.group_id)
         return self
 
 
@@ -91,6 +98,8 @@ class MaintenanceWindowUpdate(BaseModel):
     ends_at: datetime | None = None
     target_id: int | None = Field(default=None, gt=0)
     site: str | None = Field(default=None, max_length=100)
+    site_id: int | None = Field(default=None, gt=0)
+    group_id: int | None = Field(default=None, gt=0)
 
 
 class MaintenanceWindowRead(BaseModel):
@@ -102,6 +111,8 @@ class MaintenanceWindowRead(BaseModel):
     ends_at: datetime
     target_id: int | None
     site: str | None
+    site_id: int | None
+    group_id: int | None
 
 
 class DependencyRead(BaseModel):
@@ -118,10 +129,20 @@ def _validate_window_times(starts_at: datetime, ends_at: datetime) -> None:
         raise ValueError("The maintenance end must be after its start")
 
 
-def _validate_scope(target_id: int | None, site: str | None) -> None:
-    if target_id is not None and site is not None:
-        raise ValueError("Choose a target, a site, or all targets")
+def _validate_scope(
+    target_id: int | None,
+    site: str | None,
+    site_id: int | None,
+    group_id: int | None,
+) -> None:
+    if sum(value is not None for value in (target_id, site, site_id, group_id)) > 1:
+        raise ValueError("Choose a target, group, or site scope")
     if site is not None:
         site = site.strip()
         if not site:
             raise ValueError("The maintenance site cannot be blank")
+
+
+def _validate_rule_scope(group_id: int | None, site_id: int | None) -> None:
+    if group_id is not None and site_id is not None:
+        raise ValueError("Choose a group or a site for the alert rule, not both")

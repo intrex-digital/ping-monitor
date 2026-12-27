@@ -74,3 +74,26 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 
   return body as T
 }
+
+export async function requestBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  const headers = new Headers(init.headers)
+  if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    ...init,
+    headers,
+  })
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as unknown
+    if (response.status === 401 && !path.startsWith('/api/auth/login')) {
+      notifyUnauthorized()
+    }
+    throw new ApiError(
+      response.status,
+      messageFrom(body) ?? `The server answered with ${String(response.status)}`,
+    )
+  }
+  return response.blob()
+}

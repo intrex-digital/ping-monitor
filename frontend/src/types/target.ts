@@ -18,6 +18,7 @@ export interface Target {
   readonly name: string
   readonly host_or_ip: string
   readonly site: string | null
+  readonly site_id: number | null
   readonly notes: string | null
   readonly subnet: string | null
   readonly tags_json: Record<string, unknown>

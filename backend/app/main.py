@@ -28,8 +28,10 @@ from app.api.diagnostics import target_router as diagnostics_target_router
 from app.api.health import probe_router
 from app.api.health import router as health_router
 from app.api.hosts import router as hosts_router
+from app.api.inventory import router as inventory_router
 from app.api.live import router as live_router
 from app.api.monitoring import router as monitoring_router
+from app.api.reports import router as reports_router
 from app.api.service_checks import router as service_checks_router
 from app.api.targets import router as targets_router
 from app.api.targets import workers_router
@@ -52,7 +54,9 @@ from app.services.history import HistoryService
 from app.services.hosts import HostService
 from app.services.importing import HostImportService
 from app.services.incidents import IncidentService
+from app.services.inventory import InventoryService
 from app.services.maintenance import MaintenanceService
+from app.services.reports import ReportService
 from app.services.retirement import V2_RUNTIME_FLAG
 from app.services.service_checks import ServiceCheckRunner, ServiceCheckService
 from app.services.settings import SettingsService
@@ -95,6 +99,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     delivery_task: asyncio.Task[None] | None = None
     lifecycle_task: asyncio.Task[None] | None = None
     retention_task: asyncio.Task[None] | None = None
+    report_task: asyncio.Task[None] | None = None
     service_check_runner: ServiceCheckRunner | None = getattr(
         application.state, "service_check_runner", None
     )
@@ -113,6 +118,12 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             delivery_task = asyncio.create_task(
                 delivery_service.run_forever(background_stop),
                 name="notification-delivery",
+            )
+        report_service: ReportService | None = getattr(application.state, "reports", None)
+        if report_service is not None:
+            report_task = asyncio.create_task(
+                report_service.run_forever(background_stop),
+                name="scheduled-sla-reports",
             )
         if incident_service is not None:
             lifecycle_task = asyncio.create_task(
@@ -163,7 +174,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         background_stop.set()
-        for task in (delivery_task, lifecycle_task, retention_task):
+        for task in (delivery_task, lifecycle_task, retention_task, report_task):
             if task is not None:
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
@@ -247,6 +258,8 @@ def create_app(
     target_runner: TargetProbeRunner | None = None,
     alert_delivery: AlertDeliveryService | None = None,
     service_check_service: ServiceCheckService | None = None,
+    inventory_service: InventoryService | None = None,
+    report_service: ReportService | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -341,6 +354,12 @@ def create_app(
         if target_service is not None
         else TargetService(session_factory, dual_write_legacy=True)
     )
+    application.state.inventory = (
+        inventory_service if inventory_service is not None else InventoryService(session_factory)
+    )
+    application.state.reports = (
+        report_service if report_service is not None else ReportService(session_factory)
+    )
     application.state.alerts = (
         alert_service if alert_service is not None else AlertQueryService(session_factory)
     )
@@ -377,10 +396,12 @@ def create_app(
         health_router, prefix=API_PREFIX, dependencies=[Depends(get_current_user)]
     )
     application.include_router(hosts_router, prefix=API_PREFIX)
+    application.include_router(inventory_router, prefix=API_PREFIX)
     application.include_router(targets_router, prefix=API_PREFIX)
     application.include_router(service_checks_router, prefix=API_PREFIX)
     application.include_router(workers_router, prefix=API_PREFIX)
     application.include_router(alerts_router, prefix=API_PREFIX)
+    application.include_router(reports_router, prefix=API_PREFIX)
     application.include_router(diagnostics_router, prefix=API_PREFIX)
     application.include_router(diagnostics_target_router, prefix=API_PREFIX)
     application.include_router(monitoring_router, prefix=API_PREFIX)

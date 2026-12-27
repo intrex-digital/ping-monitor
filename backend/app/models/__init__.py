@@ -15,7 +15,9 @@ from app.models.base import Base
 from app.models.diagnostics import DiagnosticJob, TraceHop, TraceRun
 from app.models.event import StatusEvent
 from app.models.host import Host
+from app.models.inventory import DeviceGroup, Site, TargetGroupMembership
 from app.models.ping import OUTCOME_VALUES, PingHourly, PingRecord
+from app.models.reports import ReportSchedule
 from app.models.setting import Setting
 from app.models.targets import (
     MaintenanceWindow,
@@ -40,6 +42,7 @@ __all__ = [
     "AlertRule",
     "AlertRuleState",
     "Base",
+    "DeviceGroup",
     "DiagnosticJob",
     "Host",
     "MaintenanceWindow",
@@ -51,14 +54,17 @@ __all__ = [
     "ProbeRollup1m",
     "ProbeSample",
     "ProbeWorker",
+    "ReportSchedule",
     "ServiceCheck",
     "ServiceCheckResult",
     "ServiceCheckRollup",
     "Setting",
+    "Site",
     "StatusEvent",
     "Target",
     "TargetBaseline",
     "TargetDependency",
+    "TargetGroupMembership",
     "TargetHealthEvent",
     "TargetState",
     "TraceHop",

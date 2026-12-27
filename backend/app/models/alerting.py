@@ -40,6 +40,7 @@ class AlertRule(Base):
             "'flap_count_1h','service_check_failure')",
             name="metric",
         ),
+        CheckConstraint("group_id IS NULL OR site_id IS NULL", name="scope"),
         CheckConstraint("operator IN ('gt','gte','lt','lte')", name="operator"),
         CheckConstraint(
             "baseline_multiplier IS NULL OR baseline_multiplier > 0",
@@ -65,6 +66,12 @@ class AlertRule(Base):
     severity: Mapped[str] = mapped_column(String(8), nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
+    group_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("device_groups.id", ondelete="RESTRICT")
+    )
+    site_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("sites.id", ondelete="RESTRICT")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"), nullable=False
     )
@@ -155,14 +162,21 @@ class NotificationOutbox(Base):
             "status IN ('pending','sending','sent','failed','suppressed')", name="status"
         ),
         CheckConstraint("urgency IN ('critical','warning','info','recovery')", name="urgency"),
+        CheckConstraint(
+            "incident_id IS NOT NULL OR report_schedule_id IS NOT NULL",
+            name="owner",
+        ),
         UniqueConstraint("dedup_key", name="uq_notification_outbox_dedup"),
         Index("ix_notification_outbox_status_created", "status", "created_at"),
         PrimaryKeyConstraint("id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
-    incident_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("alert_incidents.id", ondelete="CASCADE"), nullable=False
+    incident_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("alert_incidents.id", ondelete="CASCADE")
+    )
+    report_schedule_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("report_schedules.id", ondelete="SET NULL")
     )
     channel: Mapped[str] = mapped_column(String(24), nullable=False)
     urgency: Mapped[str] = mapped_column(String(12), nullable=False)

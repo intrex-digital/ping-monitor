@@ -332,6 +332,8 @@ async def _sync_incident_notification_state(session: AsyncSession, outbox_id: in
     if outbox is None:
         return
     incident_id = outbox.incident_id
+    if incident_id is None:
+        return
     incident = await session.get(AlertIncident, incident_id)
     if incident is None:
         return

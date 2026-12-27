@@ -65,6 +65,7 @@ class Target(Base):
             "site",
             postgresql_where=text("site IS NOT NULL"),
         ),
+        Index("ix_targets_site_id", "site_id"),
         Index("ix_targets_tags", "tags_json", postgresql_using="gin"),
         Index(
             "uq_targets_icmp",
@@ -89,6 +90,9 @@ class Target(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     host_or_ip: Mapped[str] = mapped_column(String(253), nullable=False)
     site: Mapped[str | None] = mapped_column(String(100))
+    site_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("sites.id", ondelete="SET NULL")
+    )
     notes: Mapped[str | None] = mapped_column(Text)
     subnet: Mapped[str | None] = mapped_column(String(64))
     tags_json: Mapped[dict[str, object]] = mapped_column(
@@ -195,6 +199,8 @@ class MaintenanceWindow(Base):
     __table_args__ = (
         CheckConstraint("ends_at > starts_at", name="range"),
         Index("ix_maintenance_windows_target_starts", "target_id", "starts_at"),
+        Index("ix_maintenance_windows_site_starts", "site_id", "starts_at"),
+        Index("ix_maintenance_windows_group_starts", "group_id", "starts_at"),
         PrimaryKeyConstraint("id"),
     )
 
@@ -206,6 +212,12 @@ class MaintenanceWindow(Base):
         BigInteger, ForeignKey("targets.id", ondelete="CASCADE")
     )
     site: Mapped[str | None] = mapped_column(String(100))
+    site_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("sites.id", ondelete="RESTRICT")
+    )
+    group_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("device_groups.id", ondelete="RESTRICT")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"), nullable=False
     )

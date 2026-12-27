@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -35,6 +35,13 @@ from app.monitor.tuning import effective_trigger
 from app.services.notifications import (
     enqueue_initial_notifications,
     enqueue_recovery_notification,
+)
+from app.services.scope import (
+    TargetScopes,
+    alert_scope_matches,
+    load_target_scopes,
+    maintenance_applies,
+    primary_root_group,
 )
 
 FLAP_WINDOW = timedelta(hours=1)
@@ -112,6 +119,7 @@ class AlertEvaluator:
         opened = updated = resolved = suppressed = 0
         max_window = max(max(rule.window_seconds for rule in rules), 300)
         target_ids = [target.id for target in targets]
+        target_scopes = await load_target_scopes(session, targets)
         since = moment - timedelta(seconds=max_window)
         sample_rows = (
             await session.execute(
@@ -171,31 +179,17 @@ class AlertEvaluator:
                 select(MaintenanceWindow).where(
                     MaintenanceWindow.starts_at <= moment,
                     MaintenanceWindow.ends_at > moment,
-                    or_(
-                        MaintenanceWindow.target_id.in_(target_ids),
-                        and_(
-                            MaintenanceWindow.target_id.is_(None),
-                            or_(
-                                MaintenanceWindow.site.is_(None),
-                                MaintenanceWindow.site.in_(
-                                    {target.site for target in targets if target.site is not None}
-                                ),
-                            ),
-                        ),
-                    ),
                 )
             )
-        ).scalars()
-        maintenance_targets: set[int] = set()
-        maintenance_sites: set[str] = set()
-        global_maintenance = False
-        for window in maintenance_rows:
-            if window.target_id is not None:
-                maintenance_targets.add(window.target_id)
-            elif window.site is None:
-                global_maintenance = True
-            else:
-                maintenance_sites.add(window.site)
+        ).scalars().all()
+        maintenance_targets = {
+            target.id
+            for target in targets
+            if any(
+                maintenance_applies(window, target, target_scopes)
+                for window in maintenance_rows
+            )
+        }
 
         event_rows = (
             await session.execute(
@@ -225,11 +219,7 @@ class AlertEvaluator:
         flap_counts = {(row[0], row[1]): int(row[2]) for row in event_rows}
 
         for target in targets:
-            maintenance = (
-                global_maintenance
-                or target.id in maintenance_targets
-                or (target.site is not None and target.site in maintenance_sites)
-            )
+            maintenance = target.id in maintenance_targets
             for worker_id in workers:
                 pair = (target.id, worker_id)
                 samples = samples_by_pair.get(pair, [])
@@ -238,6 +228,17 @@ class AlertEvaluator:
                 baseline = baselines.get(pair)
                 flap_count = flap_counts.get(pair, 0)
                 for rule in rules:
+                    if not _rule_matches_target(rule, target.id, target_scopes):
+                        continue
+                    group_root = primary_root_group(
+                        target_scopes.groups.get(target.id, frozenset()),
+                        target_scopes.group_parents,
+                    )
+                    group_key = (
+                        f"group:{group_root}:rule:{rule.id}:worker:{worker_id}"
+                        if group_root is not None
+                        else _group_key(target.id, moment)
+                    )
                     outcome = await self._evaluate_rule(
                         session,
                         rule=rule,
@@ -247,6 +248,7 @@ class AlertEvaluator:
                         flap_count=flap_count,
                         baseline=baseline,
                         maintenance=maintenance,
+                        group_key=group_key,
                         rule_states=rule_states,
                         open_incidents=open_incidents,
                         now=moment,
@@ -284,6 +286,7 @@ class AlertEvaluator:
         flap_count: int,
         baseline: TargetBaseline | None,
         maintenance: bool,
+        group_key: str,
         rule_states: dict[tuple[int, int, int], AlertRuleState],
         open_incidents: dict[str, AlertIncident],
         now: datetime,
@@ -324,7 +327,6 @@ class AlertEvaluator:
         state.last_value = _decimal(metric.value)
         state.last_evaluated_at = now
         dedup_key = _dedup_key(rule.id, target.id, worker_id)
-        group_key = _group_key(target.id, now)
         incident = open_incidents.get(dedup_key)
 
         opened = updated = resolved = suppressed = 0
@@ -347,7 +349,12 @@ class AlertEvaluator:
                     suppressed += 1
                 else:
                     await self._set_dependency_suppression(
-                        session, incident=incident, target=target, worker_id=worker_id
+                        session,
+                        incident=incident,
+                        target=target,
+                        worker_id=worker_id,
+                        rule=rule,
+                        group_key=group_key,
                     )
                     if incident.suppressed:
                         suppressed += 1
@@ -355,9 +362,25 @@ class AlertEvaluator:
                 suppressed_by = await self._dependency_suppressor(
                     session, target_id=target.id, worker_id=worker_id
                 )
-                parent_id = await self._parent_incident_id(
-                    session, target_id=suppressed_by, worker_id=worker_id
+                group_parent = (
+                    None
+                    if suppressed_by is not None
+                    else _group_parent_incident(
+                        open_incidents.values(),
+                        group_key=group_key,
+                        target_id=target.id,
+                        worker_id=worker_id,
+                    )
                 )
+                parent_id = (
+                    await self._parent_incident_id(
+                        session, target_id=suppressed_by, worker_id=worker_id
+                    )
+                    if suppressed_by is not None
+                    else None if group_parent is None else group_parent.id
+                )
+                if group_parent is not None:
+                    suppressed_by = group_parent.target_id
                 incident = AlertIncident(
                     rule_id=rule.id,
                     target_id=target.id,
@@ -379,14 +402,17 @@ class AlertEvaluator:
                 session.add(incident)
                 await session.flush()
                 open_incidents[dedup_key] = incident
-                enqueue_initial_notifications(
-                    session,
-                    incident,
-                    rule,
-                    target,
-                    value=metric.value,
-                    threshold=threshold,
-                )
+                if group_parent is not None:
+                    incident.notification_state = "suppressed"
+                else:
+                    enqueue_initial_notifications(
+                        session,
+                        incident,
+                        rule,
+                        target,
+                        value=metric.value,
+                        threshold=threshold,
+                    )
                 opened += 1
                 if suppressed_by is not None:
                     suppressed += 1
@@ -453,15 +479,47 @@ class AlertEvaluator:
         incident: AlertIncident,
         target: Target,
         worker_id: int,
+        rule: AlertRule,
+        group_key: str,
     ) -> None:
+        was_suppressed = incident.suppressed
         suppressed_by = await self._dependency_suppressor(
             session, target_id=target.id, worker_id=worker_id
         )
-        incident.suppressed = suppressed_by is not None
-        incident.suppressed_by = suppressed_by
-        incident.parent_incident_id = await self._parent_incident_id(
-            session, target_id=suppressed_by, worker_id=worker_id
+        parent_incident = (
+            None
+            if suppressed_by is not None
+            else await _query_group_parent_incident(
+                session,
+                group_key=group_key,
+                target_id=target.id,
+                worker_id=worker_id,
+            )
         )
+        incident.suppressed = suppressed_by is not None or parent_incident is not None
+        incident.suppressed_by = (
+            suppressed_by
+            if suppressed_by is not None
+            else None if parent_incident is None else parent_incident.target_id
+        )
+        incident.parent_incident_id = (
+            await self._parent_incident_id(
+                session, target_id=suppressed_by, worker_id=worker_id
+            )
+            if suppressed_by is not None
+            else None if parent_incident is None else parent_incident.id
+        )
+        if was_suppressed and not incident.suppressed:
+            incident.escalation_tier = max(1, incident.escalation_tier + 1)
+            incident.notification_state = "pending"
+            enqueue_initial_notifications(
+                session,
+                incident,
+                rule,
+                target,
+                value=_optional_float(incident.last_value),
+                threshold=float(rule.threshold_value),
+            )
 
     async def _parent_incident_id(
         self, session: AsyncSession, *, target_id: int | None, worker_id: int
@@ -720,6 +778,54 @@ def _dedup_key(rule_id: int, target_id: int, worker_id: int) -> str:
 def _group_key(target_id: int, now: datetime) -> str:
     bucket = int(now.timestamp()) // 120
     return f"target:{target_id}:{bucket}"
+
+
+def _rule_matches_target(rule: AlertRule, target_id: int, scopes: TargetScopes) -> bool:
+    return alert_scope_matches(rule.group_id, rule.site_id, target_id, scopes)
+
+
+def _group_parent_incident(
+    incidents: Iterable[AlertIncident],
+    *,
+    group_key: str,
+    target_id: int,
+    worker_id: int,
+) -> AlertIncident | None:
+    candidates = sorted(
+        (
+            incident
+            for incident in incidents
+            if incident.group_key == group_key
+            and incident.target_id != target_id
+            and incident.worker_id == worker_id
+            and incident.state == "firing"
+            and not incident.suppressed
+        ),
+        key=lambda incident: (incident.opened_at, incident.id),
+    )
+    return candidates[0] if candidates else None
+
+
+async def _query_group_parent_incident(
+    session: AsyncSession,
+    *,
+    group_key: str,
+    target_id: int,
+    worker_id: int,
+) -> AlertIncident | None:
+    return await session.scalar(
+        select(AlertIncident)
+        .where(
+            AlertIncident.group_key == group_key,
+            AlertIncident.target_id != target_id,
+            AlertIncident.worker_id == worker_id,
+            AlertIncident.state == "firing",
+            AlertIncident.resolved_at.is_(None),
+            AlertIncident.suppressed.is_(False),
+        )
+        .order_by(AlertIncident.opened_at, AlertIncident.id)
+        .limit(1)
+    )
 
 
 def _next_escalation(now: datetime, severity: str) -> datetime:

@@ -264,25 +264,31 @@ database. Hermetic tests use local protocol fixtures and do not make public netw
 
 **Goal:** support operational grouping and management reporting.
 
-Tasks:
+**Implementation status:** Complete locally. Migration and database-backed report paths require
+PostgreSQL validation.
 
-- Add canonical groups and sites with hierarchy.
-- Support bulk add/edit/pause/delete/export operations.
-- Add parent-device/dependency and single-alert aggregation.
-- Add per-group/per-site alert rules and quiet windows.
-- Add uptime/SLA calculations by target, group and site.
-- Add monthly/rolling reports with planned maintenance exclusion.
-- Export PDF and Excel/CSV reports.
-- Add scheduled report delivery through configured channels.
-- Add report data to the public or authenticated UI as appropriate.
+Completed:
 
-Acceptance criteria:
+- [x] Add canonical groups and sites with hierarchy.
+- [x] Support bulk add/edit/pause/resume/delete/group/site/export operations.
+- [x] Add parent-device/dependency and deterministic single-alert aggregation.
+- [x] Add per-group/per-site alert rules and maintenance scopes.
+- [x] Add uptime/SLA calculations by target, group and site.
+- [x] Add monthly/rolling reports with planned maintenance exclusion.
+- [x] Export PDF and Excel/CSV reports.
+- [x] Add scheduled report delivery through configured notification channels.
+- [x] Add authenticated inventory and report management UI.
 
-- A parent switch incident can suppress or group downstream incidents deterministically.
-- Bulk operations apply atomically or return a per-row result.
-- Site/SLA reports are reproducible from rollups and incident state.
-- PDF and Excel exports match the displayed calculation.
-- Scheduled report delivery uses notification outbox/retry behavior.
+Acceptance criteria verified locally:
+
+- [x] A parent switch incident can suppress or group downstream incidents deterministically.
+- [x] Bulk operations validate affected targets and apply in one database transaction.
+- [x] Report calculations use minute rollups through 90 days and hourly rollups for longer ranges.
+- [x] Maintenance overlap is prorated out of rollup availability calculations.
+- [x] Scheduled report delivery reuses durable notification outbox/retry behavior.
+
+Pending validation: apply migration `0011` and run PostgreSQL-backed schedule, hierarchy and report
+integration tests on a configured database.
 
 ### Phase 6 — Inventory and Lightweight Troubleshooting
 

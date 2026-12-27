@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from app.api.deps import get_current_user
 from app.monitor.target_runner import TargetProbeRunner
+from app.schemas.inventory import BulkTargetsRead, BulkTargetsWrite
 from app.schemas.targets import (
     SeriesPoint,
     SeriesRead,
@@ -91,6 +92,31 @@ async def create_target(
         raise _problem(error) from error
     await _reload_target_runner(request)
     return TargetRead.model_validate(target)
+
+
+@router.post("/bulk", response_model=BulkTargetsRead)
+async def bulk_targets(
+    request: Request,
+    payload: BulkTargetsWrite,
+    service: TargetService = Depends(get_target_service),
+) -> BulkTargetsRead:
+    try:
+        result = await service.bulk(payload)
+    except TargetError as error:
+        raise _problem(error) from error
+    await _reload_target_runner(request)
+    return result
+
+
+@router.get("/export.csv", response_class=Response)
+async def export_targets(
+    service: TargetService = Depends(get_target_service),
+) -> Response:
+    return Response(
+        content=await service.export_csv(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="pingmonitor-targets.csv"'},
+    )
 
 
 @router.get("/workers", response_model=list[WorkerRead], summary="Probe workers")

@@ -8,8 +8,10 @@ import { LoginPage } from '@/features/auth/LoginPage'
 import { RequireSession } from '@/features/auth/RequireSession'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { DocsPage } from '@/features/docs/DocsPage'
+import { InventoryPage } from '@/features/inventory/InventoryPage'
 import { LogsPage } from '@/features/history/LogsPage'
 import { PublicViewPage } from '@/features/public/PublicViewPage'
+import { ReportsPage } from '@/features/reports/ReportsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { TargetsPage } from '@/features/targets/TargetsPage'
 import { ThemeProvider } from '@/features/theme/ThemeProvider'
@@ -63,6 +65,22 @@ export function App() {
               element={
                 <Console>
                   <TargetsPage />
+                </Console>
+              }
+            />
+            <Route
+              path="/inventory"
+              element={
+                <Console>
+                  <InventoryPage />
+                </Console>
+              }
+            />
+            <Route
+              path="/reports"
+              element={
+                <Console>
+                  <ReportsPage />
                 </Console>
               }
             />

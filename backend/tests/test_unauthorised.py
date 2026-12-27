@@ -125,6 +125,12 @@ class StubTargets:
     async def workers(self) -> list[object]:
         return []
 
+    async def bulk(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def export_csv(self) -> str:
+        return "id,name,host_or_ip\n"
+
 
 class StubAlerts:
     """The alert query service without a database."""
@@ -201,6 +207,55 @@ class StubRunner:
         return None
 
 
+class StubInventory:
+    async def groups(self) -> list[object]:
+        return []
+
+    async def sites(self) -> list[object]:
+        return []
+
+    async def memberships(self, *_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    async def create_group(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def update_group(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def delete_group(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def create_site(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def update_site(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def delete_site(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+
+class StubReports:
+    async def sla_report(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def export(self, *_args: object, **_kwargs: object) -> bytes:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def schedules(self) -> list[object]:
+        return []
+
+    async def create_schedule(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+    async def update_schedule(self, *_args: object, **_kwargs: object) -> object:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+    async def delete_schedule(self, *_args: object, **_kwargs: object) -> None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stub")
+
+
 def make_app() -> FastAPI:
     """An application whose routes answer without a database.
 
@@ -219,6 +274,8 @@ def make_app() -> FastAPI:
         alert_config_service=StubAlertConfig(),  # type: ignore[arg-type]
         service_check_service=StubServiceChecks(),  # type: ignore[arg-type]
         alert_delivery=StubAlertDelivery(),  # type: ignore[arg-type]
+        inventory_service=StubInventory(),  # type: ignore[arg-type]
+        report_service=StubReports(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
 

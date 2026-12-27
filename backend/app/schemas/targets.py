@@ -18,6 +18,7 @@ class TargetRead(BaseModel):
     name: str
     host_or_ip: str
     site: str | None = None
+    site_id: int | None = None
     notes: str | None = None
     subnet: str | None = None
     tags_json: dict[str, object] = Field(default_factory=dict)
@@ -40,6 +41,7 @@ class TargetWrite(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     host_or_ip: str = Field(min_length=1, max_length=253)
     site: str | None = Field(default=None, max_length=100)
+    site_id: int | None = Field(default=None, gt=0)
     notes: str | None = Field(default=None, max_length=2000)
     subnet: str | None = Field(default=None, max_length=64)
     tags_json: dict[str, object] = Field(default_factory=dict)
@@ -68,6 +70,7 @@ class TargetUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     host_or_ip: str | None = Field(default=None, min_length=1, max_length=253)
     site: str | None = Field(default=None, max_length=100)
+    site_id: int | None = Field(default=None, gt=0)
     subnet: str | None = Field(default=None, max_length=64)
     tags_json: dict[str, object] | None = None
     protocol: Protocol | None = None
