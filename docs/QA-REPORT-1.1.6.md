@@ -1,7 +1,7 @@
 # QA Report — 1.1.6
 
 **Date:** 12 December 2026
-**Build:** `installer/output/PingMonitor-Setup.exe`, 78,233,072 bytes, SHA-256
+**Build:** `installer/output/PulseMonitor-Setup.exe`, 78,233,072 bytes, SHA-256
 `6ecfdd59bcb929f1fb9990f829d27138c59baf69116646a2efef6c71b8387f70`.
 
 ## Installation
@@ -19,7 +19,7 @@ Upgraded in place over 1.1.5 through the real installer.
 
 | Check | Result |
 |---|---|
-| Public top bar text | `PingMonitor` and `Go to Console` only |
+| Public top bar text | `PulseMonitor` and `Go to Console` only |
 | Public page title beside brand | absent |
 | Signed-in top bar | brand, sections, Live, admin, Sign out; no page name |
 | Settings width | form fields span the page |

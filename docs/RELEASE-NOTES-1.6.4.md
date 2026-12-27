@@ -1,4 +1,4 @@
-# PingMonitor 1.6.4
+# PulseMonitor 1.6.4
 
 Keep the public status page limited to hosts added on the Console.
 

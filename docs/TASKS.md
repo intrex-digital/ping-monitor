@@ -1,6 +1,6 @@
 # Tasks
 
-Build PingMonitor one task at a time. Never ask AI to build the whole application in one prompt.
+Build PulseMonitor one task at a time. Never ask AI to build the whole application in one prompt.
 
 ## Workflow
 

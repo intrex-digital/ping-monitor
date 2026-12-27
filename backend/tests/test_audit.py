@@ -1,7 +1,7 @@
 """Tests for the audit log.
 
 SECURITY.md asks for logins, failed logins and password changes to be recorded with a time and a
-source address. The record goes to the `pingmonitor.audit` logger, so these tests read it there.
+source address. The record goes to the `pulsemonitor.audit` logger, so these tests read it there.
 """
 
 import logging
@@ -19,7 +19,7 @@ def make_client() -> TestClient:
 
 
 def test_a_successful_login_is_recorded(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="pingmonitor.audit")
+    caplog.set_level(logging.INFO, logger="pulsemonitor.audit")
     client = make_client()
 
     client.post("/api/auth/login", json={"password": PASSWORD})
@@ -29,7 +29,7 @@ def test_a_successful_login_is_recorded(caplog: pytest.LogCaptureFixture) -> Non
 
 
 def test_a_failed_login_is_recorded_without_the_password(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="pingmonitor.audit")
+    caplog.set_level(logging.INFO, logger="pulsemonitor.audit")
     client = make_client()
 
     client.post("/api/auth/login", json={"password": "not-the-password"})
@@ -39,7 +39,7 @@ def test_a_failed_login_is_recorded_without_the_password(caplog: pytest.LogCaptu
 
 
 def test_a_logout_is_recorded(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="pingmonitor.audit")
+    caplog.set_level(logging.INFO, logger="pulsemonitor.audit")
     client = make_client()
     client.post("/api/auth/login", json={"password": PASSWORD})
 
@@ -49,7 +49,7 @@ def test_a_logout_is_recorded(caplog: pytest.LogCaptureFixture) -> None:
 
 
 def test_an_audit_record_cannot_forge_a_new_line(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="pingmonitor.audit")
+    caplog.set_level(logging.INFO, logger="pulsemonitor.audit")
 
     audit("host.created", client="1.2.3.4", name="evil\ninjected")
 

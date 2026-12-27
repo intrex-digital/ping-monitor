@@ -5,7 +5,7 @@ to be recorded with a time and a source address. They go to a dedicated logger s
 filter
 them from ordinary engine chatter:
 
-    logger name: pingmonitor.audit
+    logger name: pulsemonitor.audit
 
 The record is a single line of `key=value` pairs. It never contains a password, a session token or a
 database credential.
@@ -14,7 +14,7 @@ database credential.
 import logging
 from typing import Any
 
-logger = logging.getLogger("pingmonitor.audit")
+logger = logging.getLogger("pulsemonitor.audit")
 
 
 def audit(event: str, *, client: str | None = None, **fields: Any) -> None:

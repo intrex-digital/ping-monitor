@@ -22,7 +22,7 @@ from app.network.base import DEFAULT_TIMEOUT_MS
 from app.network.ip_status import describe_status, outcome_for_status
 from app.network.results import PingOutcome, PingResult
 
-_REQUEST_PAYLOAD: Final = b"PingMonitor"
+_REQUEST_PAYLOAD: Final = b"PulseMonitor"
 # The reply buffer must hold the echo reply structure plus the returned payload and the 8 bytes of
 # ICMP header, otherwise IcmpSendEcho has nowhere to write the answer.
 _REPLY_HEADER_BYTES: Final = 8

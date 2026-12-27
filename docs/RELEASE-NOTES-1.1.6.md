@@ -1,10 +1,10 @@
-# PingMonitor 1.1.6
+# PulseMonitor 1.1.6
 
 Small layout corrections to the shared top bar and the full-width pages.
 
 ## What changed
 
-- The top bar now shows only the **PingMonitor** brand. The page name that sat beside it (Dashboard,
+- The top bar now shows only the **PulseMonitor** brand. The page name that sat beside it (Dashboard,
   Public status, Settings, …) is gone; the active section in the navigation is the page identity.
 - The public top bar contains only the brand and **Go to Console**. The Public / Console / Logs /
   Settings / Tools links are not shown to an anonymous visitor.
@@ -14,8 +14,8 @@ Small layout corrections to the shared top bar and the full-width pages.
 ## Verified
 
 - Installed in place over 1.1.5; both services Running, `/healthz` ready, hosts preserved.
-- `PingMonitor.exe --version` reports `1.1.6`.
-- Public page at `/`: top bar text is exactly **PingMonitor** and **Go to Console**.
+- `PulseMonitor.exe --version` reports `1.1.6`.
+- Public page at `/`: top bar text is exactly **PulseMonitor** and **Go to Console**.
 - Settings at `/settings`: fields span the page width.
 - All 16 end-to-end smoke checks pass.
 

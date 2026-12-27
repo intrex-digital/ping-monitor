@@ -78,7 +78,7 @@ def test_monitoring_status_start_and_stop_routes(caplog: pytest.LogCaptureFixtur
     )
 
     with (
-        caplog.at_level(logging.INFO, logger="pingmonitor.audit"),
+        caplog.at_level(logging.INFO, logger="pulsemonitor.audit"),
         TestClient(app, base_url="https://testserver") as client,
     ):
         client.cookies.set(SESSION_COOKIE, "admin-session")

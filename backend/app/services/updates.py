@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 GITHUB_REPO = "intrex-digital/ping-monitor"
 GITHUB_LATEST_RELEASE_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-INSTALLER_ASSET_NAME = "PingMonitor-Setup.exe"
+INSTALLER_ASSET_NAME = "PulseMonitor-Setup.exe"
 REQUEST_TIMEOUT_SECONDS = 15
 DOWNLOAD_TIMEOUT_SECONDS = 300
 
@@ -108,7 +108,7 @@ class UpdateApplyResult:
 
 
 class UpdateService:
-    """Checks GitHub releases for newer PingMonitor versions and applies or stages updates."""
+    """Checks GitHub releases for newer PulseMonitor versions and applies or stages updates."""
 
     def __init__(self, *, repo_root: Path | None = None) -> None:
         self._repo_root = repo_root if repo_root is not None else detect_repo_root()
@@ -123,7 +123,7 @@ class UpdateService:
             GITHUB_LATEST_RELEASE_URL,
             headers={
                 "Accept": "application/vnd.github+json",
-                "User-Agent": f"PingMonitor/{APP_VERSION}",
+                "User-Agent": f"PulseMonitor/{APP_VERSION}",
                 "X-GitHub-Api-Version": "2022-11-28",
             },
         )
@@ -146,7 +146,7 @@ class UpdateService:
     def _fetch_sha_sync(self, url: str) -> str | None:
         request = urllib.request.Request(
             url,
-            headers={"User-Agent": f"PingMonitor/{APP_VERSION}"},
+            headers={"User-Agent": f"PulseMonitor/{APP_VERSION}"},
         )
         try:
             with urllib.request.urlopen(
@@ -191,7 +191,7 @@ class UpdateService:
                 if not isinstance(asset, dict):
                     continue
                 name = str(asset.get("name") or "")
-                if name not in {"SHA256SUMS", "PingMonitor-Setup.exe.sha256"}:
+                if name not in {"SHA256SUMS", "PulseMonitor-Setup.exe.sha256"}:
                     continue
                 url = asset.get("browser_download_url")
                 if not isinstance(url, str):
@@ -249,7 +249,7 @@ class UpdateService:
             target_version=target_version,
             message=(
                 f"Updated source code from GitHub and rebuilt the web UI for v{target_version}. "
-                "Restart PingMonitor to run the new version."
+                "Restart PulseMonitor to run the new version."
             ),
             restart_required=True,
         )
@@ -262,7 +262,7 @@ class UpdateService:
         expected_size: int | None,
     ) -> Path:
         updates_dir = resolve_updates_dir()
-        filename = f"PingMonitor-Setup-{target_version}.exe"
+        filename = f"PulseMonitor-Setup-{target_version}.exe"
         target_path = updates_dir / filename
         temp_path = updates_dir / f"{filename}.part"
         if not installer_url.startswith(
@@ -276,7 +276,7 @@ class UpdateService:
 
         request = urllib.request.Request(
             installer_url,
-            headers={"User-Agent": f"PingMonitor/{APP_VERSION}"},
+            headers={"User-Agent": f"PulseMonitor/{APP_VERSION}"},
         )
         try:
             with (
@@ -325,7 +325,7 @@ class UpdateService:
                 install_mode=check.install_mode,
                 current_version=check.current_version,
                 target_version=check.latest_version,
-                message=f"PingMonitor v{check.current_version} is already up to date.",
+                message=f"PulseMonitor v{check.current_version} is already up to date.",
             )
 
         if check.install_mode == "source":
@@ -353,7 +353,7 @@ class UpdateService:
                 current_version=check.current_version,
                 target_version=check.latest_version,
                 message=(
-                    f"Downloaded PingMonitor v{check.latest_version} "
+                    f"Downloaded PulseMonitor v{check.latest_version} "
                     "and started the silent upgrade. "
                     "The service will restart automatically."
                 ),
@@ -366,8 +366,8 @@ class UpdateService:
             current_version=check.current_version,
             target_version=check.latest_version,
             message=(
-                f"Downloaded PingMonitor v{check.latest_version} installer from GitHub. "
-                "Run the downloaded PingMonitor-Setup.exe to complete the upgrade."
+                f"Downloaded PulseMonitor v{check.latest_version} installer from GitHub. "
+                "Run the downloaded PulseMonitor-Setup.exe to complete the upgrade."
             ),
             download_url="/api/system/update/installer",
             installer_filename=staged.name,

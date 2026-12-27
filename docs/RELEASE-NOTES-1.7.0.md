@@ -1,4 +1,4 @@
-# PingMonitor 1.7.0
+# PulseMonitor 1.7.0
 
 Design-system update: indigo tokens, bundled JetBrains Mono, light/dark themes and tighter type.
 

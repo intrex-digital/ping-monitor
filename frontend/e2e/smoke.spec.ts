@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('public status page loads and sign-in is available', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByText('PingMonitor')).toBeVisible()
+  await expect(page.getByText('PulseMonitor')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Go to Console' })).toBeVisible()
 })
 

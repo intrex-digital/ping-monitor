@@ -1,4 +1,4 @@
-# PingMonitor 1.4.0
+# PulseMonitor 1.4.0
 
 ICMP-filtering fallbacks and per-target trigger tuning.
 

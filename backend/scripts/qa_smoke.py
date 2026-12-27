@@ -1,4 +1,4 @@
-"""End-to-end check of a running PingMonitor.
+"""End-to-end check of a running PulseMonitor.
 
 Drives the real application over HTTP and the live WebSocket the way the browser does: sign in,
 the live channel, run a tool, add and remove a host, read the statistics and the log, change the
@@ -238,7 +238,7 @@ def check(host: str, password: str, result: Result) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="End-to-end check of a running PingMonitor.")
+    parser = argparse.ArgumentParser(description="End-to-end check of a running PulseMonitor.")
     parser.add_argument("--base-url", default="http://127.0.0.1:59698")
     parser.add_argument("--password", required=True, help="the administrator password")
     parser.add_argument("--skip-live", action="store_true", help="do not open the WebSocket")

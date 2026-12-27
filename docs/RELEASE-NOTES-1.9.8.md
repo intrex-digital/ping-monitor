@@ -1,4 +1,4 @@
-# PingMonitor 1.9.8
+# PulseMonitor 1.9.8
 
 Fixes the **BGP Information** Peers view, batched ASN description enrichment, and graph hover tooltip positioning.
 
@@ -15,4 +15,4 @@ Fixes the **BGP Information** Peers view, batched ASN description enrichment, an
 
 - Backend: `pytest tests/test_bgp.py tests/test_lookup_runners.py` (`14/14` passed), `ruff check`, and `mypy app/network/lookup/bgp.py` passed.
 - Frontend: `tsc --noEmit`, `eslint .`, `vitest run src/features/tools/ToolResults.test.tsx` (`13/13` passed), and `vite build` passed.
-- Packaged version is `1.9.8` (`installer/output/PingMonitor-Setup.exe`).
+- Packaged version is `1.9.8` (`installer/output/PulseMonitor-Setup.exe`).

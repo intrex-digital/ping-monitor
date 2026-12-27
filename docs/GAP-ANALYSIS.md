@@ -83,7 +83,7 @@ These would break a real user's install, upgrade or uninstall. All three release
 `installer/scripts/uninstall-service.ps1:25` reads:
 
 ```powershell
- = 'PingMonitorDatabase'
+ = 'PulseMonitorDatabase'
 ```
 
 The variable name is missing. PowerShell parses this as a *command* named `=`, so with
@@ -96,20 +96,20 @@ The term '=' is not recognized as the name of a cmdlet, function, script file, o
 Consequences:
 
 - Neither the application service nor the database service is removed by the uninstaller.
-- `installer/pingmonitor.iss:347-352` runs this script from `CurUninstallStepChanged`; it fails
+- `installer/pulsemonitor.iss:347-352` runs this script from `CurUninstallStepChanged`; it fails
   silently (run hidden), Inno continues, and the program files are deleted while two services remain
   registered against executables that no longer exist.
 - Line 46 refers to `$databaseService`, which is never assigned anywhere in the file.
 - The same typo is present in **v1.0.1 and v1.0.2** (`git show v1.0.1:installer/scripts/uninstall-service.ps1`),
   while `docs/RELEASE-NOTES-1.0.1.md:34` tells users "The uninstaller now removes both services."
 
-**Fix:** `$databaseService = 'PingMonitorDatabase'`, then prove it by running
+**Fix:** `$databaseService = 'PulseMonitorDatabase'`, then prove it by running
 `powershell -File installer/scripts/uninstall-service.ps1` against an installed copy before the next
 tag. Add a parse check of all `.ps1` files to the build script — `build-installer.ps1` does not do one.
 
 ### B2. Upgrading is impossible: the backup asks for a password nobody supplies (Code-read, config proven)
 
-`installer/pingmonitor.iss:265-281` runs `pg_dump` on an existing install:
+`installer/pulsemonitor.iss:265-281` runs `pg_dump` on an existing install:
 
 ```pascal
 Args := '-h 127.0.0.1 -p 15432 -U pingmonitor -Fc -f "' + Backup + '" pingmonitor';
@@ -124,13 +124,13 @@ installer then stops with "The backup before upgrading failed, so nothing was ch
 **Impact:** no 1.0.x install can upgrade to a later build. This defeats `TASK-037` and PRD success
 criterion INS-10.
 
-**Fix:** the application takes the dump itself (`PingMonitor.exe --backup-database`), reading the
+**Fix:** the application takes the dump itself (`PulseMonitor.exe --backup-database`), reading the
 password from the encrypted configuration and passing it to `pg_dump` through the child process
 environment. *(Implemented in 1.1.0.)*
 
 ### B3. The installer reports success after a failed database or service step (Code-read)
 
-`installer/pingmonitor.iss:295-307` and `:324-334` show a `MsgBox` when `init-database.ps1` or
+`installer/pulsemonitor.iss:295-307` and `:324-334` show a `MsgBox` when `init-database.ps1` or
 `install-service.ps1` fails, then fall through. Inno finishes with "Setup completed successfully".
 
 A user on a clean VM therefore ends up with a Start-menu shortcut, a Program Files copy, no database,
@@ -149,7 +149,7 @@ entered, listen on that address and on `127.0.0.1`."* That second binding does n
 So if the installer's address page is given anything other than `0.0.0.0`:
 
 - `http://localhost:59698/` fails, including the `[Run]` "Open the dashboard" entry and both shortcuts
-  (`installer/pingmonitor.iss:61-69`), which are hard-coded to `localhost`.
+  (`installer/pulsemonitor.iss:61-69`), which are hard-coded to `localhost`.
 - The service starts and looks healthy (`install-service.ps1:153-156` only checks `Running`), while the
   dashboard is unreachable from the machine that installed it.
 
@@ -285,9 +285,9 @@ engine is alive, and WinSW cannot call it. There is no readiness distinction any
 
 ### AR6. The service log has no rotation (Code-read, Medium)
 
-`configure_logging` attaches a plain `FileHandler` to `%ProgramData%\PingMonitor\logs\service.log`
+`configure_logging` attaches a plain `FileHandler` to `%ProgramData%\PulseMonitor\logs\service.log`
 (`backend/app/core/logging.py:22-31`). WinSW's `roll-by-size` applies to the wrapper's own log
-(`installer/services/PingMonitor.xml:36-40`), not this file. The engine logs at INFO per host change and
+(`installer/services/PulseMonitor.xml:36-40`), not this file. The engine logs at INFO per host change and
 per settings change, so this file grows without limit for the life of the installation.
 
 ### AR7. Retention only runs while the process is up, and never catches up on a gap (Code-read, Low)
@@ -343,7 +343,7 @@ Two further notes:
 | Traceroute | 30 hops, TTL via `IP_OPTION_INFORMATION`, stops on a responder-less error (`services/tools.py:172-198`); silent hops produce `timeout` lines, which matches `TEST_PLAN.md:81` |
 | Database redundancy | A single PostgreSQL service, no standby, no WAL archiving, no scheduled dump. The only backup is the pre-upgrade dump that cannot currently run (B2) |
 | Port conflicts | PostgreSQL is fixed to 15432 (`init-database.ps1:29`); `ARCHITECTURE.md:43` promises "or the next free port". If 15432 is taken the database service fails to start and the install reports a database failure |
-| Service dependency | `PingMonitor.xml:21` declares `<depend>PingMonitorDatabase</depend>`, but `MEMORY.md:98-100` records that this WinSW build ignores parts of the XML; whether the dependency is honoured has not been read back with `sc qc` (only the account and start type are, `install-service.ps1:134-140`) |
+| Service dependency | `PulseMonitor.xml:21` declares `<depend>PulseMonitorDatabase</depend>`, but `MEMORY.md:98-100` records that this WinSW build ignores parts of the XML; whether the dependency is honoured has not been read back with `sc qc` (only the account and start type are, `install-service.ps1:134-140`) |
 
 ---
 
@@ -420,21 +420,21 @@ The documents describe the system as it was before 1.0.1. The code and the relea
 
 | Document | Says | Reality |
 |---|---|---|
-| `ARCHITECTURE.md:43-44` | Database service is **`PingMonitorDB`**, runs as **`NetworkService`**, port 15432 or next free | Service is **`PingMonitorDatabase`**, runs as **`LocalService`** behind WinSW (`init-database.ps1:30,242-250`), fixed port 15432. ADR-006 (`DECISIONS.md:41-45`) still says NetworkService and was never superseded, which `RULES.md:14` requires |
+| `ARCHITECTURE.md:43-44` | Database service is **`PulseMonitorDB`**, runs as **`NetworkService`**, port 15432 or next free | Service is **`PulseMonitorDatabase`**, runs as **`LocalService`** behind WinSW (`init-database.ps1:30,242-250`), fixed port 15432. ADR-006 (`DECISIONS.md:41-45`) still says NetworkService and was never superseded, which `RULES.md:14` requires |
 | `ARCHITECTURE.md:90-100` | API table with `GET /api/hosts/{id}/stats` | Actual path is `/api/hosts/{id}/statistics`; `/api/settings`, `/api/settings/password`, `/api/auth/session` and `/api/hosts/import/sample` are undocumented |
-| `ARCHITECTURE.md:102-115` | Installer flow step 1 checks disk space; blank address means `0.0.0.0` | No disk-space check; blank address is rejected by the wizard (`pingmonitor.iss:165-171`) |
+| `ARCHITECTURE.md:102-115` | Installer flow step 1 checks disk space; blank address means `0.0.0.0` | No disk-space check; blank address is rejected by the wizard (`pulsemonitor.iss:165-171`) |
 | `ARCHITECTURE.md:165` | "The network layer sits behind an interface, so tests can use a fake pinger" | True, but the tool service bypasses name resolution (B5) |
-| `README.md:188-189` | Logs at `$env:ProgramFiles\PingMonitor\logs\service.log` | Logs are in `%ProgramData%\PingMonitor\logs` (`PingMonitor.xml:29`) |
-| `README.md:176-193` | `Get-Service PingMonitor` only | There are two services since 1.0.1 |
+| `README.md:188-189` | Logs at `$env:ProgramFiles\PulseMonitor\logs\service.log` | Logs are in `%ProgramData%\PulseMonitor\logs` (`PulseMonitor.xml:29`) |
+| `README.md:176-193` | `Get-Service PulseMonitor` only | There are two services since 1.0.1 |
 | `MEMORY.md:310-312` | "Current Task: None. Next: **TASK-011**" | Phases 1–9 are complete; this is 28 tasks stale |
 | `MEMORY.md:366-368` | "Next Step: Start **TASK-024**" | TASK-024 through TASK-037 are complete |
 | `MEMORY.md:5` / `TASKS.md:1-93` | Phases 1–9 complete, Phase 10 not started | Three releases are tagged, including two hotfixes for installer defects — the release gate was skipped |
-| `QA-REPORT.md:5` | Build tested is `installer/output/PingMonitor/PingMonitor.exe` | The shipped artifact is `PingMonitor-Setup.exe`; the report tests the payload, not the installer |
+| `QA-REPORT.md:5` | Build tested is `installer/output/PulseMonitor/PulseMonitor.exe` | The shipped artifact is `PulseMonitor-Setup.exe`; the report tests the payload, not the installer |
 | `QA-REPORT.md:81-108` then `:151-154` | "The Inno Setup script compiles" then "Phase 9's installer scripts ... have never been compiled or run" | Self-contradictory |
 | `QA-REPORT.md` | Sections 1–5 then 7 (no 6) | Numbering gap |
 | `RELEASE-NOTES-1.0.1.md:34` | "The uninstaller now removes both services" | False at `uninstall-service.ps1:25` (B1) |
 | `RELEASE-NOTES-1.0.2.md` | Silent on code signing, single account and plain HTTP | 1.0.0 carried those warnings; users of 1.0.2 do not get them |
-| `frontend/package.json:3`, `backend/app/main.py:91` | Version `0.1.0` | Installer is `1.0.2` (`pingmonitor.iss:18`); there is no single source of version truth |
+| `frontend/package.json:3`, `backend/app/main.py:91` | Version `0.1.0` | Installer is `1.0.2` (`pulsemonitor.iss:18`); there is no single source of version truth |
 | `backend/scripts/run_engine.py:11-12` | "the API for that arrives with TASK-019" | TASK-019 shipped |
 
 ---
@@ -479,7 +479,7 @@ Each step is small, testable, and unlocks the next.
 | # | Work | Done when |
 |---|---|---|
 | 1 | Fix `uninstall-service.ps1:25`, add a parse check for every script to `build-installer.ps1` | `powershell -File` on each script parses; uninstall leaves no service, no rule, no files |
-| 2 | Fix the upgrade backup (B2): take the dump through `PingMonitor.exe --backup-database` | Upgrade 1.0.2 → next build keeps hosts/history and writes a dump |
+| 2 | Fix the upgrade backup (B2): take the dump through `PulseMonitor.exe --backup-database` | Upgrade 1.0.2 → next build keeps hosts/history and writes a dump |
 | 3 | Make installer failures fatal (B3) and prove the dashboard answers before "success" (B4) | A forced DB failure ends setup with an error and a log tail; a successful install curls `/` and `/api/auth/session` |
 | 4 | Validate the address page (INS-05) and bind loopback as well as the chosen address | `localhost` and the chosen address both answer |
 | 5 | Fix hostname tools (B5) and chart aggregation (B6) | A hostname run produces reply lines; a 24 h window spans 24 h |

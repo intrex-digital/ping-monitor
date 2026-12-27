@@ -106,7 +106,7 @@ async def test_the_rate_limit_refuses_the_second_lookup() -> None:
 
 
 async def test_the_run_is_audited(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.INFO, logger="pingmonitor.audit"):
+    with caplog.at_level(logging.INFO, logger="pulsemonitor.audit"):
         await events_for("00:11:22:33:44:55")
     records = [record.message for record in caplog.records if "tool.mac_lookup" in record.message]
     assert any("outcome='registered'" in record for record in records)

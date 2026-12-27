@@ -1,4 +1,4 @@
-PingMonitor - Attribution and Third-Party Data Sources
+PulseMonitor - Attribution and Third-Party Data Sources
 
 == IEEE OUI / MA-M / MA-S Registries ==
 - Source: IEEE Standards Association (https://standards-oui.ieee.org/)

@@ -1,4 +1,4 @@
-# PingMonitor 1.9.0
+# PulseMonitor 1.9.0
 
 Control the background monitoring service directly from the top navigation bar and serve the dashboard over HTTPS by default.
 
@@ -10,7 +10,7 @@ Control the background monitoring service directly from the top navigation bar a
   - Stopping monitoring preserves the shared SQLAlchemy engine pool (`dispose_db=False`), re-applies stored monitoring settings on restart, and records `monitoring.started` / `monitoring.stopped` audit events.
 - **HTTPS by Default (`ADR-048`):**
   - Enabled HTTPS by default (`PINGMONITOR_TLS=1`) on the configured listen address and port (`59698`).
-  - Added built-in Windows `.NET` self-signed 2048-bit RSA PEM certificate generation (`app/core/tls.py`, `PingMonitor.exe --ensure-tls-cert`), stored in `%ProgramData%\PingMonitor\certs\cert.pem` and `key.pem` with SAN entries for `localhost`, `127.0.0.1`, `::1`, and the host's names/IPs.
+  - Added built-in Windows `.NET` self-signed 2048-bit RSA PEM certificate generation (`app/core/tls.py`, `PulseMonitor.exe --ensure-tls-cert`), stored in `%ProgramData%\PulseMonitor\certs\cert.pem` and `key.pem` with SAN entries for `localhost`, `127.0.0.1`, `::1`, and the host's names/IPs.
   - Supports custom CA-signed certificates via `PINGMONITOR_SSL_CERTFILE` and `PINGMONITOR_SSL_KEYFILE`, and `PINGMONITOR_TLS=0` for local HTTP development.
   - Sets `Secure` on session cookies over HTTPS, emits `Strict-Transport-Security: max-age=31536000` over HTTPS, updates installer `/healthz` probes and desktop/Start Menu shortcuts (`https://localhost:<port>/`), and updates `backend/scripts/qa_smoke.py` for HTTPS and `wss://`.
 

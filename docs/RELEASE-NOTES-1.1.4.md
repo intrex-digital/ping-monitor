@@ -1,4 +1,4 @@
-# PingMonitor 1.1.4
+# PulseMonitor 1.1.4
 
 The console is now a single-page application with no sidebar, dialogs for every option, a dedicated
 Logs page, and a public read-only status page.
@@ -7,7 +7,7 @@ Logs page, and a public read-only status page.
 
 ### Console
 
-- One full-width top bar: **PingMonitor**, page title, Live, **Logs**, **Public view**, **Settings**,
+- One full-width top bar: **PulseMonitor**, page title, Live, **Logs**, **Public view**, **Settings**,
   **Tools**, the account and Sign out. The sidebar is gone.
 - The dashboard is the console. Search, **Add Host**, **Import**, **Export** and **Reset All Ping
   Stats** sit above the numbered grid; the four buttons fill the row.
@@ -41,7 +41,7 @@ Logs page, and a public read-only status page.
 ## Verified
 
 - Installed in place over 1.1.3; both services Running, `/healthz` ready, hosts preserved.
-- `PingMonitor.exe --version` reports `1.1.4`.
+- `PulseMonitor.exe --version` reports `1.1.4`.
 - All 16 end-to-end smoke checks pass.
 - `/api/view` answers without a session and returns both hosts; `/api/hosts` and `/api/hosts/reset`
   still answer `401` without one.

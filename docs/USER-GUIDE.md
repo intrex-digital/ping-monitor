@@ -1,10 +1,10 @@
-# PingMonitor User Guide
+# PulseMonitor User Guide
 
-This guide covers how to install, configure, and operate **PingMonitor** (`1.9.x`). For product goals see [PRD.md](PRD.md); for internal architecture see [ARCHITECTURE.md](ARCHITECTURE.md); for lookup tool security boundaries see [LOOKUP-TOOLS.md](LOOKUP-TOOLS.md).
+This guide covers how to install, configure, and operate **PulseMonitor** (`1.9.x`). For product goals see [PRD.md](PRD.md); for internal architecture see [ARCHITECTURE.md](ARCHITECTURE.md); for lookup tool security boundaries see [LOOKUP-TOOLS.md](LOOKUP-TOOLS.md).
 
 ## Install
 
-1. Run **PingMonitor-Setup.exe** as administrator.
+1. Run **PulseMonitor-Setup.exe** as administrator.
    Windows SmartScreen may warn because the installer is not code-signed yet: choose **More info**, then **Run anyway**.
 2. Choose the address the dashboard should listen on:
    - `0.0.0.0` — every network interface, so other machines on the LAN can open the dashboard.
@@ -14,9 +14,9 @@ This guide covers how to install, configure, and operate **PingMonitor** (`1.9.x
    A typo or an address that does not belong to this machine is refused before anything is installed.
 3. Choose the web port. The default is **59698**; setup refuses a port that is already in use.
 4. Choose an administrator password of at least 12 characters and write it down. There is no way back into the dashboard without it; the reset command runs on the host machine only.
-5. Finish, then open **PingMonitor** from the desktop or Start menu, or browse to `https://localhost:59698/`.
+5. Finish, then open **PulseMonitor** from the desktop or Start menu, or browse to `https://localhost:59698/`.
 
-Setup creates the private PostgreSQL 17 database, generates a self-signed TLS certificate (`%ProgramData%\PingMonitor\certs`), registers both Windows services (`PingMonitor` and `PingMonitorDatabase`), opens the firewall rule (for non-loopback installs), and verifies `/healthz` reports ready before finishing.
+Setup creates the private PostgreSQL 17 database, generates a self-signed TLS certificate (`%ProgramData%\PulseMonitor\certs`), registers both Windows services (`PulseMonitor` and `PulseMonitorDatabase`), opens the firewall rule (for non-loopback installs), and verifies `/healthz` reports ready before finishing.
 
 ## Sign in & Top Bar
 
@@ -87,10 +87,10 @@ Organized into tabbed sections (**All settings**, **Monitoring**, **Lookup tools
 
 | What | Where |
 |---|---|
-| Program | `%ProgramFiles%\PingMonitor` |
-| Database, settings, encrypted credentials, TLS certs | `%ProgramData%\PingMonitor` |
-| Logs (rotating, 10 MB × 5) | `%ProgramData%\PingMonitor\logs` |
-| Pre-upgrade database dumps | `%ProgramData%\PingMonitor\backup` |
+| Program | `%ProgramFiles%\PulseMonitor` |
+| Database, settings, encrypted credentials, TLS certs | `%ProgramData%\PulseMonitor` |
+| Logs (rotating, 10 MB × 5) | `%ProgramData%\PulseMonitor\logs` |
+| Pre-upgrade database dumps | `%ProgramData%\PulseMonitor\backup` |
 
 PostgreSQL listens only on `127.0.0.1`.
 
@@ -99,23 +99,23 @@ PostgreSQL listens only on `127.0.0.1`.
 Upgrades automatically dump the database before replacing files. To take a manual backup from an elevated PowerShell:
 
 ```powershell
-& "$env:ProgramFiles\PingMonitor\PingMonitor\PingMonitor.exe" `
+& "$env:ProgramFiles\PulseMonitor\PulseMonitor\PulseMonitor.exe" `
   --backup-database `
-  --pg-dump "$env:ProgramFiles\PingMonitor\PostgreSQL\bin\pg_dump.exe" `
+  --pg-dump "$env:ProgramFiles\PulseMonitor\PostgreSQL\bin\pg_dump.exe" `
   --output "D:\backups\pingmonitor.dump"
 ```
 
 To reset the administrator password from an elevated PowerShell:
 
 ```powershell
-& "$env:ProgramFiles\PingMonitor\PingMonitor\PingMonitor.exe" `
+& "$env:ProgramFiles\PulseMonitor\PulseMonitor\PulseMonitor.exe" `
   --set-admin-password `
   --password-file C:\temp\new-password.txt
 ```
 
 ## Troubleshooting
 
-1. **Check Windows services:** `Get-Service PingMonitor, PingMonitorDatabase`
+1. **Check Windows services:** `Get-Service PulseMonitor, PulseMonitorDatabase`
 2. **Check health probe:** `Invoke-RestMethod https://127.0.0.1:59698/healthz` (use `-SkipCertificateCheck` in PowerShell 7 for the self-signed cert).
-3. **Read service logs:** `Get-Content "$env:ProgramData\PingMonitor\logs\service.log" -Tail 40`
-4. **Uninstall:** Run **Uninstall PingMonitor** from the Start menu; choose **Yes** to keep history/settings or **No** to remove all data.
+3. **Read service logs:** `Get-Content "$env:ProgramData\PulseMonitor\logs\service.log" -Tail 40`
+4. **Uninstall:** Run **Uninstall PulseMonitor** from the Start menu; choose **Yes** to keep history/settings or **No** to remove all data.

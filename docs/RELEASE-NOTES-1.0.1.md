@@ -1,4 +1,4 @@
-# PingMonitor 1.0.1
+# PulseMonitor 1.0.1
 
 Fixes the database step, which failed on 1.0.0 with *"Creating the database failed."*
 
@@ -17,7 +17,7 @@ either.
 
 ## What changed
 
-- **The database now runs as its own Windows service**, `PingMonitorDatabase`, hosted by the WinSW
+- **The database now runs as its own Windows service**, `PulseMonitorDatabase`, hosted by the WinSW
   wrapper that already ships with the product and running as `LocalService`. That is a non-admin
   account, so PostgreSQL starts, and it also means the database **comes back after a reboot** —
   something 1.0.0 did not do at all.
@@ -25,7 +25,7 @@ either.
 - Port and listen address are written to `postgresql.conf` instead of being passed on a command
   line, which removes a class of quoting failure.
 - The setup message on failure now points at
-  `%ProgramData%\PingMonitor\logs\init-database.log`, which records every step, instead of asking
+  `%ProgramData%\PulseMonitor\logs\init-database.log`, which records every step, instead of asking
   you to run a script by hand.
 - Re-running the setup repairs an interrupted install: it creates a missing data directory, sets the
   role's password again, and skips a database that already exists.
@@ -39,12 +39,12 @@ Run this setup again. If it stops, the log file above names the step; please att
 
 ## Install
 
-1. Download `PingMonitor-Setup.exe`.
+1. Download `PulseMonitor-Setup.exe`.
 2. Right-click, **Run as administrator**. SmartScreen warns because the file is not code-signed:
    **More info** → **Run anyway**.
 3. Choose the address to listen on (`0.0.0.0` for your network, `127.0.0.1` for this computer only),
    the port (59698), and an administrator password of at least 12 characters.
-4. Open **PingMonitor** from the desktop or Start menu: `http://localhost:59698/`.
+4. Open **PulseMonitor** from the desktop or Start menu: `http://localhost:59698/`.
 
-After installing, `PingMonitor` and `PingMonitorDatabase` should both show as Running in
+After installing, `PulseMonitor` and `PulseMonitorDatabase` should both show as Running in
 `services.msc`, and monitoring continues after a reboot.

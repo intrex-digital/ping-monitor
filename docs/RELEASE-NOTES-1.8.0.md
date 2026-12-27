@@ -1,4 +1,4 @@
-# PingMonitor 1.8.0
+# PulseMonitor 1.8.0
 
 Network lookup tools: MAC Lookup, MX Lookup, SNTP Lookup, Port Scanner, IP Lookup, Domain Whois and BGP Information.
 

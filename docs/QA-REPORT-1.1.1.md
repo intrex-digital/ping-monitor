@@ -5,7 +5,7 @@
 
 **Date:** 12 December 2026
 **Scope:** the database step of the installer. Everything else is unchanged from 1.1.0.
-**Build:** `installer/output/PingMonitor-Setup.exe`, 74.6 MB (78,205,898 bytes), SHA-256
+**Build:** `installer/output/PulseMonitor-Setup.exe`, 74.6 MB (78,205,898 bytes), SHA-256
 `969f43100948c6b4f4f474d503ddcd84dce6f01864b9b1dd76c322c1136a9f35`.
 **Published:** `v1.1.1`, asset uploaded; GitHub reports the same SHA-256 digest.
 
@@ -24,7 +24,7 @@ read `postgres.log`, which WinSW does not write, so it explained nothing.
   `LocalService` (`icacls /setowner`).
 - An existing cluster from 1.0.x is repaired the same way before the service starts, so re-running
   setup can work.
-- A failed start reports the tails of `PingMonitorDatabase.out.log`, `.err.log`, `.wrapper.log`,
+- A failed start reports the tails of `PulseMonitorDatabase.out.log`, `.err.log`, `.wrapper.log`,
   `postgres.log` and `initdb.log`.
 - The service account is verified by SID, not by the English name in `sc qc`.
 
@@ -54,4 +54,4 @@ Scheduled Task, the WinSW service, or the ACL calls, which need elevation.
 | The failure dialog's new log tail | needs a failure | break the database step deliberately on a VM |
 
 If setup stops again, the dialog now includes the last lines of the PostgreSQL service log. That text,
-or `%ProgramData%\PingMonitor\logs`, is what a diagnosis needs.
+or `%ProgramData%\PulseMonitor\logs`, is what a diagnosis needs.

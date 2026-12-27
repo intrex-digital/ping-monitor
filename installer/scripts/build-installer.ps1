@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds the release installer: PingMonitor-Setup.exe.
+    Builds the release installer: PulseMonitor-Setup.exe.
 
 .DESCRIPTION
     Runs the whole release chain in order:
@@ -8,7 +8,7 @@
       1. builds the web UI and packages the application (build-app.ps1),
       2. stages the PostgreSQL binaries the installer bundles (bin, lib and share only; the pgAdmin
          copy in an installed PostgreSQL is 690 MB and is not needed),
-      3. compiles installer\pingmonitor.iss with Inno Setup.
+      3. compiles installer\PulseMonitor.iss with Inno Setup.
 
     Needs no administrator rights. Needs Inno Setup 6, either installed or extracted portably with
     `/PORTABLE=1`; pass -Iscc to point at ISCC.exe if it is somewhere unusual.
@@ -22,7 +22,7 @@ param(
     [string]$Iscc = (Join-Path $env:LOCALAPPDATA 'Programs\InnoSetup\ISCC.exe'),
     #: An installed PostgreSQL to take bin, lib and share from. The private development copy is the
     #: default so a first build works on a machine that followed README.md.
-    [string]$PostgresDir = (Join-Path $env:LOCALAPPDATA 'PingMonitorDev\pgsql'),
+    [string]$PostgresDir = (Join-Path $env:LOCALAPPDATA 'PulseMonitorDev\pgsql'),
     [switch]$SkipApp
 )
 
@@ -37,7 +37,7 @@ if (-not $Python) {
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $installerDir = Join-Path $repoRoot 'installer'
 $staged = Join-Path $installerDir 'pgsql'
-$output = Join-Path $installerDir 'output\PingMonitor-Setup.exe'
+$output = Join-Path $installerDir 'output\PulseMonitor-Setup.exe'
 
 # The Visual C++ runtime ships inside the setup, because PostgreSQL will not start without it and a
 # clean machine often lacks it. It is 24 MB, so it is fetched once and ignored by git.
@@ -119,7 +119,7 @@ Write-Host "Staged $stagedMb MB of PostgreSQL from $PostgresDir"
 
 Write-Host '=== 3. compiling the installer ==='
 $ErrorActionPreference = 'Continue'
-& $Iscc (Join-Path $installerDir 'pingmonitor.iss') 2>&1 | ForEach-Object { Write-Host $_ }
+& $Iscc (Join-Path $installerDir 'PulseMonitor.iss') 2>&1 | ForEach-Object { Write-Host $_ }
 $isccExit = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 

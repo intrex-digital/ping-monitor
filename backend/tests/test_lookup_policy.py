@@ -131,7 +131,7 @@ def test_keys_are_limited_independently_and_can_be_reset() -> None:
 
 
 def test_a_lookup_audit_record_is_written(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.INFO, logger="pingmonitor.audit"):
+    with caplog.at_level(logging.INFO, logger="pulsemonitor.audit"):
         audit_lookup(
             "ip_lookup",
             client="1.2.3.4",

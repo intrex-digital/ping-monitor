@@ -1,4 +1,4 @@
-# PingMonitor 1.7.5
+# PulseMonitor 1.7.5
 
 Fix missing RTT for intermediate traceroute and pathping hops.
 

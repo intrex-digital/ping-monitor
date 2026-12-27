@@ -6,7 +6,7 @@ import {
   type ThemePreference,
 } from '@/features/theme/themeContext'
 
-const STORAGE_KEY = 'pingmonitor-theme'
+const STORAGE_KEY = 'pulsemonitor-theme'
 
 function readPreference(): ThemePreference {
   try {

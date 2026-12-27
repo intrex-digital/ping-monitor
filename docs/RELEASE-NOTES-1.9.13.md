@@ -1,4 +1,4 @@
-# PingMonitor 1.9.13
+# PulseMonitor 1.9.13
 
 ## What's Fixed
 

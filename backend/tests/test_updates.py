@@ -24,14 +24,14 @@ async def test_check_for_updates_detects_newer_github_release(tmp_path: Path) ->
     service = UpdateService(repo_root=tmp_path)
     fake_payload = {
         "tag_name": "v99.0.0",
-        "name": "PingMonitor v99.0.0",
+        "name": "PulseMonitor v99.0.0",
         "html_url": "https://github.com/intrex-digital/ping-monitor/releases/tag/v99.0.0",
         "published_at": "2026-12-20T12:00:00Z",
         "body": "Major improvements",
         "assets": [
             {
-                "name": "PingMonitor-Setup.exe",
-                "browser_download_url": "https://example.com/PingMonitor-Setup.exe",
+                "name": "PulseMonitor-Setup.exe",
+                "browser_download_url": "https://example.com/PulseMonitor-Setup.exe",
                 "size": 123456,
             }
         ],
@@ -44,7 +44,7 @@ async def test_check_for_updates_detects_newer_github_release(tmp_path: Path) ->
     assert result.latest_version == "99.0.0"
     assert result.update_available is True
     assert result.install_mode == "source"
-    assert result.installer_url == "https://example.com/PingMonitor-Setup.exe"
+    assert result.installer_url == "https://example.com/PulseMonitor-Setup.exe"
     assert result.installer_size_bytes == 123456
     assert isinstance(result.checked_at, datetime)
     assert result.checked_at.tzinfo == UTC
@@ -56,7 +56,7 @@ async def test_apply_update_returns_up_to_date_when_versions_match(tmp_path: Pat
     service = UpdateService(repo_root=tmp_path)
     fake_payload = {
         "tag_name": f"v{APP_VERSION}",
-        "name": f"PingMonitor v{APP_VERSION}",
+        "name": f"PulseMonitor v{APP_VERSION}",
         "html_url": f"https://github.com/intrex-digital/ping-monitor/releases/tag/v{APP_VERSION}",
         "body": "",
         "assets": [],

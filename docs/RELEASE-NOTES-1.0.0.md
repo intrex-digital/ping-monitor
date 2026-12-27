@@ -1,11 +1,11 @@
-# PingMonitor 1.0.0
+# PulseMonitor 1.0.0
 
 A Windows dashboard that watches whether hosts answer, records how long every ping took, and shows
 the history when something goes down.
 
 ## Install
 
-1. Download `PingMonitor-Setup.exe`.
+1. Download `PulseMonitor-Setup.exe`.
 2. Right-click and choose **Run as administrator**. Windows SmartScreen will warn you because the
    file is not code-signed yet: choose **More info**, then **Run anyway**.
 3. Choose the address to listen on, the port and an administrator password.
@@ -13,7 +13,7 @@ the history when something goes down.
      computer only.
    - The default port is 59698.
    - The password must be at least 12 characters. Write it down: there is no way back in without it.
-4. When setup finishes, open **PingMonitor** from the desktop or the Start menu.
+4. When setup finishes, open **PulseMonitor** from the desktop or the Start menu.
 
 The dashboard is then at `http://localhost:59698/` and the monitor runs as a Windows service, so it
 keeps watching with nobody signed in and starts again after a reboot.
@@ -48,10 +48,10 @@ keeps watching with nobody signed in and starts again after a reboot.
 
 ## Uninstalling
 
-Run **Uninstall PingMonitor** from the Start menu. You will be asked whether to keep the monitoring
+Run **Uninstall PulseMonitor** from the Start menu. You will be asked whether to keep the monitoring
 history and settings; choose **Yes** to keep them so a later install finds them again.
 
 ## data and logs
 
-- History and settings: `%ProgramData%\PingMonitor`
-- Logs: `%ProgramData%\PingMonitor\logs`
+- History and settings: `%ProgramData%\PulseMonitor`
+- Logs: `%ProgramData%\PulseMonitor\logs`

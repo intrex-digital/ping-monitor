@@ -18,7 +18,7 @@ from app.network.base import DEFAULT_TIMEOUT_MS
 from app.network.results import PingResult
 
 _MAX_PAYLOAD = 65507
-_PAYLOAD = b"PingMonitor"
+_PAYLOAD = b"PulseMonitor"
 
 
 def _payload(size: int) -> bytes:

@@ -242,7 +242,7 @@ def _backup_directory() -> Path:
     path = (
         Path(override)
         if override
-        else Path.home() / "PingMonitor" / "backups"
+        else Path.home() / "PulseMonitor" / "backups"
     )
     path.mkdir(parents=True, exist_ok=True)
     return path

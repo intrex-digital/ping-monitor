@@ -182,7 +182,7 @@ class AlertDeliveryService:
             provider,
             config,
             {
-                "title": "PingMonitor alert channel test",
+                "title": "PulseMonitor alert channel test",
                 "message": "Alert notifications are configured and reachable.",
             },
         )
@@ -453,7 +453,7 @@ def _validate_config(provider: str, config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _message(payload: dict[str, Any]) -> str:
-    title = str(payload.get("title") or "PingMonitor notification")
+    title = str(payload.get("title") or "PulseMonitor notification")
     message = str(payload.get("message") or "")
     if not message:
         message = json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
@@ -474,7 +474,7 @@ def deliver_notification(provider: str, config: dict[str, Any], payload: dict[st
 
 def _send_smtp(config: dict[str, Any], payload: dict[str, Any]) -> None:
     message = EmailMessage()
-    subject = str(payload.get("title") or "PingMonitor notification")
+    subject = str(payload.get("title") or "PulseMonitor notification")
     message["Subject"] = subject.replace("\r", " ").replace("\n", " ")[:200]
     message["From"] = config["sender"]
     message["To"] = config["recipient"]
@@ -535,7 +535,7 @@ def _send_webhook(provider: str, config: dict[str, Any], payload: dict[str, Any]
         }
     else:
         body = payload
-    headers = {"Content-Type": "application/json", "User-Agent": "PingMonitor"}
+    headers = {"Content-Type": "application/json", "User-Agent": "PulseMonitor"}
     headers.update(config.get("headers", {}))
     _post_json(config["url"], json.dumps(body, ensure_ascii=True).encode("utf-8"), headers)
 

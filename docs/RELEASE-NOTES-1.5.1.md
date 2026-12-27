@@ -1,4 +1,4 @@
-# PingMonitor 1.5.1
+# PulseMonitor 1.5.1
 
 Fix the corrupted text in the web UI.
 

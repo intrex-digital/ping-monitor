@@ -1,4 +1,4 @@
-# PingMonitor 1.2.3
+# PulseMonitor 1.2.3
 
 More informative network-tool output, with complete per-packet and per-hop detail.
 

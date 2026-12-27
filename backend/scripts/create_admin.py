@@ -41,7 +41,7 @@ async def set_password(password: str) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Set the PingMonitor administrator password.")
+    parser = argparse.ArgumentParser(description="Set the PulseMonitor administrator password.")
     parser.add_argument(
         "--password",
         help="the new password; omit it to be asked, which keeps it out of the shell history",

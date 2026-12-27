@@ -1,4 +1,4 @@
-# PingMonitor 1.1.1
+# PulseMonitor 1.1.1
 
 Fixes the database step that could still stop setup on a real machine.
 
@@ -24,21 +24,21 @@ showed nothing useful.
   (`icacls /setowner`) and its access list re-applied, so re-running setup over a failed attempt can
   work instead of failing again.
 - **The failure dialog shows the real log.** It now includes the WinSW service log
-  (`PingMonitorDatabase.out.log` / `.err.log` / `.wrapper.log`), PostgreSQL's log and the `initdb`
+  (`PulseMonitorDatabase.out.log` / `.err.log` / `.wrapper.log`), PostgreSQL's log and the `initdb`
   output, not a file that is normally absent.
 - **The service account is verified by SID**, not by matching the English name in `sc qc`, so a
   localised Windows is handled correctly.
 - The `initdb` output is written to `logs\initdb.log`, and the one-shot task's temporary directory is
-  inside `%ProgramData%\PingMonitor`, which `LocalService` can write.
+  inside `%ProgramData%\PulseMonitor`, which `LocalService` can write.
 
 ## Install
 
-1. Download `PingMonitor-Setup.exe` and run it as administrator.
+1. Download `PulseMonitor-Setup.exe` and run it as administrator.
 2. Choose the address, the port (59698) and an administrator password of at least 12 characters.
-3. Open **PingMonitor** from the desktop or Start menu: `http://localhost:59698/`.
+3. Open **PulseMonitor** from the desktop or Start menu: `http://localhost:59698/`.
 
 If setup stops at the database step again, the dialog now shows the last lines of the PostgreSQL
-service log. Please attach that text or the files in `%ProgramData%\PingMonitor\logs`.
+service log. Please attach that text or the files in `%ProgramData%\PulseMonitor\logs`.
 
 ## Also in this release
 

@@ -97,7 +97,7 @@ async def test_a_missing_server_is_refused_before_any_query() -> None:
 
 
 async def test_the_run_is_audited(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.INFO, logger="pingmonitor.audit"):
+    with caplog.at_level(logging.INFO, logger="pulsemonitor.audit"):
         await events_for(make_runner())
     messages = [record.message for record in caplog.records if "tool.sntp_lookup" in record.message]
     assert any("outcome='ok'" in message for message in messages)

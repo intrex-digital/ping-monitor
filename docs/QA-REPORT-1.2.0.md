@@ -1,7 +1,7 @@
 # QA Report — 1.2.0
 
 **Date:** 12 December 2026
-**Build:** `installer/output/PingMonitor-Setup.exe`
+**Build:** `installer/output/PulseMonitor-Setup.exe`
 **Size:** 78,310,101 bytes
 **SHA-256:** `63AA2B40E0A11C01E41A1F73D431580A4C854ACC53F1BAA77EDEA41951B44B96`
 **Packaged version:** `1.2.0`
@@ -20,7 +20,7 @@
 | Frontend format | `prettier --check src` | pass |
 | Frontend build | `npm.cmd run build` | pass (large-bundle warning only) |
 | Installer build | `build-installer.ps1` | pass |
-| Packaged version | `PingMonitor.exe --version` | `1.2.0` |
+| Packaged version | `PulseMonitor.exe --version` | `1.2.0` |
 
 ## Installer
 

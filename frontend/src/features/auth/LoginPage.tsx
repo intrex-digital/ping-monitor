@@ -63,7 +63,7 @@ export function LoginPage() {
       <PublicTopBar />
       <main className="flex flex-1 items-center justify-center p-4">
         <Card className="w-full max-w-sm">
-          <h1 className="text-page-title">PingMonitor</h1>
+          <h1 className="text-page-title">PulseMonitor</h1>
           <p className="mt-1 text-label text-muted">Sign in to open the console.</p>
 
           <form className="mt-4 flex flex-col gap-3" onSubmit={handleSubmit} noValidate>

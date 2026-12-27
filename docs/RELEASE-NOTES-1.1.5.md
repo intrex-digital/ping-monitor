@@ -1,4 +1,4 @@
-# PingMonitor 1.1.5
+# PulseMonitor 1.1.5
 
 The public status page is now the landing page, Settings is a real page, and every screen shares one
 top bar.
@@ -25,7 +25,7 @@ top bar.
 Every page — public status, console, Logs, Settings, Tools and sign-in — uses the same header:
 
 ```
-PingMonitor   <page title>   Public  Console  Logs  Settings  Tools   [Go to Console | Live admin Sign out]
+PulseMonitor   <page title>   Public  Console  Logs  Settings  Tools   [Go to Console | Live admin Sign out]
 ```
 
 The active section is highlighted. The public variant shows **Go to Console**; the signed-in variant
@@ -41,7 +41,7 @@ shows the live indicator, account and Sign out.
 ## Verified
 
 - Installed in place over 1.1.4; both services Running, `/healthz` ready, hosts preserved.
-- `PingMonitor.exe --version` reports `1.1.5`.
+- `PulseMonitor.exe --version` reports `1.1.5`.
 - `/` renders the public page; `/console`, `/logs`, `/settings` and `/tools` render the console pages;
   `/view` redirects to `/`.
 - `GET /api/view` answers without a session; `/api/hosts` and `/api/hosts/reset` still answer `401`.

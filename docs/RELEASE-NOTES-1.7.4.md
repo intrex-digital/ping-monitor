@@ -1,4 +1,4 @@
-# PingMonitor 1.7.4
+# PulseMonitor 1.7.4
 
 Theme-aware scrollbars and fully rounded popup surfaces.
 

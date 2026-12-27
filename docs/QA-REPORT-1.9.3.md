@@ -1,7 +1,7 @@
 # QA Report — 1.9.3
 
 **Date:** 18 December 2026
-**Build:** `installer/output/PingMonitor-Setup.exe`
+**Build:** `installer/output/PulseMonitor-Setup.exe`
 **Size:** 79,264,454 bytes
 **SHA-256:** `20FD4639780ACBC3E6EAB1DC9A57D7BD3709AC2ADF3C9D2ECE38EB2315994744`
 **Packaged version:** `1.9.3`
@@ -16,7 +16,7 @@
 | Backend lint/types (`ruff` + `mypy` on `app/`) | pass |
 | Frontend checks (`vitest`, `tsc`, `eslint`, `prettier` on changed files, `vite build`) | 21 files / 78 tests passed |
 | Application package (`build-app.ps1`) & `--version` | `1.9.3` |
-| Installer build (`ISCC.exe installer/pingmonitor.iss`) | pass |
+| Installer build (`ISCC.exe installer/pulsemonitor.iss`) | pass |
 
 ## Notes
 

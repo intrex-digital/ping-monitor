@@ -105,7 +105,7 @@ async def test_an_external_resolver_needs_the_master_switch() -> None:
 
 
 async def test_the_run_is_audited(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.INFO, logger="pingmonitor.audit"):
+    with caplog.at_level(logging.INFO, logger="pulsemonitor.audit"):
         await events_for(make_runner())
     messages = [record.message for record in caplog.records if "tool.mx_lookup" in record.message]
     assert any("outcome='ok'" in message for message in messages)

@@ -1,4 +1,4 @@
-# PingMonitor 1.9.2
+# PulseMonitor 1.9.2
 
 Reorganizes the **Settings** page (`/settings`) with section tabs, quick timing presets, live diagnostics feedback, toggle switches, and synchronized service controls.
 

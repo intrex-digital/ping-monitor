@@ -1,4 +1,4 @@
-# PingMonitor 1.6.1
+# PulseMonitor 1.6.1
 
 Fix broken screenshots in the Docs section and serve bundled static files correctly.
 

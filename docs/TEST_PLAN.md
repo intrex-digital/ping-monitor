@@ -1,6 +1,6 @@
 # Test Plan
 
-This defines what **working** means for PingMonitor. Tick a box only after seeing the expected result.
+This defines what **working** means for PulseMonitor. Tick a box only after seeing the expected result.
 
 **Type:** `Auto` runs in automated tests. `Manual` needs a person, usually on a Windows machine.
 

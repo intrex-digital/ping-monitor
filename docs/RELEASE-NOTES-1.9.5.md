@@ -1,4 +1,4 @@
-# PingMonitor 1.9.5
+# PulseMonitor 1.9.5
 
 Fixes **MX Lookup** DNS compression parsing and **DNS Lookup / SNTP Time Check** runner dispatch, adds **two MX/DNS resolvers** with automatic fallback, **NTP pool organizations** for SNTP, a **multi-record DNS Lookup** tool, an **interactive BGP propagation graph**, and a **dynamic tool switcher** on `/tools`.
 
@@ -21,4 +21,4 @@ Fixes **MX Lookup** DNS compression parsing and **DNS Lookup / SNTP Time Check**
 
 - Backend: `pytest` (`80/80` passed across lookup, DNS, MX, SNTP, BGP, settings validation, and tool runner suites), `ruff check`, and `mypy` passed.
 - Frontend: `tsc --noEmit`, `eslint .`, `vitest run` (`ToolResults.test.tsx` `12/12` passed), and `vite build` passed.
-- Packaged version is `1.9.5` (`installer/output/PingMonitor-Setup.exe`).
+- Packaged version is `1.9.5` (`installer/output/PulseMonitor-Setup.exe`).

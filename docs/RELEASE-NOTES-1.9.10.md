@@ -1,4 +1,4 @@
-# PingMonitor 1.9.10
+# PulseMonitor 1.9.10
 
 ## What's New
 

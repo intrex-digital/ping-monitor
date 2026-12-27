@@ -1,4 +1,4 @@
-# PingMonitor 1.1.3
+# PulseMonitor 1.1.3
 
 The dashboard and the Hosts screen now use the numbered monitoring grid and the muted-teal theme from
 the reference design.
@@ -35,7 +35,7 @@ the reference design.
 
 - Upgraded **in place** from 1.1.2 on this machine; both services stayed `Running`, `/healthz` reports
   ready, and the two existing hosts were preserved.
-- `PingMonitor.exe --version` reports `1.1.3`.
+- `PulseMonitor.exe --version` reports `1.1.3`.
 - All **16** end-to-end smoke checks pass.
 - The CSV export contained the new columns and live values.
 - Resetting a host answered `204` and its status duration restarted from zero.
@@ -44,7 +44,7 @@ the reference design.
 
 ## Install or upgrade
 
-Run **PingMonitor-Setup.exe** as administrator. An existing 1.1.x installation is upgraded in place,
+Run **PulseMonitor-Setup.exe** as administrator. An existing 1.1.x installation is upgraded in place,
 with the database backed up first; hosts and history are kept.
 
 ## Known limitations

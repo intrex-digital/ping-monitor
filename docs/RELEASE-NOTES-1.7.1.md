@@ -1,4 +1,4 @@
-# PingMonitor 1.7.1
+# PulseMonitor 1.7.1
 
 Light / Dark / System theme control.
 
@@ -8,7 +8,7 @@ Light / Dark / System theme control.
   - **Light** forces the light tokens.
   - **Dark** forces the dark tokens.
   - **System** follows the operating-system preference.
-- The choice is saved as `pingmonitor-theme` in the browser and restored on the next visit.
+- The choice is saved as `pulsemonitor-theme` in the browser and restored on the next visit.
 - The theme is applied by an inline bootstrap script before React paints, preventing a light flash
   for dark-mode users.
 - Removed the previous media-query-only dark mode in favour of the explicit `data-theme` selector.

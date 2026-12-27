@@ -24,7 +24,7 @@ SOURCES: tuple[tuple[str, str, str, int], ...] = (
     ("MA-M", "https://standards-oui.ieee.org/oui28/mam.txt", "mam.txt", 28),
     ("MA-S", "https://standards-oui.ieee.org/oui36/oui36.txt", "oui36.txt", 36),
 )
-USER_AGENT = "Mozilla/5.0 (compatible; PingMonitor build)"
+USER_AGENT = "Mozilla/5.0 (compatible; PulseMonitor build)"
 MAX_VENDOR_CHARS = 100
 _HEX = re.compile(r"[0-9a-f]+")
 _PARENT = re.compile(r"^([0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){2})")

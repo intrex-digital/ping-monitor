@@ -25,7 +25,7 @@ from app.network.lookup.geolocation import GEOIP_ATTRIBUTION
 from app.network.lookup.validation import clean_text
 
 DEFAULT_DBIP_URL = "https://download.db-ip.com/free/dbip-country-lite-2026-12.csv.gz"
-USER_AGENT = "Mozilla/5.0 (compatible; PingMonitor build)"
+USER_AGENT = "Mozilla/5.0 (compatible; PulseMonitor build)"
 
 
 def convert_csv_rows(text: str) -> list[str]:

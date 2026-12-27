@@ -1,6 +1,6 @@
 # Development Rules
 
-Rules for anyone, human or AI, who writes code for PingMonitor.
+Rules for anyone, human or AI, who writes code for PulseMonitor.
 
 ## Project Documents
 

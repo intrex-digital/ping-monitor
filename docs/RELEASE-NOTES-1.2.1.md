@@ -1,4 +1,4 @@
-# PingMonitor 1.2.1
+# PulseMonitor 1.2.1
 
 Hotfix for CSV/TSV upload on the host import screen.
 
@@ -18,7 +18,7 @@ Hotfix for CSV/TSV upload on the host import screen.
 
 ## Upgrade
 
-Install [PingMonitor-Setup.exe](https://github.com/intrex-digital/ping-monitor/releases/download/v1.2.1/PingMonitor-Setup.exe)
+Install [PulseMonitor-Setup.exe](https://github.com/intrex-digital/ping-monitor/releases/download/v1.2.1/PulseMonitor-Setup.exe)
 over 1.2.0. The database is backed up and the additive schema is unchanged.
 
 ## Known limitations

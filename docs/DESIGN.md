@@ -1,6 +1,6 @@
 # Design System
 
-This document describes **how PingMonitor looks and feels**. See `PRD.md` for what it does and `ARCHITECTURE.md` for how it works.
+This document describes **how PulseMonitor looks and feels**. See `PRD.md` for what it does and `ARCHITECTURE.md` for how it works.
 
 ## Style
 
@@ -133,7 +133,7 @@ All buttons have hover, focus, disabled and loading states.
 
 ## Layout
 
-- One full-width top bar on every page: the **PingMonitor** brand, then either the section links
+- One full-width top bar on every page: the **PulseMonitor** brand, then either the section links
   (Public, Console, Targets, Alerts, Logs, Docs, Settings, Tools) plus the theme control, Live
   indicator/account/Sign out, or - on the public page - the theme control and **Go to Console**.
 - The console is a single page: Add/Edit host, Import, host detail and the confirmations are dialogs;

@@ -1,6 +1,6 @@
-# Releasing PingMonitor
+# Releasing PulseMonitor
 
-The release artifact is **`installer/output/PingMonitor-Setup.exe`** (about 76 MB as built for
+The release artifact is **`installer/output/PulseMonitor-Setup.exe`** (about 76 MB as built for
 1.9.4). It contains the web UI, the Python application, the monitor engine, PostgreSQL 17, the WinSW
 service wrapper and the Visual C++ redistributable, so a user needs nothing else installed.
 
@@ -17,7 +17,7 @@ PowerShell 7 (`pwsh`) works too. The chain:
    shipped once);
 2. builds the web UI and packages the application with PyInstaller;
 3. stages PostgreSQL's `bin`, `lib` and `share` folders;
-4. compiles `installer/pingmonitor.iss` and checks the output exists.
+4. compiles `installer/PulseMonitor.iss` and checks the output exists.
 
 Requirements on the build machine:
 
@@ -53,10 +53,10 @@ git. `build-installer.ps1` fetches `vc_redist.x64.exe` when it is missing.
 ## Publish it on GitHub
 
 ```powershell
-git tag -a v1.9.4 -m "PingMonitor 1.9.4"
+git tag -a v1.9.4 -m "PulseMonitor 1.9.4"
 git push origin main --tags
-gh release create v1.9.4 installer/output/PingMonitor-Setup.exe `
-  --title "PingMonitor 1.9.4" `
+gh release create v1.9.4 installer/output/PulseMonitor-Setup.exe `
+  --title "PulseMonitor 1.9.4" `
   --notes-file docs/RELEASE-NOTES-1.9.4.md
 ```
 
@@ -68,9 +68,9 @@ Without the GitHub CLI, create the release in the browser and attach the file.
    (59698 by default) and the administrator password. The address and the port are checked before the
    page is accepted.
 2. On an upgrade, stops both services and dumps the database through
-   `PingMonitor.exe --backup-database`, which reads the password from the encrypted configuration. If
+   `PulseMonitor.exe --backup-database`, which reads the password from the encrypted configuration. If
    either fails, nothing is changed.
-3. Copies the application to `%ProgramFiles%\PingMonitor` and PostgreSQL beside it.
+3. Copies the application to `%ProgramFiles%\PulseMonitor` and PostgreSQL beside it.
 4. Runs `initdb` with a generated superuser password on 15432 or the next free port, creates the
    `pingmonitor` role and database, and stores the connection string protected with Windows DPAPI.
 5. Applies the database schema, sets the administrator password, registers both services as
@@ -88,17 +88,17 @@ Without the GitHub CLI, create the release in the browser and attach the file.
 These are the checks the build machine cannot do:
 
 - [ ] The installer runs to completion and opens the dashboard at `http://localhost:59698/`.
-- [ ] The database step completes: `%ProgramData%\PingMonitor\logs\initdb.log` ends with success and
-      `Get-Content %ProgramData%\PingMonitor\logs\PingMonitorDatabase.*.log` shows "database system is
+- [ ] The database step completes: `%ProgramData%\PulseMonitor\logs\initdb.log` ends with success and
+      `Get-Content %ProgramData%\PulseMonitor\logs\PulseMonitorDatabase.*.log` shows "database system is
       ready to accept connections".
-- [ ] `sc qc PingMonitor` and `sc qc PingMonitorDatabase` show `LocalService` and `AUTO_START`.
+- [ ] `sc qc PulseMonitor` and `sc qc PulseMonitorDatabase` show `LocalService` and `AUTO_START`.
 - [ ] `Invoke-RestMethod http://127.0.0.1:59698/healthz` reports `status: ready`.
 - [ ] Sign in with the password chosen during setup.
 - [ ] Add a host from another machine through the firewall (address `0.0.0.0`).
 - [ ] Install again with a specific LAN address; both that address and `localhost` answer.
 - [ ] Reboot; both services are `Running`, `/healthz` is ready and the log continues.
 - [ ] Upgrade from 1.0.2; hosts, history and settings remain and a dump lands in
-      `%ProgramData%\PingMonitor\backup`.
+      `%ProgramData%\PulseMonitor\backup`.
 - [ ] Uninstall keeping the data, reinstall, and find the data.
 - [ ] Uninstall deleting the data; no service, file or firewall rule remains.
 - [ ] Try an address the machine does not own; the wizard refuses it.
@@ -110,24 +110,24 @@ Targets are canonical for monitoring configuration. `targets.legacy_host_id` exp
 to the stable ID used by `/api/hosts`; never assume host and target IDs are equal. The physical `hosts`
 table remains after cutover because API compatibility and history depend on those IDs.
 
-1. Back up `%ProgramData%\PingMonitor` and apply migrations with `PingMonitor.exe --migrate`.
-2. Schedule a maintenance window and stop `PingMonitor` so neither legacy nor v2 telemetry changes
+1. Back up `%ProgramData%\PulseMonitor` and apply migrations with `PulseMonitor.exe --migrate`.
+2. Schedule a maintenance window and stop `PulseMonitor` so neither legacy nor v2 telemetry changes
    during verification.
-3. Run `PingMonitor.exe --backfill-v2`. It locks `hosts`, `ping_results` (and its partitions),
+3. Run `PulseMonitor.exe --backfill-v2`. It locks `hosts`, `ping_results` (and its partitions),
    `ping_hourly` and `status_events` for one transaction. Require `"ok": true`, all mapping/config
    parity checks and telemetry counts/checksums to pass; save the JSON report.
-4. Run `PingMonitor.exe --backfill-v2 --verify-only` before restarting the service.
+4. Run `PulseMonitor.exe --backfill-v2 --verify-only` before restarting the service.
 5. Start the service in compatibility/shadow mode and run
-   `PingMonitor.exe --shadow-compare --days 7` repeatedly. Investigate every mismatch and compare
+   `PulseMonitor.exe --shadow-compare --days 7` repeatedly. Investigate every mismatch and compare
    legacy outages with `target_health_events`.
-6. Run `PingMonitor.exe --maintenance-v2 --dry-run`, then without `--dry-run`; schedule it daily.
+6. Run `PulseMonitor.exe --maintenance-v2 --dry-run`, then without `--dry-run`; schedule it daily.
    It creates future partitions and drops only data past retention. A raw partition without 1-minute
    rollups is skipped and reported, never dropped.
 7. Schedule the synthetic soak against a copy:
    `python scripts/load_test_v2.py --targets 500 --duration-hours 24 --speed 1`. Record
    ingest/evaluate p95 and database size; the 24-hour run is a release gate.
 8. After backfill, shadow and soak gates pass, set `PINGMONITOR_V2_RUNTIME=1` to stop the legacy
-   runner, then run `PingMonitor.exe --retire-legacy --confirm`. Retirement archives legacy telemetry
+   runner, then run `PulseMonitor.exe --retire-legacy --confirm`. Retirement archives legacy telemetry
    and event tables but preserves `hosts`. Keep the archive until the next successful release.
 
 The backfill is idempotent, so a failed verification rolls back and can be retried. `--no-freeze` is

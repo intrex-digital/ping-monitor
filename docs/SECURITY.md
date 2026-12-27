@@ -152,7 +152,7 @@ is longer than its column is rejected with a reason rather than truncated or cra
 
 Record logins, failed logins, password changes, host changes, imports and tool use, with time and source IP. Never record passwords or session IDs.
 
-*Implemented: `app/core/audit.py` writes one `key=value` line per action to the `pingmonitor.audit`
+*Implemented: `app/core/audit.py` writes one `key=value` line per action to the `pulsemonitor.audit`
 logger, which goes to the same rotating file as the rest of the service log. The source address is
 the client the request came from; no password, token or connection string is ever included.*
 

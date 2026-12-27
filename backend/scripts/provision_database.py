@@ -41,7 +41,7 @@ def store(url: str, *, directory: Path | None = None) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Store the PingMonitor database connection string."
+        description="Store the PulseMonitor database connection string."
     )
     parser.add_argument("--database-url", help="the connection string to protect and store")
     parser.add_argument(

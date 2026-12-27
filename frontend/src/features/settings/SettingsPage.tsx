@@ -325,7 +325,7 @@ export function SettingsPage() {
       if (result.status === 'download_ready' && result.download_url) {
         const link = document.createElement('a')
         link.href = result.download_url
-        link.download = result.installer_filename ?? 'PingMonitor-Setup.exe'
+        link.download = result.installer_filename ?? 'PulseMonitor-Setup.exe'
         document.body.appendChild(link)
         link.click()
         link.remove()
@@ -1000,11 +1000,11 @@ export function SettingsPage() {
                   {updateApply.download_url ? (
                     <a
                       href={updateApply.download_url}
-                      download={updateApply.installer_filename ?? 'PingMonitor-Setup.exe'}
+                      download={updateApply.installer_filename ?? 'PulseMonitor-Setup.exe'}
                       className="inline-flex w-fit items-center gap-1.5 font-medium text-primary hover:underline"
                     >
                       <Download aria-hidden="true" className="size-4" />
-                      Download {updateApply.installer_filename ?? 'PingMonitor-Setup.exe'}
+                      Download {updateApply.installer_filename ?? 'PulseMonitor-Setup.exe'}
                     </a>
                   ) : null}
                 </div>

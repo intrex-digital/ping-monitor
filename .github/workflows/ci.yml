@@ -139,7 +139,7 @@ jobs:
       PINGMONITOR_DATABASE_URL: postgresql+asyncpg://pingmonitor:pingmonitor@127.0.0.1:5432/pingmonitor
       PINGMONITOR_HOST: 127.0.0.1
       PINGMONITOR_PORT: '59698'
-      ADMIN_PASSWORD: 'CI-PingMonitor-Password-2026'
+      ADMIN_PASSWORD: 'CI-PulseMonitor-Password-2026'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

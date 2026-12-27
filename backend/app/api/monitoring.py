@@ -543,7 +543,7 @@ class UpdateApplyRead(BaseModel):
 @router.get(
     "/system/update",
     response_model=UpdateCheckRead,
-    summary="Check GitHub releases for a newer PingMonitor version",
+    summary="Check GitHub releases for a newer PulseMonitor version",
 )
 async def check_system_update(
     updates: UpdateService = Depends(get_update_service),
@@ -578,7 +578,7 @@ async def apply_system_update(
     request: Request,
     updates: UpdateService = Depends(get_update_service),
 ) -> UpdateApplyRead:
-    """Pull & rebuild in source mode, or download/stage PingMonitor-Setup.exe in packaged mode."""
+    """Pull & rebuild in source mode, or download/stage PulseMonitor-Setup.exe in packaged mode."""
     try:
         result = await updates.apply_update()
     except UpdateError as error:
@@ -604,12 +604,12 @@ async def apply_system_update(
 
 @router.get(
     "/system/update/installer",
-    summary="Download the staged PingMonitor-Setup.exe installer",
+    summary="Download the staged PulseMonitor-Setup.exe installer",
 )
 async def download_staged_installer(
     updates: UpdateService = Depends(get_update_service),
 ) -> FileResponse:
-    """Serve the most recently downloaded PingMonitor-Setup.exe from GitHub."""
+    """Serve the most recently downloaded PulseMonitor-Setup.exe from GitHub."""
     staged = updates.get_staged_installer()
     if staged is None:
         raise HTTPException(

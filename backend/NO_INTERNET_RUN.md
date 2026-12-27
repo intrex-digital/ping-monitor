@@ -1,7 +1,7 @@
 # Manual No-Internet Run Configuration
 
 ## Overview
-This configuration allows PingMonitor to run fully offline without any external network access. All lookups use bundled data or local fallbacks.
+This configuration allows PulseMonitor to run fully offline without any external network access. All lookups use bundled data or local fallbacks.
 
 ## Environment Setup
 

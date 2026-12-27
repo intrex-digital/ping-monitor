@@ -1,9 +1,9 @@
 {
-  "name": "pingmonitor-frontend",
+  "name": "pulsemonitor-frontend",
   "version": "1.9.13",
   "private": true,
   "type": "module",
-  "description": "PingMonitor web dashboard",
+  "description": "PulseMonitor web dashboard",
   "scripts": {
     "dev": "vite",
     "build": "npm run typecheck && vite build",

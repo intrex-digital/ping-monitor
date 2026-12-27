@@ -69,7 +69,7 @@ function TopBarFrame({ home, right, sections = false }: FrameProps) {
     <header className="border-b border-border bg-surface">
       <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
         <Link to={home} className="text-page-title font-semibold text-primary">
-          PingMonitor
+          PulseMonitor
         </Link>
 
         {sections ? (

@@ -1,7 +1,7 @@
 # QA Report — 1.1.3
 
 **Date:** 12 December 2026
-**Build:** `installer/output/PingMonitor-Setup.exe`, 78,230,856 bytes, SHA-256
+**Build:** `installer/output/PulseMonitor-Setup.exe`, 78,230,856 bytes, SHA-256
 `302bf9b64c3d1d3141903aa317ddf9977201eb9e440a1300ad3ea4611cd2c60c`.
 
 ## Installation
@@ -12,8 +12,8 @@ copy.
 | Check | Result |
 |---|---|
 | Setup | completed; `/healthz` ready afterwards |
-| Services | `PingMonitor` and `PingMonitorDatabase` **Running**, `Automatic` |
-| `PingMonitor.exe --version` | `1.1.3` |
+| Services | `PulseMonitor` and `PulseMonitorDatabase` **Running**, `Automatic` |
+| `PulseMonitor.exe --version` | `1.1.3` |
 | Existing hosts | preserved: **CLOUDFLARE DNS (1.1.1.1)** and **GOOGLE DNS (8.8.8.8)** |
 | Served bundle | new CSS asset; contains `--color-primary:#3f7f8c`, no `#4f46e5` |
 

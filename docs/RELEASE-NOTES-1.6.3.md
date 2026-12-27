@@ -1,4 +1,4 @@
-# PingMonitor 1.6.3
+# PulseMonitor 1.6.3
 
 Expanded tool and workflow documentation.
 

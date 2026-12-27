@@ -1,4 +1,4 @@
-# PingMonitor 1.6.2
+# PulseMonitor 1.6.2
 
 Settings page layout: Monitoring and Password are now two columns.
 

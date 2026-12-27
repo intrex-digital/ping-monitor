@@ -1,4 +1,4 @@
-# PingMonitor 1.6.0
+# PulseMonitor 1.6.0
 
 In-app technical documentation and operations manual, in English and easy Bangla.
 

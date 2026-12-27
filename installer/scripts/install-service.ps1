@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Installs PingMonitor as an automatic Windows service running as LocalService.
+    Installs PulseMonitor as an automatic Windows service running as LocalService.
 
 .DESCRIPTION
     Registers the application with the WinSW wrapper and configures the account and start type that
@@ -24,8 +24,8 @@
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
-    [string]$InstallRoot = (Join-Path $env:ProgramFiles 'PingMonitor'),
-    [string]$DataRoot = (Join-Path $env:ProgramData 'PingMonitor'),
+    [string]$InstallRoot = (Join-Path $env:ProgramFiles 'PulseMonitor'),
+    [string]$DataRoot = (Join-Path $env:ProgramData 'PulseMonitor'),
     [string]$HostAddress = '0.0.0.0',
     [int]$Port = 59698,
     [switch]$SkipFirewall,
@@ -33,16 +33,16 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$serviceName = 'PingMonitor'
+$serviceName = 'PulseMonitor'
 $serviceAccount = 'NT AUTHORITY\LocalService'
 # The well known SID for LocalService, so the grant works on any display language.
 $localServiceSid = '*S-1-5-19'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$appFolder = Join-Path $InstallRoot 'PingMonitor'
-$appExe = Join-Path $appFolder 'PingMonitor.exe'
-$wrapperExe = Join-Path $InstallRoot 'PingMonitorService.exe'
-$wrapperXml = Join-Path $InstallRoot 'PingMonitorService.xml'
+$appFolder = Join-Path $InstallRoot 'PulseMonitor'
+$appExe = Join-Path $appFolder 'PulseMonitor.exe'
+$wrapperExe = Join-Path $InstallRoot 'PulseMonitorService.exe'
+$wrapperXml = Join-Path $InstallRoot 'PulseMonitorService.xml'
 
 if ($Port -lt 1 -or $Port -gt 65535) {
     throw "Port $Port is not a valid TCP port."
@@ -56,10 +56,10 @@ function Resolve-Template {
     # The installer lays the XML down next to the wrapper; a developer run uses the repository copy.
     if (Test-Path -LiteralPath $wrapperXml) { return $wrapperXml }
 
-    $fromRepo = Join-Path $repoRoot 'installer\services\PingMonitor.xml'
+    $fromRepo = Join-Path $repoRoot 'installer\services\PulseMonitor.xml'
     if (Test-Path -LiteralPath $fromRepo) { return $fromRepo }
 
-    throw 'PingMonitorService.xml was not found next to the service wrapper or in the repository.'
+    throw 'PulseMonitorService.xml was not found next to the service wrapper or in the repository.'
 }
 
 function Wait-DashboardReady {
@@ -67,10 +67,10 @@ function Wait-DashboardReady {
     # that is "Running" but cannot reach its database is not installed, it is just alive.
     param([int]$Port, [int]$Seconds = 60)
 
-    if (-not ('PingMonitorTlsBypass' -as [type])) {
-        Add-Type -TypeDefinition 'public static class PingMonitorTlsBypass { public static bool Accept(object sender, System.Security.Cryptography.X509Certificates.X509Certificate cert, System.Security.Cryptography.X509Certificates.X509Chain chain, System.Net.Security.SslPolicyErrors errors) { return true; } }'
+    if (-not ('PulseMonitorTlsBypass' -as [type])) {
+        Add-Type -TypeDefinition 'public static class PulseMonitorTlsBypass { public static bool Accept(object sender, System.Security.Cryptography.X509Certificates.X509Certificate cert, System.Security.Cryptography.X509Certificates.X509Chain chain, System.Net.Security.SslPolicyErrors errors) { return true; } }'
     }
-    $acceptCallback = [PingMonitorTlsBypass].GetMethod('Accept').CreateDelegate([System.Net.Security.RemoteCertificateValidationCallback])
+    $acceptCallback = [PulseMonitorTlsBypass].GetMethod('Accept').CreateDelegate([System.Net.Security.RemoteCertificateValidationCallback])
 
     $previousCallback = [System.Net.ServicePointManager]::ServerCertificateValidationCallback
     $previousProtocol = [System.Net.ServicePointManager]::SecurityProtocol
@@ -110,8 +110,8 @@ function Wait-DashboardReady {
 Write-Host "Installing to $InstallRoot"
 
 if (-not (Test-Path -LiteralPath $appExe)) {
-    $payload = Join-Path $repoRoot 'installer\output\PingMonitor'
-    if (-not (Test-Path -LiteralPath (Join-Path $payload 'PingMonitor.exe'))) {
+    $payload = Join-Path $repoRoot 'installer\output\PulseMonitor'
+    if (-not (Test-Path -LiteralPath (Join-Path $payload 'PulseMonitor.exe'))) {
         throw "The application was not found at '$appExe'. Run installer/scripts/build-app.ps1 first."
     }
 
@@ -232,7 +232,7 @@ try {
     if (-not $SkipFirewall) {
         # Delete first even when the new configuration needs no rule: an upgrade from a LAN address to
         # loopback must close the port the previous install opened.
-        & netsh.exe advfirewall firewall delete rule name="PingMonitor" 2>&1 | Out-Null
+        & netsh.exe advfirewall firewall delete rule name="PulseMonitor" 2>&1 | Out-Null
 
         if ($HostAddress -eq '127.0.0.1') {
             # Nothing outside this machine can reach a loopback-only dashboard, so a firewall rule
@@ -240,7 +240,7 @@ try {
             Write-Host 'The dashboard listens on loopback only, so no firewall rule is needed.'
         } else {
             Write-Host "Opening the firewall for port $Port (domain, private and public profiles)"
-            & netsh.exe advfirewall firewall add rule name="PingMonitor" dir=in action=allow protocol=TCP localport=$Port profile=any | Out-Null
+            & netsh.exe advfirewall firewall add rule name="PulseMonitor" dir=in action=allow protocol=TCP localport=$Port profile=any | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Could not add the firewall rule (exit code $LASTEXITCODE)" }
         }
     }
@@ -281,7 +281,7 @@ try {
 if (-not $SkipShortcut) {
     Write-Host 'Creating the desktop shortcut'
     $target = "https://localhost:$Port/"
-    $shortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'PingMonitor.url'
+    $shortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'PulseMonitor.url'
     Set-Content -LiteralPath $shortcut -Value "[InternetShortcut]`nURL=$target" -Encoding ASCII
 }
 

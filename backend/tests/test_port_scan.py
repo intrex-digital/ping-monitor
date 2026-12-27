@@ -127,7 +127,7 @@ async def test_the_run_is_audited(caplog: pytest.LogCaptureFixture) -> None:
         LookupRateLimiter(),
         tcp=cast(TcpProbe, probe),
     )
-    with caplog.at_level(logging.INFO, logger="pingmonitor.audit"):
+    with caplog.at_level(logging.INFO, logger="pulsemonitor.audit"):
         await runner.run("run-1", target="10.0.0.1", ports=(22,), client="c1", emit=lambda _e: None)
     messages = [record.message for record in caplog.records if "tool.port_scan" in record.message]
     assert any("outcome='ok'" in message for message in messages)

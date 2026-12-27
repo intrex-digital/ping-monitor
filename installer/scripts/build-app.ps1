@@ -77,7 +77,7 @@ $ErrorActionPreference = 'Continue'
     --noconfirm `
     --clean `
     --onedir `
-    --name PingMonitor `
+    --name PulseMonitor `
     --distpath $dist `
     --workpath $work `
     --specpath $work `
@@ -100,11 +100,11 @@ if ($pyInstallerExit -ne 0) {
     throw "PyInstaller failed with exit code $pyInstallerExit"
 }
 
-$exe = Join-Path $dist 'PingMonitor\PingMonitor.exe'
+$exe = Join-Path $dist 'PulseMonitor\PulseMonitor.exe'
 if (-not (Test-Path -LiteralPath $exe)) {
     throw "Expected the build to produce '$exe'"
 }
 
 $size = (Get-ChildItem (Split-Path $exe) -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
 Write-Host ("Built {0} ({1:N1} MB)" -f $exe, $size)
-Write-Host 'The installer copies this folder to Program Files and runs PingMonitor.exe as the service.'
+Write-Host 'The installer copies this folder to Program Files and runs PulseMonitor.exe as the service.'

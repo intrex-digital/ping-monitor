@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    Downloads the Windows Service Wrapper that runs the PingMonitor service.
+    Downloads the Windows Service Wrapper that runs the PulseMonitor service.
 
 .DESCRIPTION
-    WinSW wraps PingMonitorService.exe so that Windows sees a normal service: it registers the
+    WinSW wraps PulseMonitorService.exe so that Windows sees a normal service: it registers the
     service, restarts it on failure and passes the environment through to the child process.
 
     The binary is not kept in the repository. The download is pinned to the version and SHA256

@@ -1,1 +1,1 @@
-"""PingMonitor backend: the API, the web UI files and the monitor engine in one process."""
+"""PulseMonitor backend: the API, the web UI files and the monitor engine in one process."""

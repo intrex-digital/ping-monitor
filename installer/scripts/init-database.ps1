@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Creates and starts the private PostgreSQL instance that PingMonitor uses.
+    Creates and starts the private PostgreSQL instance that PulseMonitor uses.
 
 .DESCRIPTION
     Initialises a data directory under ProgramData, registers PostgreSQL as a Windows service running
@@ -19,17 +19,17 @@
     Must run as an administrator.
 
 .EXAMPLE
-    pwsh -File installer/scripts/init-database.ps1 -BinDir "C:\Program Files\PingMonitor\PostgreSQL\bin"
+    pwsh -File installer/scripts/init-database.ps1 -BinDir "C:\Program Files\PulseMonitor\PostgreSQL\bin"
 #>
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$BinDir,
-    [string]$DataRoot = (Join-Path $env:ProgramData 'PingMonitor'),
+    [string]$DataRoot = (Join-Path $env:ProgramData 'PulseMonitor'),
     # 0 means "use 15432 when it is free, otherwise the next free port". ARCHITECTURE.md promises the
     # database is not blocked by another instance already using the port.
     [int]$Port = 0,
-    [string]$ServiceName = 'PingMonitorDatabase',
+    [string]$ServiceName = 'PulseMonitorDatabase',
     [string]$ApplicationName = 'pingmonitor'
 )
 
@@ -209,7 +209,7 @@ function Invoke-AsLocalService {
         [int]$TimeoutSeconds = 180
     )
 
-    $taskName = 'PingMonitorInitCluster'
+    $taskName = 'PulseMonitorInitCluster'
     try {
         $action = New-ScheduledTaskAction -Execute $env:ComSpec -Argument "/c `"$CommandFile`"" -WorkingDirectory $DataRoot
         $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\LocalService' -LogonType ServiceAccount -RunLevel Limited
@@ -243,9 +243,9 @@ function Get-DatabaseLogTail {
     # explainable instead of silent.
     param([int]$Lines = 15)
     $sources = @(
-        (Join-Path $logDir 'PingMonitorDatabase.out.log'),
-        (Join-Path $logDir 'PingMonitorDatabase.err.log'),
-        (Join-Path $logDir 'PingMonitorDatabase.wrapper.log'),
+        (Join-Path $logDir 'PulseMonitorDatabase.out.log'),
+        (Join-Path $logDir 'PulseMonitorDatabase.err.log'),
+        (Join-Path $logDir 'PulseMonitorDatabase.wrapper.log'),
         $pgLog,
         (Join-Path $logDir 'initdb.log')
     )
@@ -270,8 +270,8 @@ try {
     # -BinDir is {app}\PostgreSQL\bin, so {app} is two levels up: the program files folder, not
     # ProgramData. The application and the WinSW wrapper both live there.
     $appRoot = Split-Path -Path (Split-Path -Path $BinDir -Parent) -Parent
-    $applicationExe = Join-Path $appRoot 'PingMonitor\PingMonitor.exe'
-    $winSwSource = Join-Path $appRoot 'PingMonitorService.exe'
+    $applicationExe = Join-Path $appRoot 'PulseMonitor\PulseMonitor.exe'
+    $winSwSource = Join-Path $appRoot 'PulseMonitorService.exe'
 
     foreach ($required in @($initdb, $psql, $postgres, $pgIsReady)) {
         if (-not (Test-Path -LiteralPath $required)) {
@@ -356,7 +356,7 @@ try {
 
         Add-Content -LiteralPath $confFile -Encoding utf8 -Value @"
 
-# PingMonitor: private instance, this machine only.
+# PulseMonitor: private instance, this machine only.
 port = $Port
 listen_addresses = '127.0.0.1'
 "@
@@ -380,7 +380,7 @@ listen_addresses = '127.0.0.1'
             $missing += "listen_addresses = '127.0.0.1'"
         }
         if ($missing.Count -gt 0) {
-            Add-Content -LiteralPath $confFile -Encoding utf8 -Value ("`n# PingMonitor: repaired by a re-run.`n" + ($missing -join "`n"))
+            Add-Content -LiteralPath $confFile -Encoding utf8 -Value ("`n# PulseMonitor: repaired by a re-run.`n" + ($missing -join "`n"))
             Write-Host "repaired the configuration: $($missing -join ', ')"
         }
     }
@@ -406,15 +406,15 @@ listen_addresses = '127.0.0.1'
     if (-not (Test-Path -LiteralPath $winSwSource)) {
         Fail "the service wrapper was not found at $winSwSource"
     }
-    $wrapperExe = Join-Path $appRoot 'PingMonitorDatabase.exe'
-    $wrapperXml = Join-Path $appRoot 'PingMonitorDatabase.xml'
+    $wrapperExe = Join-Path $appRoot 'PulseMonitorDatabase.exe'
+    $wrapperXml = Join-Path $appRoot 'PulseMonitorDatabase.xml'
     Copy-Item -LiteralPath $winSwSource -Destination $wrapperExe -Force
 
     $xml = @"
 <service>
   <id>$ServiceName</id>
-  <name>PingMonitor Database</name>
-  <description>The private PostgreSQL instance used by PingMonitor.</description>
+  <name>PulseMonitor Database</name>
+  <description>The private PostgreSQL instance used by PulseMonitor.</description>
   <executable>%BASE%\PostgreSQL\bin\postgres.exe</executable>
   <arguments>-D "$pgData"</arguments>
   <workingdirectory>%BASE%\PostgreSQL\bin</workingdirectory>
@@ -461,7 +461,7 @@ listen_addresses = '127.0.0.1'
     }
     & sc.exe config $ServiceName start= auto | Out-Null
     & sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000// | Out-Null
-    & sc.exe description $ServiceName 'The private PostgreSQL instance used by PingMonitor.' | Out-Null
+    & sc.exe description $ServiceName 'The private PostgreSQL instance used by PulseMonitor.' | Out-Null
 
     Write-Step 'starting the database'
     & $wrapperExe start 2>$null | Out-Null

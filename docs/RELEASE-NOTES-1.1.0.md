@@ -1,11 +1,11 @@
-# PingMonitor 1.1.0
+# PulseMonitor 1.1.0
 
 This release makes the product installable, upgradable and uninstallable for real, and closes the
 security and reliability gaps found after 1.0.2.
 
 ## Install
 
-1. Download `PingMonitor-Setup.exe`.
+1. Download `PulseMonitor-Setup.exe`.
 2. Right-click and choose **Run as administrator**. SmartScreen warns because the file is not
    code-signed: **More info** → **Run anyway**.
 3. Choose the address to listen on, the port and an administrator password.
@@ -14,7 +14,7 @@ security and reliability gaps found after 1.0.2.
    - The default port is 59698. Setup refuses a port that is in use, and an address this machine does
      not own.
    - The password must be at least 12 characters. Write it down: there is no way back in without it.
-4. Open **PingMonitor** from the desktop or the Start menu: `http://localhost:59698/`.
+4. Open **PulseMonitor** from the desktop or the Start menu: `http://localhost:59698/`.
 
 Setup now stops with an explanation if a step fails, and undoes what it started. A failed install no
 longer reports success.
@@ -22,11 +22,11 @@ longer reports success.
 ## Fixed in this release
 
 - **Uninstall did not work.** The uninstaller script contained a syntax error, so 1.0.1 and 1.0.2 left
-  both services registered. It now removes `PingMonitor` and `PingMonitorDatabase`, the firewall rule,
+  both services registered. It now removes `PulseMonitor` and `PulseMonitorDatabase`, the firewall rule,
   and keeps your data unless you explicitly choose **No**.
 - **Upgrades could not back up the database.** The pre-upgrade dump had no password. It now takes the
   password from the encrypted configuration, so an upgrade can proceed and leaves a dump in
-  `%ProgramData%\PingMonitor\backup`.
+  `%ProgramData%\PulseMonitor\backup`.
 - **Upgrades could not replace running files.** Both services are stopped before the files are copied
   and started again afterwards.
 - **A specific listen address broke `localhost`** and the shortcuts. The process now listens on the
@@ -81,11 +81,11 @@ longer reports success.
 
 ## Uninstalling
 
-Run **Uninstall PingMonitor** from the Start menu. You will be asked whether to keep the monitoring
+Run **Uninstall PulseMonitor** from the Start menu. You will be asked whether to keep the monitoring
 history and settings; choose **Yes** to keep them so a later install finds them again. Choosing **No**
-deletes `%ProgramData%\PingMonitor`.
+deletes `%ProgramData%\PulseMonitor`.
 
 ## Data and logs
 
-- History and settings: `%ProgramData%\PingMonitor`
-- Logs: `%ProgramData%\PingMonitor\logs`
+- History and settings: `%ProgramData%\PulseMonitor`
+- Logs: `%ProgramData%\PulseMonitor\logs`

@@ -1,4 +1,4 @@
-# PingMonitor 1.9.9
+# PulseMonitor 1.9.9
 
 Adds multi-device batch entry to **+ Add Host**, a Console device picker to **+ Add Target**, and refreshed documentation across the in-app manual, User Guide, and `README.md`.
 
@@ -14,4 +14,4 @@ Adds multi-device batch entry to **+ Add Host**, a Console device picker to **+ 
 ## Verification
 
 - Frontend: `tsc --noEmit`, `eslint .`, `vitest run` (`21` test files, `82/82` passed), and `vite build` passed.
-- Packaged version is `1.9.9` (`installer/output/PingMonitor-Setup.exe`).
+- Packaged version is `1.9.9` (`installer/output/PulseMonitor-Setup.exe`).

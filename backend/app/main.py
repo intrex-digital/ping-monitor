@@ -335,7 +335,7 @@ def create_app(
     authenticator, services and hub instead of talking to a real database or sending packets.
     """
     application = FastAPI(
-        title="PingMonitor",
+        title="PulseMonitor",
         version=APP_VERSION,
         # SECURITY.md: the API documentation is a development aid, not a production surface.
         docs_url=f"{API_PREFIX}/docs" if get_settings().enable_docs else None,
@@ -554,7 +554,7 @@ def __getattr__(name: str) -> object:
 
     `uvicorn app.main:app` still works, but importing this module for `create_app` (the tests, the
     service host, the setup modes) no longer reads the installed configuration. That read is denied
-    to a standard user, and it used to make even `PingMonitor.exe --version` crash on an installed
+    to a standard user, and it used to make even `PulseMonitor.exe --version` crash on an installed
     machine.
     """
     if name == "app":

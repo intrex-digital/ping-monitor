@@ -1,10 +1,10 @@
 <#
 # .SYNOPSIS
-#     Stops and unregisters the PingMonitor services and closes the firewall port.
+#     Stops and unregisters the PulseMonitor services and closes the firewall port.
 #
 # .DESCRIPTION
-#     Removes both the application service (PingMonitor) and the database service
-#     (PingMonitorDatabase). It is idempotent: a service that is not installed is skipped, so it can
+#     Removes both the application service (PulseMonitor) and the database service
+#     (PulseMonitorDatabase). It is idempotent: a service that is not installed is skipped, so it can
 #     be run from the uninstaller, from a failed install, or by hand.
 #
 #     Only the services and the firewall rule are touched. The monitoring history and the encrypted
@@ -18,7 +18,7 @@
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
-    [string]$InstallRoot = (Join-Path $env:ProgramFiles 'PingMonitor')
+    [string]$InstallRoot = (Join-Path $env:ProgramFiles 'PulseMonitor')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,8 +26,8 @@ $ErrorActionPreference = 'Stop'
 # The database service first: the application service depends on it, and Windows refuses to delete a
 # service another service still depends on.
 $services = @(
-    @{ Name = 'PingMonitor'; Wrapper = 'PingMonitorService.exe' },
-    @{ Name = 'PingMonitorDatabase'; Wrapper = 'PingMonitorDatabase.exe' }
+    @{ Name = 'PulseMonitor'; Wrapper = 'PulseMonitorService.exe' },
+    @{ Name = 'PulseMonitorDatabase'; Wrapper = 'PulseMonitorDatabase.exe' }
 )
 
 function Wait-ServiceGone {
@@ -71,7 +71,7 @@ foreach ($service in $services) {
 }
 
 Write-Host 'Removing the firewall rule'
-& netsh.exe advfirewall firewall delete rule name="PingMonitor" 2>&1 | Out-Null
+& netsh.exe advfirewall firewall delete rule name="PulseMonitor" 2>&1 | Out-Null
 
 if ($failed.Count -gt 0) {
     throw "The service(s) $($failed -join ', ') are still registered. A reboot may be needed before they can be removed."

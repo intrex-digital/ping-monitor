@@ -1,4 +1,4 @@
-# PingMonitor 1.2.0
+# PulseMonitor 1.2.0
 
 Published: https://github.com/intrex-digital/ping-monitor/releases/tag/v1.2.0
 
@@ -18,7 +18,7 @@ monitored hosts from the existing Console until the cutover.
   rollups, `target_states`, health events, alert rules/incidents, baselines, maintenance windows,
   dependencies and leases. It seeds worker 1 and the six starter rules.
 - Migration `0003` adds `probe_rollups_1h.sealed_at`.
-- `PingMonitor.exe --backfill-v2` copies legacy hosts, results, hourly rollups and outage events with a
+- `PulseMonitor.exe --backfill-v2` copies legacy hosts, results, hourly rollups and outage events with a
   write-freeze window and count/checksum verification.
 - The upgrade is additive: existing hosts, history and settings are preserved.
 
@@ -38,11 +38,11 @@ monitored hosts from the existing Console until the cutover.
 ### Commands
 
 ```text
-PingMonitor.exe --migrate
-PingMonitor.exe --backfill-v2
-PingMonitor.exe --maintenance-v2 [--dry-run]
-PingMonitor.exe --shadow-compare [--days N]
-PingMonitor.exe --retire-legacy [--confirm]
+PulseMonitor.exe --migrate
+PulseMonitor.exe --backfill-v2
+PulseMonitor.exe --maintenance-v2 [--dry-run]
+PulseMonitor.exe --shadow-compare [--days N]
+PulseMonitor.exe --retire-legacy [--confirm]
 ```
 
 ## Verified

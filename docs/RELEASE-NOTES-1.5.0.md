@@ -1,4 +1,4 @@
-# PingMonitor 1.5.0
+# PulseMonitor 1.5.0
 
 Canonical incident lifecycle with deduplication, acknowledgement, escalation and a notification outbox.
 

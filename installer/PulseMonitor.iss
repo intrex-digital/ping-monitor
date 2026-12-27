@@ -1,6 +1,6 @@
-; PingMonitor installer.
+; PulseMonitor installer.
 ;
-; Build with:  iscc installer\pingmonitor.iss   (from the repository root)
+; Build with:  iscc installer\PulseMonitor.iss   (from the repository root)
 ; Requires Inno Setup 6 and an output folder from installer\scripts\build-app.ps1, plus the
 ; PostgreSQL binaries under installer\pgsql and WinSW under installer\services\bin.
 ;
@@ -14,10 +14,10 @@
 ;      shortcuts.
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
-#define AppName "PingMonitor"
+#define AppName "PulseMonitor"
 #define AppVersion "1.9.13"
-#define AppPublisher "PingMonitor"
-#define ServiceName "PingMonitor"
+#define AppPublisher "PulseMonitor"
+#define ServiceName "PulseMonitor"
 
 [Setup]
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
@@ -33,7 +33,7 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=output
-OutputBaseFilename=PingMonitor-Setup
+OutputBaseFilename=PulseMonitor-Setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -47,10 +47,10 @@ CloseApplications=yes
 ExtraDiskSpaceRequired=419430400
 
 [Files]
-Source: "output\PingMonitor\*"; DestDir: "{app}\PingMonitor"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "output\PulseMonitor\*"; DestDir: "{app}\PulseMonitor"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "pgsql\*"; DestDir: "{app}\PostgreSQL"; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "services\bin\WinSW-x64.exe"; DestDir: "{app}"; DestName: "PingMonitorService.exe"
-Source: "services\PingMonitor.xml"; DestDir: "{app}"; DestName: "PingMonitorService.xml"
+Source: "services\bin\WinSW-x64.exe"; DestDir: "{app}"; DestName: "PulseMonitorService.exe"
+Source: "services\PulseMonitor.xml"; DestDir: "{app}"; DestName: "PulseMonitorService.xml"
 Source: "scripts\test-port.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\test-address.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "scripts\stop-services.ps1"; DestDir: "{tmp}"; Flags: dontcopy
@@ -62,9 +62,9 @@ Source: "scripts\uninstall-service.ps1"; DestDir: "{app}"
 Source: "redist\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Icons]
-Name: "{group}\PingMonitor"; Filename: "https://localhost:{code:GetPort}/"
-Name: "{group}\Uninstall PingMonitor"; Filename: "{uninstallexe}"
-Name: "{commondesktop}\PingMonitor"; Filename: "https://localhost:{code:GetPort}/"; Tasks: desktopicon
+Name: "{group}\PulseMonitor"; Filename: "https://localhost:{code:GetPort}/"
+Name: "{group}\Uninstall PulseMonitor"; Filename: "{uninstallexe}"
+Name: "{commondesktop}\PulseMonitor"; Filename: "https://localhost:{code:GetPort}/"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
@@ -73,7 +73,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Filename: "https://localhost:{code:GetPort}/"; Description: "Open the dashboard"; Flags: postinstall shellexec nowait
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-service.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "StopPingMonitorService"
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-service.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "StopPulseMonitorService"
 
 [Code]
 var
@@ -175,9 +175,9 @@ function RunPowerShell(ScriptFile, Arguments: String; var Code: Integer): Boolea
 var
   Command, LogPath: String;
 begin
-  LogPath := ExpandConstant('{commonappdata}\PingMonitor\logs\') +
+  LogPath := ExpandConstant('{commonappdata}\PulseMonitor\logs\') +
     ExtractFileName(ScriptFile) + '.output.log';
-  ForceDirectories(ExpandConstant('{commonappdata}\PingMonitor\logs'));
+  ForceDirectories(ExpandConstant('{commonappdata}\PulseMonitor\logs'));
 
   Command := '/c ""powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "' + ScriptFile +
     '" ' + Arguments + ' 1> "' + LogPath + '" 2>&1"';
@@ -248,7 +248,7 @@ begin
 
     { On an upgrade the port is held by the service that is about to be replaced. Testing it would
       always fail, so the check only runs for a fresh install. }
-    if not FileExists(ExpandConstant('{app}\PingMonitor\PingMonitor.exe')) then
+    if not FileExists(ExpandConstant('{app}\PulseMonitor\PulseMonitor.exe')) then
     begin
       ExtractTemporaryFile('test-port.ps1');
       Script := ExpandConstant('{tmp}\test-port.ps1');
@@ -352,7 +352,7 @@ begin
     Exit;
 
   DataRoot := ExpandConstant('{commonappdata}\{#AppName}');
-  AppExe := ExpandConstant('{app}\PingMonitor\PingMonitor.exe');
+  AppExe := ExpandConstant('{app}\PulseMonitor\PulseMonitor.exe');
   PgDump := ExpandConstant('{app}\PostgreSQL\bin\pg_dump.exe');
 
   if FileExists(AppExe) then
@@ -423,10 +423,10 @@ begin
   begin
     { Built up first: a continuation line may not begin with #, which is how Pascal writes
       character codes, because the preprocessor would read it as a directive. }
-    LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\init-database.ps1.output.log';
+    LogPath := ExpandConstant('{commonappdata}') + '\PulseMonitor\logs\init-database.ps1.output.log';
     Detail := LogTail(LogPath, 18);
     if Detail = '(no log file was written)' then
-      Detail := LogTail(ExpandConstant('{commonappdata}') + '\PingMonitor\logs\init-database.log', 18);
+      Detail := LogTail(ExpandConstant('{commonappdata}') + '\PulseMonitor\logs\init-database.log', 18);
     MsgBox('The database could not be created, so monitoring will not work.' + LineBreak + LineBreak +
       Detail + LineBreak + LineBreak +
       'Full log: ' + LogPath,
@@ -437,7 +437,7 @@ begin
   { The administrator password goes through a temporary file, never a command line that could end
     up in a log. }
   AdminFile := ExpandConstant('{tmp}\admin-password.txt');
-  PasswordFile := ExpandConstant('{app}\PingMonitor\PingMonitor.exe');
+  PasswordFile := ExpandConstant('{app}\PulseMonitor\PulseMonitor.exe');
   SaveStringToFile(AdminFile, ChosenPassword, False);
   if not Exec(PasswordFile, '--set-admin-password --password-file "' + AdminFile + '"', '',
       SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
@@ -457,16 +457,16 @@ begin
       Code) or (Code <> 0) then
   begin
     { Prefer the installer script output when available, falling back to WinSW logs. }
-    LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\install-service.ps1.output.log';
+    LogPath := ExpandConstant('{commonappdata}') + '\PulseMonitor\logs\install-service.ps1.output.log';
     Detail := LogTail(LogPath, 18);
     if (Detail = '(no log file was written)') or (Detail = '(the log file could not be read)') then
     begin
-      LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\PingMonitorService.err.log';
+      LogPath := ExpandConstant('{commonappdata}') + '\PulseMonitor\logs\PulseMonitorService.err.log';
       Detail := LogTail(LogPath, 18);
     end;
     if (Detail = '(no log file was written)') or (Detail = '(the log file could not be read)') then
     begin
-      LogPath := ExpandConstant('{commonappdata}') + '\PingMonitor\logs\PingMonitorService.wrapper.log';
+      LogPath := ExpandConstant('{commonappdata}') + '\PulseMonitor\logs\PulseMonitorService.wrapper.log';
       Detail := LogTail(LogPath, 18);
     end;
     MsgBox('The service could not be installed, so monitoring will not start.' + LineBreak + LineBreak +
@@ -492,7 +492,7 @@ begin
       RunPowerShell(Script, '', Code)
     else
       MsgBox('The uninstaller script was not found, so the services may still be registered. ' +
-        'Remove the PingMonitor and PingMonitorDatabase services manually.', mbError, MB_OK);
+        'Remove the PulseMonitor and PulseMonitorDatabase services manually.', mbError, MB_OK);
   end
   else if CurUninstallStep = usPostUninstall then
   begin

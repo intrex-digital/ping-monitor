@@ -165,7 +165,7 @@ async def test_domain_whois_and_bgp_runners_stream_and_audit(
         ),
     )
 
-    with caplog.at_level(logging.INFO, logger="pingmonitor.audit"):
+    with caplog.at_level(logging.INFO, logger="pulsemonitor.audit"):
         whois_events: list[dict[str, Any]] = []
         await whois_runner.run("run-w", "example.com", "9.9.9.9", whois_events.append)
         bgp_events: list[dict[str, Any]] = []

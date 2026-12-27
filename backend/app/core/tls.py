@@ -1,8 +1,8 @@
 """Self-signed TLS certificate provisioning and resolution for HTTPS (ADR-048).
 
-PingMonitor serves HTTPS by default. Operators can supply their own PEM files via
-`PINGMONITOR_SSL_CERTFILE` and `PINGMONITOR_SSL_KEYFILE`; otherwise PingMonitor automatically
-generates a 2048-bit RSA self-signed certificate under `%ProgramData%\\PingMonitor\\certs` using
+PulseMonitor serves HTTPS by default. Operators can supply their own PEM files via
+`PINGMONITOR_SSL_CERTFILE` and `PINGMONITOR_SSL_KEYFILE`; otherwise PulseMonitor automatically
+generates a 2048-bit RSA self-signed certificate under `%ProgramData%\\PulseMonitor\\certs` using
 built-in Windows `.NET` cryptography so no extra Python dependency or internet access is required.
 """
 
@@ -46,14 +46,14 @@ $creationParams.Parameters.Add(
 )
 $cngKey = [System.Security.Cryptography.CngKey]::Create(
     [System.Security.Cryptography.CngAlgorithm]::Rsa,
-    ("PingMonitor-" + [Guid]::NewGuid().ToString('N')),
+    ("PulseMonitor-" + [Guid]::NewGuid().ToString('N')),
     $creationParams
 )
 try {
     $rsa = [System.Security.Cryptography.RSACng]::new($cngKey)
     try {
         $req = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
-            'CN=PingMonitor',
+            'CN=PulseMonitor',
             $rsa,
             [System.Security.Cryptography.HashAlgorithmName]::SHA256,
             [System.Security.Cryptography.RSASignaturePadding]::Pkcs1
@@ -112,7 +112,7 @@ class TlsError(Exception):
 
 
 def cert_directory() -> Path:
-    """Where PingMonitor keeps its auto-generated TLS certificate and key."""
+    """Where PulseMonitor keeps its auto-generated TLS certificate and key."""
     override = os.environ.get(CERT_DIR_ENV)
     if override:
         return Path(override)
@@ -121,7 +121,7 @@ def cert_directory() -> Path:
     if config_override:
         return Path(config_override).parent / "certs"
 
-    program_data = Path(os.environ.get("PROGRAMDATA") or r"C:\ProgramData") / "PingMonitor"
+    program_data = Path(os.environ.get("PROGRAMDATA") or r"C:\ProgramData") / "PulseMonitor"
     prod_certs = program_data / "certs"
     if prod_certs.is_dir() and os.access(prod_certs, os.W_OK):
         return prod_certs
@@ -130,7 +130,7 @@ def cert_directory() -> Path:
 
     local_app = os.environ.get("LOCALAPPDATA")
     if local_app:
-        return Path(local_app) / "PingMonitorDev" / "certs"
+        return Path(local_app) / "PulseMonitorDev" / "certs"
     return prod_certs
 
 

@@ -152,7 +152,7 @@ def test_https_sets_hsts_and_secure_session_cookie() -> None:
         assert response.status_code == 200
         assert response.headers.get("strict-transport-security") == "max-age=31536000"
         set_cookie = response.headers.get("set-cookie", "")
-        assert "pingmonitor_session=test-token" in set_cookie
+        assert "pulsemonitor_session=test-token" in set_cookie
         assert "; secure" in set_cookie.lower()
 
     with TestClient(app, base_url="http://testserver") as http_client:
@@ -160,5 +160,5 @@ def test_https_sets_hsts_and_secure_session_cookie() -> None:
         assert response.status_code == 200
         assert "strict-transport-security" not in response.headers
         set_cookie = response.headers.get("set-cookie", "")
-        assert "pingmonitor_session=test-token" in set_cookie
+        assert "pulsemonitor_session=test-token" in set_cookie
         assert "; secure" not in set_cookie.lower()

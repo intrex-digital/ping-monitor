@@ -1,4 +1,4 @@
-# PingMonitor 1.7.2
+# PulseMonitor 1.7.2
 
 Top-bar cleanup and a real live-update toggle.
 

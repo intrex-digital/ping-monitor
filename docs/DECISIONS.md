@@ -80,7 +80,7 @@ This records important technical decisions and why they were made.
 an administrative token ("Execution of PostgreSQL by a user with administrative permissions is not
 permitted"), and PostgreSQL 16 removed the built-in Windows service entry point, so neither
 `pg_ctl start` nor `pg_ctl register` works from an elevated installer.
-**Decision:** Run `postgres.exe` as the child of a second WinSW service, `PingMonitorDatabase`, with
+**Decision:** Run `postgres.exe` as the child of a second WinSW service, `PulseMonitorDatabase`, with
 the account set to `NT AUTHORITY\LocalService` through `sc.exe`. The application service declares a
 dependency on it. Port and listen address live in `postgresql.conf`, not on a command line.
 **Consequences:** The database survives a reboot. Both services run as `LocalService`, not
@@ -517,8 +517,8 @@ a bounded result cache if that proves necessary.
 on the local network. Requiring every operator to provision certificates manually would complicate setup.
 **Decision:** Serve the dashboard and WebSocket (`wss://`) over HTTPS by default (`PINGMONITOR_TLS=1`)
 on the configured port (`59698`). Operators may supply PEM paths via `PINGMONITOR_SSL_CERTFILE` and
-`PINGMONITOR_SSL_KEYFILE`; when absent, PingMonitor automatically generates a 2048-bit RSA self-signed
-X.509 certificate under `%ProgramData%\PingMonitor\certs` (with SANs for `localhost`, `127.0.0.1`, `::1`,
+`PINGMONITOR_SSL_KEYFILE`; when absent, PulseMonitor automatically generates a 2048-bit RSA self-signed
+X.509 certificate under `%ProgramData%\PulseMonitor\certs` (with SANs for `localhost`, `127.0.0.1`, `::1`,
 the Windows machine hostname/FQDN, and the configured listen IP) using built-in Windows `.NET`
 cryptography with zero extra Python dependencies. Session cookies set `Secure` when TLS is active, and
 `RequestGuardMiddleware` adds `Strict-Transport-Security` over HTTPS. Setting `PINGMONITOR_TLS=0` disables
@@ -543,7 +543,7 @@ monitoring is stopped).
 
 ## ADR-050: Open inbound web port across all Windows Firewall profiles
 **Status:** Accepted (18 December 2026)
-**Context:** When installing PingMonitor with a non-loopback listen address (`0.0.0.0` or a LAN IP), the
+**Context:** When installing PulseMonitor with a non-loopback listen address (`0.0.0.0` or a LAN IP), the
 installer previously added an inbound firewall rule with `profile=domain,private`. On Windows 10/11,
 many Wi-Fi and Ethernet adapters default to the `Public` network category, so same-network peers were
 blocked until the user disabled Windows Firewall or changed the adapter category.
@@ -563,7 +563,7 @@ committing API tokens in plain text.
 **Decision:** Add `app/network/lookup/ipinfo.py` querying `https://ipinfo.io/{ip}/json` (Free plan)
 and, when an API token is configured, `https://api.ipinfo.io/lite/{ip}` (IPinfo Lite via Bearer
 token) under the `ipinfo` source gated by `PINGMONITOR_EXTERNAL_LOOKUPS`. Store operator-supplied
-tokens encrypted with Windows machine-scope DPAPI in `%ProgramData%\PingMonitor\config\ipinfo.json`
+tokens encrypted with Windows machine-scope DPAPI in `%ProgramData%\PulseMonitor\config\ipinfo.json`
 (or `PINGMONITOR_IPINFO_TOKEN`), merge IPinfo fields into `IpLookupRunner` alongside RDAP and local
 GeoIP, and never send private/loopback/reserved addresses off the machine.
 **Consequences:** Public IP lookups display complete geolocation and ASN metadata when external

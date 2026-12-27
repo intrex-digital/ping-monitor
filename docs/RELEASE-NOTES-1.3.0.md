@@ -1,4 +1,4 @@
-# PingMonitor 1.3.0
+# PulseMonitor 1.3.0
 
 Path diagnostics: ICMP MTR, PMTUD, TCP timing and persistent trace evidence.
 

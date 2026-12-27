@@ -8,7 +8,7 @@
       // Apply the saved theme before the first paint, so a dark-preferring user never sees a light flash.
       ;(() => {
         try {
-          const saved = localStorage.getItem('pingmonitor-theme') || 'system'
+          const saved = localStorage.getItem('pulsemonitor-theme') || 'system'
           const dark =
             saved === 'dark' ||
             (saved === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
@@ -19,7 +19,7 @@
         }
       })()
     </script>
-    <title>PingMonitor</title>
+    <title>PulseMonitor</title>
   </head>
   <body>
     <div id="root"></div>

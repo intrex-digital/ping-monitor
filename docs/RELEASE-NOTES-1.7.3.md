@@ -1,4 +1,4 @@
-# PingMonitor 1.7.3
+# PulseMonitor 1.7.3
 
 Top bar: remove the live pause control and keep Live/Offline as status only.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to PingMonitor will be documented in this file.
+All notable changes to PulseMonitor will be documented in this file.
 
 ## [1.9.13] - 2026-12-20
 
@@ -15,7 +15,7 @@ All notable changes to PingMonitor will be documented in this file.
 ## [1.9.11] - 2026-12-20
 
 ### Added
-- **In-App GitHub Update Check & Auto-Update (`updates.py`, `SettingsPage.tsx`)**: Added an **Application Updates** card in **Settings → Service & security** to check GitHub releases (`GET /api/system/update`), pull & rebuild from GitHub in source mode or download/stage `PingMonitor-Setup.exe` in packaged Windows service mode (`POST /api/system/update/apply`, `GET /api/system/update/installer`).
+- **In-App GitHub Update Check & Auto-Update (`updates.py`, `SettingsPage.tsx`)**: Added an **Application Updates** card in **Settings → Service & security** to check GitHub releases (`GET /api/system/update`), pull & rebuild from GitHub in source mode or download/stage `PulseMonitor-Setup.exe` in packaged Windows service mode (`POST /api/system/update/apply`, `GET /api/system/update/installer`).
 
 ## [1.9.10] - 2026-12-20
 
@@ -67,12 +67,12 @@ All notable changes to PingMonitor will be documented in this file.
 
 ### Added
 - **IPinfo.io Lite + Free JSON Geolocation & ASN (`ADR-051`)**: Enriched **IP Lookup** (`app/network/lookup/ipinfo.py`, `IpLookupRunner`) with concurrent calls to `https://ipinfo.io/{ip}/json` (city, region, postal, coordinates, timezone, hostname, anycast, org/ASN) and `https://api.ipinfo.io/lite/{ip}` (ASN, AS domain, organisation, full country name/code, continent) when a token is configured.
-- **DPAPI Token Storage & Settings UI**: Added machine-scope Windows DPAPI token persistence (`%ProgramData%\PingMonitor\config\ipinfo.json` or `PINGMONITOR_IPINFO_TOKEN`), `ipinfo_configured` / `ipinfo_token` in `/api/settings`, an **IPinfo.io API token** input with show/hide & remove controls under **Settings → Lookup tools**, and expanded IP Lookup result rows (`ToolResults.tsx`).
+- **DPAPI Token Storage & Settings UI**: Added machine-scope Windows DPAPI token persistence (`%ProgramData%\PulseMonitor\config\ipinfo.json` or `PINGMONITOR_IPINFO_TOKEN`), `ipinfo_configured` / `ipinfo_token` in `/api/settings`, an **IPinfo.io API token** input with show/hide & remove controls under **Settings → Lookup tools**, and expanded IP Lookup result rows (`ToolResults.tsx`).
 
 ## [1.9.3] - 2026-12-18
 
 ### Fixed
-- **Windows Firewall Network Access (`ADR-050`)**: Changed the inbound `PingMonitor` firewall rule added by `installer/scripts/install-service.ps1` from `profile=domain,private` to `profile=any` (`Domain`, `Private`, `Public`) when configured with a non-loopback address so same-network devices can reach the dashboard even on Windows networks defaulting to the `Public` profile. Loopback-only (`127.0.0.1`) installs still keep the port closed.
+- **Windows Firewall Network Access (`ADR-050`)**: Changed the inbound `PulseMonitor` firewall rule added by `installer/scripts/install-service.ps1` from `profile=domain,private` to `profile=any` (`Domain`, `Private`, `Public`) when configured with a non-loopback address so same-network devices can reach the dashboard even on Windows networks defaulting to the `Public` profile. Loopback-only (`127.0.0.1`) installs still keep the port closed.
 
 ## [1.9.2] - 2026-12-18
 
@@ -82,14 +82,14 @@ All notable changes to PingMonitor will be documented in this file.
 ## [1.9.1] - 2026-12-18
 
 ### Fixed
-- **Installer HTTPS `/healthz` Probe**: Replaced the PowerShell `{ $true }` scriptblock delegate in `Wait-DashboardReady` (`installer/scripts/install-service.ps1`) with a compiled C# `PingMonitorTlsBypass` callback and `HttpWebRequest` so .NET IO-thread TLS certificate validation never fails with `There is no Runspace available to run scripts in this thread` during installation or upgrade.
-- **Installer Service Rollback & Error Reporting**: Stopped `PingMonitor` cleanly before uninstalling on failed setup (`install-service.ps1`), and updated `installer/pingmonitor.iss` to fall back to `install-service.ps1.output.log` when `PingMonitorService.err.log` is unavailable or locked.
+- **Installer HTTPS `/healthz` Probe**: Replaced the PowerShell `{ $true }` scriptblock delegate in `Wait-DashboardReady` (`installer/scripts/install-service.ps1`) with a compiled C# `PulseMonitorTlsBypass` callback and `HttpWebRequest` so .NET IO-thread TLS certificate validation never fails with `There is no Runspace available to run scripts in this thread` during installation or upgrade.
+- **Installer Service Rollback & Error Reporting**: Stopped `PulseMonitor` cleanly before uninstalling on failed setup (`install-service.ps1`), and updated `installer/pulsemonitor.iss` to fall back to `install-service.ps1.output.log` when `PulseMonitorService.err.log` is unavailable or locked.
 
 ## [1.9.0] - 2026-12-18
 
 ### Added
 - **Topbar Service Toggle (ADR-049)**: Replaced the static `Live`/`Offline` badge in `AdminTopBar` (`TopBar.tsx`) with an interactive toggle button (`Live` / `Service Off` / `Starting` / `Offline`) backed by `GET /api/monitoring/status`, `POST /api/monitoring/start`, and `POST /api/monitoring/stop` (`app/api/monitoring.py`, `EngineRunner.stop(dispose_db=False)`). Stopping monitoring pauses background pinging while keeping the dashboard, Live WebSocket, and on-demand lookup tools responsive, and records `monitoring.started` / `monitoring.stopped` audit events.
-- **HTTPS by Default (ADR-048)**: PingMonitor now serves HTTPS out of the box (`PINGMONITOR_TLS=1` default). On startup or setup (`--ensure-tls-cert`), `app/core/tls.py` automatically generates and reuses a 2048-bit RSA self-signed certificate (`cert.pem`, `key.pem`) in `%ProgramData%\PingMonitor\certs` using built-in Windows `.NET` cryptography, or loads operator-supplied PEM files via `PINGMONITOR_SSL_CERTFILE` / `PINGMONITOR_SSL_KEYFILE`. Added `Strict-Transport-Security`, `Secure` session cookies over HTTPS, HTTPS health-check probes and shortcuts in the installer, and self-signed TLS support in `scripts/qa_smoke.py`.
+- **HTTPS by Default (ADR-048)**: PulseMonitor now serves HTTPS out of the box (`PINGMONITOR_TLS=1` default). On startup or setup (`--ensure-tls-cert`), `app/core/tls.py` automatically generates and reuses a 2048-bit RSA self-signed certificate (`cert.pem`, `key.pem`) in `%ProgramData%\PulseMonitor\certs` using built-in Windows `.NET` cryptography, or loads operator-supplied PEM files via `PINGMONITOR_SSL_CERTFILE` / `PINGMONITOR_SSL_KEYFILE`. Added `Strict-Transport-Security`, `Secure` session cookies over HTTPS, HTTPS health-check probes and shortcuts in the installer, and self-signed TLS support in `scripts/qa_smoke.py`.
 
 ## [1.8.1] - 2026-12-18
 

@@ -2,7 +2,7 @@
 
 ## Product
 
-**PingMonitor** (working name): a compact Windows application that monitors many hosts at once using ICMP ping, with a web dashboard.
+**PulseMonitor** (working name): a compact Windows application that monitors many hosts at once using ICMP ping, with a web dashboard.
 
 ## Problem
 

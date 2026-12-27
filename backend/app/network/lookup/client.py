@@ -29,7 +29,7 @@ WHOIS_TIMEOUT_S = 2.0
 UDP_TIMEOUT_S = 3.0
 MAX_REDIRECTS = 2
 MAX_UDP_DATAGRAM = 65507
-USER_AGENT = "PingMonitorLookup/1.0"
+USER_AGENT = "PulseMonitorLookup/1.0"
 
 
 @dataclass(frozen=True, slots=True)

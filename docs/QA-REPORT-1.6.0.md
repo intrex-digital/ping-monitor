@@ -1,7 +1,7 @@
 # QA Report — 1.6.0
 
 **Date:** 13 December 2026
-**Build:** `installer/output/PingMonitor-Setup.exe`
+**Build:** `installer/output/PulseMonitor-Setup.exe`
 **Size:** 78,626,819 bytes
 **SHA-256:** `2FDD3AFBC07846B59C9D1002C4979B2C41DA4AB166095918DEEFCD1763F06F96`
 **Packaged version:** `1.6.0`

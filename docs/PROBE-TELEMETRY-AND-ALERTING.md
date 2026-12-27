@@ -6,7 +6,7 @@ Migrations `0002`/`0003` define the v2 telemetry schema and migration `0009` add
 host-to-target mapping. Backfill, scheduler/worker, protocol probes, ingestion/rollups, durable alert
 evaluator, v2 API/UI, retention/shadow tooling and load harness are in place.
 **Date:** 12 December 2026
-**Scope:** Version 2 of PingMonitor: immutable probe samples, rollups, distributed workers and stateful
+**Scope:** Version 2 of PulseMonitor: immutable probe samples, rollups, distributed workers and stateful
 alert evaluation.
 **Supersedes:** the single `ping_results` + `ping_hourly` model described in `ARCHITECTURE.md` for new
 telemetry. The existing tables remain during the migration.
@@ -25,7 +25,7 @@ telemetry. The existing tables remain during the migration.
 | v2 target/incident API, targets/alerts UI, Degraded/Unknown and public states | complete (TASK-069) |
 | Retention/partition maintenance, shadow comparison, guarded retirement, load harness | complete (TASK-070; 24h soak pending) |
 
-`PingMonitor.exe --backfill-v2` copies legacy host configuration, raw results, hourly rollups and
+`PulseMonitor.exe --backfill-v2` copies legacy host configuration, raw results, hourly rollups and
 outage events through the explicit `targets.legacy_host_id` mapping; IDs are not inferred to match.
 By default it holds `SHARE ROW EXCLUSIVE` locks on the legacy tables and ping partitions, so legacy
 writes are frozen for the copy and checksum verification, then resume on commit. The command is
@@ -138,7 +138,7 @@ contract and reads/writes the linked target configuration (ADR-052).
 ```
 
 In the first implementation the scheduler, workers, writer and evaluator run inside the existing
-`PingMonitor` Windows service. The boundaries are interfaces, so a worker can later move to another
+`PulseMonitor` Windows service. The boundaries are interfaces, so a worker can later move to another
 machine and poll a lease API.
 
 ## 5. Data model

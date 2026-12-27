@@ -27,7 +27,7 @@ def test_the_backup_never_puts_the_password_on_the_command_line(
 ) -> None:
     # The mode only checks that the program exists before it runs it; the file itself is never read.
     pg_dump = Path("pyproject.toml")
-    output = "C:/ProgramData/PingMonitor/backup/before-upgrade.dump"
+    output = "C:/ProgramData/PulseMonitor/backup/before-upgrade.dump"
 
     captured: dict[str, object] = {}
 

@@ -1,13 +1,13 @@
 # Project Memory
 
-The current state of PingMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
+The current state of PulseMonitor. Update it at the end of every task. Permanent decisions belong in `docs/DECISIONS.md`.
 
 **Last updated:** 18 December 2026
 **Version:** 1.9.4
 
 ## Current Status
 
-PingMonitor is a working Windows product: an installer, two services, a private PostgreSQL, an
+PulseMonitor is a working Windows product: an installer, two services, a private PostgreSQL, an
 administrator login, host management and import, a live dashboard, history, an up/down log, network
 tools, settings and a hardened HTTP edge. Phases 1–9 are complete.
 
@@ -17,11 +17,11 @@ ended in a success dialog, a specific listen address broke `localhost`, hostname
 network tools, and the 24-hour/7-day charts showed only the newest few minutes. It also added the
 `SECURITY.md` controls that were missing, CI, and the tests that prove each fix.
 
-**Release state:** `v1.9.4` is prepared with `PingMonitor-Setup.exe`
+**Release state:** `v1.9.4` is prepared with `PulseMonitor-Setup.exe`
 (79,272,779 bytes, SHA-256
 `AC0BF0F677B49D81E6B65F9569BDCDE23324785EEABC5717A0106E57755CEE0E`). It adds **IPinfo.io Lite + Free
 JSON** geolocation & ASN enrichment to **IP Lookup** (`app/network/lookup/ipinfo.py`, `IpLookupRunner`)
-with Windows machine-scope DPAPI token storage (`%ProgramData%\PingMonitor\config\ipinfo.json` or
+with Windows machine-scope DPAPI token storage (`%ProgramData%\PulseMonitor\config\ipinfo.json` or
 `PINGMONITOR_IPINFO_TOKEN`) configurable under **Settings → Lookup tools** (`ADR-051`), building on
 `v1.9.3` (Windows Firewall `profile=any` rule `ADR-050`), `v1.9.2` (organized interactive Settings UI),
 `v1.9.1` (installer C# TLS callback fix), and `v1.9.0` (topbar service toggle `ADR-049` and **HTTPS by
@@ -132,7 +132,7 @@ mode runs both telemetry paths until the verified cutover.
 
 ### 1.1.6: top bar and page width
 
-The top bar shows only the **PingMonitor** brand; the page name beside it was removed and the active
+The top bar shows only the **PulseMonitor** brand; the page name beside it was removed and the active
 section link identifies the page. The public variant now shows only **Go to Console** (no section
 links). Settings and Tools use the full page width again.
 
@@ -225,7 +225,7 @@ machine; the service registration path still needs the clean-VM run.
 - Installer: `uninstall-service.ps1` no longer contains a stray ` = 'name'` statement (PowerShell
   parsed it as a command and died at run time — the 1.0.1/1.0.2 uninstallers never removed a service).
   `build-installer.ps1` now parses every script and rejects a statement that starts with an operator.
-- Installer: the upgrade backup goes through `PingMonitor.exe --backup-database`, which takes the
+- Installer: the upgrade backup goes through `PulseMonitor.exe --backup-database`, which takes the
   password from the DPAPI configuration and passes it to `pg_dump` through the child environment. The
   old path called `pg_dump` with no password against `scram-sha-256`, so every upgrade failed.
 - Installer: a failed database, password or service step now shows the log tail, removes the services
@@ -277,20 +277,20 @@ This measures the pinger, not the whole product with writes and retention; the 2
 
 ## Installer state (1.1.0)
 
-- `installer/output/PingMonitor-Setup.exe` **compiles** with Inno Setup 6.7.4 (portable extraction),
+- `installer/output/PulseMonitor-Setup.exe` **compiles** with Inno Setup 6.7.4 (portable extraction),
   **74.6 MB**, including PostgreSQL `bin`/`lib`/`share`, the WinSW wrapper and
   `vc_redist.x64.exe` (14.44.35211).
 - The compile proves the Pascal script and the embedded `.ps1` files are syntactically valid; it does
   not prove the install. The clean-VM checklist in `docs/RELEASING.md` is still the gate.
 - The release chain must be run with Windows PowerShell 5.1 or PowerShell 7. `$PSScriptRoot` is empty
   while parameter defaults bind in 5.1, so the build scripts fill their paths in the body.
-- Uninstall removes `PingMonitor`, then `PingMonitorDatabase` (dependency order), waits for each to
+- Uninstall removes `PulseMonitor`, then `PulseMonitorDatabase` (dependency order), waits for each to
   disappear, removes the firewall rule, and keeps `%ProgramData%` unless the user chooses **No**.
 
 ## Database (Phase 3)
 
 - **The development instance is portable, not a Windows service.** PostgreSQL 17.9 lives in
-  `%LOCALAPPDATA%\PingMonitorDev` (`pgsql` for the binaries, `pgdata` for the data), listening on
+  `%LOCALAPPDATA%\PulseMonitorDev` (`pgsql` for the binaries, `pgdata` for the data), listening on
   `127.0.0.1:15432`. Start it with `pg_ctl start` from the README; it is not started automatically.
 - Role, password and database are all `pingmonitor`; the URL comes from `PINGMONITOR_DATABASE_URL`
   and defaults to that instance.
@@ -447,7 +447,7 @@ and a browser-driven end-to-end suite.
   second physical machine reaching the dashboard, the 24-hour soak, and a browser-driven UI suite.
 - **The database step is the only part of the installer with a history of failing on real machines.**
   1.1.2 fixes the three causes found in the logs; if a future failure appears, the dialog now shows the
-  actual PostgreSQL or service log and the files are copied to `%ProgramData%\PingMonitor\logs`.
+  actual PostgreSQL or service log and the files are copied to `%ProgramData%\PulseMonitor\logs`.
 - The UI has no Playwright suite. `qa_smoke.py` covers the API and WebSocket, not the rendered screens.
 - **Version 2 tooling exists; the runtime is not wired and the soak is pending.** Migration
   `0002`/`0003`, backfill, probes, ingestion/rollups, evaluator, APIs/UI, maintenance/shadow/retirement
@@ -481,7 +481,7 @@ The existing release gates are unchanged: run the `docs/RELEASING.md` checklist 
 install, sign in, add a host from another machine, reboot, upgrade from 1.0.2, then uninstall both ways.
 Then run the 24-hour soak and the v2 backfill/shadow/cutover sequence.
 
-For version 2, run `PingMonitor.exe --migrate` then `PingMonitor.exe --backfill-v2` against a copy of a
+For version 2, run `PulseMonitor.exe --migrate` then `PulseMonitor.exe --backfill-v2` against a copy of a
 1.1.x database and confirm the checksum report. Then run the 24-hour 500-target soak with
 `python scripts/load_test_v2.py --targets 500 --duration-hours 24 --speed 1`, review
 `--shadow-compare`, and only then enable `PINGMONITOR_V2_RUNTIME=1` for `--retire-legacy`.

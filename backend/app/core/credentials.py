@@ -24,7 +24,7 @@ IPINFO_CONFIG_FILE = "ipinfo.json"
 CRYPTPROTECT_LOCAL_MACHINE = 0x4
 CRYPTPROTECT_UI_FORBIDDEN = 0x1
 
-DESCRIPTION = "PingMonitor database connection"
+DESCRIPTION = "PulseMonitor database connection"
 
 
 class CredentialError(Exception):
@@ -137,7 +137,7 @@ def unprotect(encoded: str, *, scope: int = CRYPTPROTECT_LOCAL_MACHINE) -> str:
 def config_directory() -> Path:
     """Where the encrypted configuration lives.
 
-    `%ProgramData%\\PingMonitor\\config` by default, which is where the installer puts it and where
+    `%ProgramData%\\PulseMonitor\\config` by default, which is where the installer puts it and where
     `LocalService` has been granted access. The environment variable is for tests and for a
     development copy that must not touch an installed one.
     """
@@ -146,7 +146,7 @@ def config_directory() -> Path:
         return Path(override)
 
     program_data = os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
-    return Path(program_data) / "PingMonitor" / "config"
+    return Path(program_data) / "PulseMonitor" / "config"
 
 
 def config_path(directory: Path | None = None) -> Path:

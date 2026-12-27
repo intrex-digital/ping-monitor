@@ -1,4 +1,4 @@
-# PingMonitor 1.2.2
+# PulseMonitor 1.2.2
 
 Tools correction: traceroute works, pathping and nslookup are added, and tool output shows the details
 needed to read a result.

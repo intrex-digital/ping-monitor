@@ -1,13 +1,13 @@
-# PingMonitor Implementation Roadmap
+# PulseMonitor Implementation Roadmap
 
-**Source:** `PingMonitor review and roadmap.md` dated 27 December 2026
-**Baseline:** PingMonitor 1.9.13, commit `f5272c3`
+**Source:** `PulseMonitor review and roadmap.md` dated 27 December 2026
+**Baseline:** PulseMonitor 1.9.13, commit `f5272c3`
 **Status:** Phases 0–3 implementation complete. Phase 4 is implemented locally; PostgreSQL migration
 and integration validation remain pending.
 
 ## 1. Objective
 
-Turn the current PingMonitor 1.9.13 codebase into the complete daily-operations and infrastructure-monitoring platform described by the QA audit and the ranked network-engineer feature list.
+Turn the current PulseMonitor 1.9.13 codebase into the complete daily-operations and infrastructure-monitoring platform described by the QA audit and the ranked network-engineer feature list.
 
 The implementation will:
 

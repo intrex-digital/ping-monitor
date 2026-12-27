@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  WinSW configuration for the PingMonitor service.
+  WinSW configuration for the PulseMonitor service.
 
-  installer/scripts/install-service.ps1 copies this file next to PingMonitorService.exe and replaces
+  installer/scripts/install-service.ps1 copies this file next to PulseMonitorService.exe and replaces
   the placeholders: {{HOST}}, {{PORT}} and {{DATAROOT}}.
 
-  %BASE% is the folder holding PingMonitorService.exe, which WinSW expands for us.
+  %BASE% is the folder holding PulseMonitorService.exe, which WinSW expands for us.
 -->
 <service>
-  <id>PingMonitor</id>
-  <name>PingMonitor</name>
+  <id>PulseMonitor</id>
+  <name>PulseMonitor</name>
   <description>Pings the monitored hosts, records the results and serves the dashboard.</description>
 
-  <executable>%BASE%\PingMonitor\PingMonitor.exe</executable>
-  <workingdirectory>%BASE%\PingMonitor</workingdirectory>
+  <executable>%BASE%\PulseMonitor\PulseMonitor.exe</executable>
+  <workingdirectory>%BASE%\PulseMonitor</workingdirectory>
 
   <startmode>Automatic</startmode>
 
   <!-- The database service must be running first; the SCM honours this on start and on boot. -->
-  <depend>PingMonitorDatabase</depend>
+  <depend>PulseMonitorDatabase</depend>
 
   <onfailure action="restart" delay="10 sec" />
   <resetfailure>1 hour</resetfailure>

@@ -178,7 +178,7 @@ class Phase11Service:
             secret = _totp_secret()
             user.totp_secret = protect(secret)
             await session.flush()
-            issuer = "PingMonitor"
+            issuer = "PulseMonitor"
             uri = (
                 f"otpauth://totp/{issuer}:{user.username}"
                 f"?secret={secret}&issuer={issuer}&digits=6&period=30"

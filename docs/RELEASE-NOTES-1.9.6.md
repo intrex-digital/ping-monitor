@@ -1,4 +1,4 @@
-# PingMonitor 1.9.6
+# PulseMonitor 1.9.6
 
 Improves the **BGP Information** tool with ASN descriptions in the **Prefixes**, **Peers**, and **Graph Neighbours** tables and an interactive hover tooltip in the **BGP Propagation Graph**.
 
@@ -14,4 +14,4 @@ Improves the **BGP Information** tool with ASN descriptions in the **Prefixes**,
 
 - Backend: `pytest tests/test_bgp.py tests/test_lookup_runners.py` (`13/13` passed), `ruff check`, and `mypy app/network/lookup/bgp.py` passed.
 - Frontend: `tsc --noEmit`, `eslint .`, `vitest run src/features/tools/ToolResults.test.tsx` (`13/13` passed), and `vite build` passed.
-- Packaged version is `1.9.6` (`installer/output/PingMonitor-Setup.exe`).
+- Packaged version is `1.9.6` (`installer/output/PulseMonitor-Setup.exe`).

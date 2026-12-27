@@ -6,7 +6,7 @@
 
 **Date:** 11 December 2026  
 **Scope:** Phases 1 to 9  
-**Build tested:** `installer/output/PingMonitor/PingMonitor.exe` (44.0 MB), built by `installer/scripts/build-app.ps1`
+**Build tested:** `installer/output/PulseMonitor/PulseMonitor.exe` (44.0 MB), built by `installer/scripts/build-app.ps1`
 
 This records what was checked, how, and what could not be checked on the machine the build was made
 on. A claim is only made here for something that actually ran.
@@ -90,8 +90,8 @@ These need something this machine does not have. They are **not** claimed as wor
 |---|---|---|
 | Inno Setup script compiles | ~~Inno Setup 6 is not installed~~ — resolved: extracted portably with `/PORTABLE=1`, and it compiles with no warnings | `installer/scripts/build-installer.ps1` |
 | A clean machine can install it | no administrator rights; **one clean-VM attempt has been made and failed at PostgreSQL start** — the Microsoft Visual C++ runtime was missing. The redistributable is now bundled and installed before any file is copied, so this needs a retest. | install on a clean VM, confirm the dashboard opens |
-| Service registers as `LocalService` and survives a reboot | no administrator rights | `sc qc PingMonitor` after install, then reboot |
-| Firewall rule admits the port from another machine | no administrator rights | `netsh advfirewall firewall show rule name="PingMonitor"` |
+| Service registers as `LocalService` and survives a reboot | no administrator rights | `sc qc PulseMonitor` after install, then reboot |
+| Firewall rule admits the port from another machine | no administrator rights | `netsh advfirewall firewall show rule name="PulseMonitor"` |
 | Upgrade backup, uninstall with keep-data | needs an installed copy | install, upgrade with a second build, then uninstall twice |
 | 24-hour run and the load test (TASK-041) | time | run for a day with 500 hosts and compare with the 2.61 s baseline |
 | Accessibility and security review (TASK-039, 040) | not started | see Phase 10 |
@@ -148,7 +148,7 @@ using the **packaged** application and the **bundled** PostgreSQL:
 - Service registration, the firewall rule and reboot survival still need an administrator.
 
 The verification install lives in `.qa-install/` (ignored by git) and listens on `127.0.0.1:59698`
-with the password `PingMonitor-QA-2026!`.
+with the password `PulseMonitor-QA-2026!`.
 
 
 

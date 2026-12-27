@@ -1,8 +1,8 @@
-# PingMonitor
+# PulseMonitor
 
 **Self-hosted Windows network monitoring, path diagnostics, and lookup suite.**
 
-PingMonitor runs continuous ICMP monitoring as a native Windows service, stores telemetry in a bundled PostgreSQL 17 database, and serves a real-time HTTPS web console with live WebSocket updates, outage history, incident tracking, and 13 built-in network diagnostic and lookup tools.
+PulseMonitor runs continuous ICMP monitoring as a native Windows service, stores telemetry in a bundled PostgreSQL 17 database, and serves a real-time HTTPS web console with live WebSocket updates, outage history, incident tracking, and 13 built-in network diagnostic and lookup tools.
 
 ---
 
@@ -26,22 +26,22 @@ Organized into a dynamic grouped tool switcher with live streaming output, KPI s
 | **Time & Security** | **SNTP time check**, **Port scanner** | Read-only SNTPv4 client across 10 curated NTP pool organizations (`pool.ntp.org`, Google, Cloudflare, Apple, Microsoft, NIST, Meta, Ubuntu, Debian, AWS) or configured server; bounded TCP connect scanner (up to 100 ports). |
 
 ### Security & Architecture
-- **HTTPS by Default:** Automatically generates and persists a 2048-bit RSA self-signed certificate in `%ProgramData%\PingMonitor\certs` (or loads custom PEM files), with `Strict-Transport-Security` and `Secure` session cookies.
+- **HTTPS by Default:** Automatically generates and persists a 2048-bit RSA self-signed certificate in `%ProgramData%\PulseMonitor\certs` (or loads custom PEM files), with `Strict-Transport-Security` and `Secure` session cookies.
 - **Air-Gapped Safe Defaults:** All external lookups (`DNS`, `MX`, `SNTP pools`, `IPinfo`, `RDAP`, `BGP`, `remote Port Scan`) are disabled by default until explicitly enabled in **Settings → Lookup tools**.
 - **Encrypted Secrets:** Database connection strings and optional IPinfo.io API tokens are encrypted at rest with machine-scope Windows DPAPI.
 - **Zero-Shell Network Layer:** ICMP, DNS, SNTP, WHOIS, and port scanning use bounded sockets and Windows APIs directly—never `cmd.exe`, `ping.exe`, or `nslookup.exe`.
-- **Single-Binary Packaging:** Built with Vite + React 19 + Tailwind CSS + FastAPI + Uvicorn + PostgreSQL 17 + WinSW 2.14.2 into a self-contained installer (`PingMonitor-Setup.exe`).
+- **Single-Binary Packaging:** Built with Vite + React 19 + Tailwind CSS + FastAPI + Uvicorn + PostgreSQL 17 + WinSW 2.14.2 into a self-contained installer (`PulseMonitor-Setup.exe`).
 
 ---
 
 ## Quick Start (End Users)
 
-1. Download **`PingMonitor-Setup.exe`** from the [latest GitHub release](../../releases/latest).
+1. Download **`PulseMonitor-Setup.exe`** from the [latest GitHub release](../../releases/latest).
 2. Right-click and choose **Run as administrator**.
 3. Choose the bind address (`0.0.0.0` for LAN access or `127.0.0.1` for local-only), web port (`59698` default), and an administrator password ($\ge 12$ characters).
 4. Open **`https://localhost:59698/`** and sign in.
 
-The installer configures two automatic `LocalService` Windows services—`PingMonitor` and `PingMonitorDatabase`—so monitoring continues without anyone signed in and across reboots. See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [docs/RELEASING.md](docs/RELEASING.md) for upgrade, backup, and clean-VM checklists.
+The installer configures two automatic `LocalService` Windows services—`PulseMonitor` and `PulseMonitorDatabase`—so monitoring continues without anyone signed in and across reboots. See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [docs/RELEASING.md](docs/RELEASING.md) for upgrade, backup, and clean-VM checklists.
 
 ---
 
@@ -53,7 +53,7 @@ The installer configures two automatic `LocalService` Windows services—`PingMo
 | **Python** | 3.12 (64-bit) | Use the 64-bit Python 3.12 interpreter for `backend\.venv`. |
 | **Node.js & npm** | Node 22+ / npm 11+ | Required to build and test the React frontend. |
 | **PostgreSQL** | 17 | Local portable instance on `127.0.0.1:15432` for dev/integration tests. |
-| **Inno Setup** | 6.x | Required only when compiling `PingMonitor-Setup.exe`. |
+| **Inno Setup** | 6.x | Required only when compiling `PulseMonitor-Setup.exe`. |
 
 ### Backend
 
@@ -104,7 +104,7 @@ npm run build
 powershell -ExecutionPolicy Bypass -File installer/scripts/build-installer.ps1
 ```
 
-Produces `installer/output/PingMonitor-Setup.exe` (bundles the Vite UI, PyInstaller backend, PostgreSQL 17 `bin`/`lib`/`share`, WinSW, and Visual C++ x64 redistributable).
+Produces `installer/output/PulseMonitor-Setup.exe` (bundles the Vite UI, PyInstaller backend, PostgreSQL 17 `bin`/`lib`/`share`, WinSW, and Visual C++ x64 redistributable).
 
 ---
 
@@ -133,7 +133,7 @@ frontend/
 installer/
   scripts/          # PowerShell service, database, port/address, and release build scripts
   services/         # WinSW service definition & binary downloader
-  pingmonitor.iss   # Inno Setup 6 installer script
+  pulsemonitor.iss   # Inno Setup 6 installer script
 docs/               # Architecture, PRD, security, user guide, release notes, QA reports
 ```
 
@@ -143,11 +143,11 @@ docs/               # Architecture, PRD, security, user guide, release notes, QA
 
 | Task | Command (elevated PowerShell) |
 |---|---|
-| Check services | `Get-Service PingMonitor, PingMonitorDatabase` |
+| Check services | `Get-Service PulseMonitor, PulseMonitorDatabase` |
 | Readiness probe | `Invoke-RestMethod https://127.0.0.1:59698/healthz` |
-| Tail service logs | `Get-Content "$env:ProgramData\PingMonitor\logs\service.log" -Tail 40` |
-| Backup database | `& "$env:ProgramFiles\PingMonitor\PingMonitor\PingMonitor.exe" --backup-database --pg-dump "$env:ProgramFiles\PingMonitor\PostgreSQL\bin\pg_dump.exe" --output "D:\backups\pingmonitor.dump"` |
-| Reset admin password | `& "$env:ProgramFiles\PingMonitor\PingMonitor\PingMonitor.exe" --set-admin-password --password-file C:\temp\new-password.txt` |
+| Tail service logs | `Get-Content "$env:ProgramData\PulseMonitor\logs\service.log" -Tail 40` |
+| Backup database | `& "$env:ProgramFiles\PulseMonitor\PulseMonitor\PulseMonitor.exe" --backup-database --pg-dump "$env:ProgramFiles\PulseMonitor\PostgreSQL\bin\pg_dump.exe" --output "D:\backups\pingmonitor.dump"` |
+| Reset admin password | `& "$env:ProgramFiles\PulseMonitor\PulseMonitor\PulseMonitor.exe" --set-admin-password --password-file C:\temp\new-password.txt` |
 
 ---
 

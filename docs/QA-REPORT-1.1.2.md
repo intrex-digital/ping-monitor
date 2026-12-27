@@ -1,7 +1,7 @@
 # QA Report — 1.1.2
 
 **Date:** 12 December 2026
-**Build:** `installer/output/PingMonitor-Setup.exe`, 74.6 MB (78,214,717 bytes), SHA-256
+**Build:** `installer/output/PulseMonitor-Setup.exe`, 74.6 MB (78,214,717 bytes), SHA-256
 `43dc39ebd6a1fd0a3b2450cd4f30689b17b3f7569db505d6905c639804a13543`; the digest GitHub reports for the
 published asset matches.
 **Installed on:** this Windows machine (not a sandbox copy), through the real installer, with
@@ -11,18 +11,18 @@ administrator rights approved through UAC.
 
 ### Installation
 
-The self-elevating `Install-PingMonitor.cmd` removed the previous broken copy, moved old data aside and
+The self-elevating `Install-PulseMonitor.cmd` removed the previous broken copy, moved old data aside and
 ran the setup silently with `/ADDRESS=0.0.0.0 /PORT=59698 /PASSFILE=...`.
 
 | Check | Result |
 |---|---|
 | Setup exit code | 0 |
-| `Get-Service PingMonitor, PingMonitorDatabase` | **Running**, **Running**, both **Automatic** |
+| `Get-Service PulseMonitor, PulseMonitorDatabase` | **Running**, **Running**, both **Automatic** |
 | Service accounts (`sc qc`) | `NT AUTHORITY\LocalService` for both, `AUTO_START` |
 | `GET /healthz` | `{"status":"ready","database":true,"engine":true}` |
 | `GET /` | `200`, `text/html` |
 | `GET /api/docs`, `/api/openapi.json` | `404` |
-| `PingMonitor.exe --version` as a standard user | `1.1.2` |
+| `PulseMonitor.exe --version` as a standard user | `1.1.2` |
 
 The previous three failures are recorded in `docs/QA-REPORT-1.1.1.md` and `docs/GAP-ANALYSIS.md`:
 the role/database were created with empty names, the migration was aborted by PowerShell's handling of

@@ -172,8 +172,8 @@ export function DocsPage() {
             <div className="mb-4 border-b border-border pb-3">
               <p className="text-label text-muted">
                 {language === 'en'
-                  ? 'PingMonitor technical documentation and user manual'
-                  : 'PingMonitor টেকনিক্যাল ডকুমেন্টেশন ও ইউজার ম্যানুয়াল'}
+                  ? 'PulseMonitor technical documentation and user manual'
+                  : 'PulseMonitor টেকনিক্যাল ডকুমেন্টেশন ও ইউজার ম্যানুয়াল'}
               </p>
             </div>
             {activeSection ? (

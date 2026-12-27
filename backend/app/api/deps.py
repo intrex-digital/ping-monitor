@@ -14,7 +14,7 @@ from app.services.throttle import LoginThrottle
 
 #: The cookie holding the session token. HttpOnly keeps it away from scripts, and SameSite=Strict
 #: stops another site from causing a signed-in request.
-SESSION_COOKIE = "pingmonitor_session"
+SESSION_COOKIE = "pulsemonitor_session"
 
 
 def get_authenticator(request: Request) -> Authenticator:

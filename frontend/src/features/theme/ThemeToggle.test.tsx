@@ -22,11 +22,11 @@ describe('ThemeToggle', () => {
 
     await user.click(screen.getByRole('button', { name: 'Dark theme' }))
     expect(document.documentElement.dataset.theme).toBe('dark')
-    expect(window.localStorage.getItem('pingmonitor-theme')).toBe('dark')
+    expect(window.localStorage.getItem('pulsemonitor-theme')).toBe('dark')
 
     await user.click(screen.getByRole('button', { name: 'Light theme' }))
     expect(document.documentElement.dataset.theme).toBe('light')
-    expect(window.localStorage.getItem('pingmonitor-theme')).toBe('light')
+    expect(window.localStorage.getItem('pulsemonitor-theme')).toBe('light')
   })
 
   it('marks the active preference', async () => {

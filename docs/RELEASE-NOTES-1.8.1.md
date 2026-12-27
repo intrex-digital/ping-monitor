@@ -1,4 +1,4 @@
-# PingMonitor 1.8.1
+# PulseMonitor 1.8.1
 
 Manage network lookup tool settings directly from the **Settings** page without editing environment variables or service XML.
 

@@ -1,4 +1,4 @@
-# PingMonitor 1.7.6
+# PulseMonitor 1.7.6
 
 Tool audit: readable status labels and table results for every diagnostic.
 

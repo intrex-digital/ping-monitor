@@ -17,14 +17,14 @@ uses the configured address. Both sockets share one server instance.
 
 Setup modes run and exit, so the installer needs no Python on the target:
 
-    PingMonitor.exe --store-database-url --url-file <path>
-    PingMonitor.exe --migrate
-    PingMonitor.exe --backfill-v2 [--batch-size N] [--verify-only] [--no-freeze]
-    PingMonitor.exe --maintenance-v2 [--dry-run]
-    PingMonitor.exe --shadow-compare [--days N]
-    PingMonitor.exe --retire-legacy [--confirm]
-    PingMonitor.exe --set-admin-password --password-file <path>
-    PingMonitor.exe --backup-database --pg-dump <pg_dump.exe> --output <file.dump>
+    PulseMonitor.exe --store-database-url --url-file <path>
+    PulseMonitor.exe --migrate
+    PulseMonitor.exe --backfill-v2 [--batch-size N] [--verify-only] [--no-freeze]
+    PulseMonitor.exe --maintenance-v2 [--dry-run]
+    PulseMonitor.exe --shadow-compare [--days N]
+    PulseMonitor.exe --retire-legacy [--confirm]
+    PulseMonitor.exe --set-admin-password --password-file <path>
+    PulseMonitor.exe --backup-database --pg-dump <pg_dump.exe> --output <file.dump>
 """
 
 import asyncio
@@ -45,7 +45,7 @@ from app.core.logging import configure_logging
 from app.core.tls import TlsError, ensure_tls_certificate, resolve_tls_files
 from app.version import APP_VERSION
 
-logger = logging.getLogger("pingmonitor.server")
+logger = logging.getLogger("pulsemonitor.server")
 
 #: Addresses that already receive every interface, so a second loopback socket would fail to bind.
 WILDCARD_HOSTS = frozenset({"0.0.0.0", "::", ""})
@@ -234,7 +234,7 @@ def _serve(settings: Settings) -> int:
 
     scheme = "https" if tls_pair is not None else "http"
     logger.info(
-        "PingMonitor %s listening on %s://%s:%d (web UI: %s)",
+        "PulseMonitor %s listening on %s://%s:%d (web UI: %s)",
         APP_VERSION,
         scheme,
         settings.host,
@@ -466,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except PermissionError as error:
         print(
-            "refused: the configuration in %ProgramData%\\PingMonitor\\config is not readable by "
+            "refused: the configuration in %ProgramData%\\PulseMonitor\\config is not readable by "
             f"this account ({error}). Start the service or run this as an administrator."
         )
         return 1

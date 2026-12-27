@@ -1,6 +1,6 @@
 #>
 # .SYNOPSIS
-#     Stops the PingMonitor services without unregistering them.
+#     Stops the PulseMonitor services without unregistering them.
 #
 # .DESCRIPTION
 #     The installer calls this before it replaces the program files of an existing installation.
@@ -19,7 +19,7 @@ param()
 $ErrorActionPreference = 'Stop'
 
 # Application first, then its database, so neither is left talking to a half-stopped dependency.
-foreach ($name in @('PingMonitor', 'PingMonitorDatabase')) {
+foreach ($name in @('PulseMonitor', 'PulseMonitorDatabase')) {
     $service = Get-Service -Name $name -ErrorAction SilentlyContinue
     if ($null -eq $service) {
         continue

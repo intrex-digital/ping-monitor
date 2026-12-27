@@ -1,4 +1,4 @@
-# PingMonitor 1.1.2
+# PulseMonitor 1.1.2
 
 The installer now completes on a real Windows machine, and the statistics screen returns data.
 
@@ -23,7 +23,7 @@ Three separate installer defects sat behind the "database could not be created" 
 
 On this machine, with the bundled PostgreSQL and both services:
 
-- Both `PingMonitor` and `PingMonitorDatabase` run as `LocalService`, `Automatic`, and `/healthz`
+- Both `PulseMonitor` and `PulseMonitorDatabase` run as `LocalService`, `Automatic`, and `/healthz`
   reports `{"status":"ready","database":true,"engine":true}`.
 - The all-in-one smoke suite passes **16 of 16** checks: sign in, hosts, statistics, pause, log,
   settings, import preview, removal, sign-out, live snapshots, and a streamed ping.
@@ -31,7 +31,7 @@ On this machine, with the bundled PostgreSQL and both services:
   channel shows both hosts `up`.
 - The dashboard answers on `http://127.0.0.1:59698/` and on the machine's LAN address; `/healthz`
   answers only on loopback (`404` elsewhere); PostgreSQL listens only on `127.0.0.1:15432`.
-- `PingMonitor.exe --version` prints `1.1.2` as a standard user, without needing the protected
+- `PulseMonitor.exe --version` prints `1.1.2` as a standard user, without needing the protected
   configuration.
 
 ## Also fixed
@@ -41,14 +41,14 @@ On this machine, with the bundled PostgreSQL and both services:
   testable statement and returns bucketed points.
 - The setup supports unattended installs: `/ADDRESS=`, `/PORT=` and `/PASSFILE=`. A password file keeps
   the secret off the command line; the same checks the wizard performs still run.
-- Every installer script's output is captured under `%ProgramData%\PingMonitor\logs`, and the failure
+- Every installer script's output is captured under `%ProgramData%\PulseMonitor\logs`, and the failure
   dialog shows the real PostgreSQL or application-service log.
 
 ## Install
 
-1. Run **PingMonitor-Setup.exe** as administrator.
+1. Run **PulseMonitor-Setup.exe** as administrator.
 2. Choose the address, the port (59698) and a password of at least 12 characters.
-3. Open **PingMonitor** from the desktop or Start menu: `http://localhost:59698/`.
+3. Open **PulseMonitor** from the desktop or Start menu: `http://localhost:59698/`.
 
 Upgrade over 1.1.x if you already have it installed; the database is dumped before files are replaced.
 

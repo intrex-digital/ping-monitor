@@ -1,7 +1,7 @@
 # QA Report — 1.1.5
 
 **Date:** 12 December 2026
-**Build:** `installer/output/PingMonitor-Setup.exe`, 78,224,791 bytes, SHA-256
+**Build:** `installer/output/PulseMonitor-Setup.exe`, 78,224,791 bytes, SHA-256
 `ab583088d3704d523e331b47dd1b9db7abfc430c063f46f33a9acdf1e3eca401`.
 
 ## Installation
@@ -11,7 +11,7 @@ Upgraded in place over 1.1.4 through the real installer on this machine.
 | Check | Result |
 |---|---|
 | Setup | completed; `/healthz` ready |
-| Services | `PingMonitor`, `PingMonitorDatabase` Running, Automatic |
+| Services | `PulseMonitor`, `PulseMonitorDatabase` Running, Automatic |
 | Version | `1.1.5` |
 | Hosts | preserved: CLOUDFLARE DNS, GOOGLE DNS |
 

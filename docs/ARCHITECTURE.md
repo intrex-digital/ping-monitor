@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes **how** PingMonitor works. For what it does and why, see `PRD.md`.
+This document describes **how** PulseMonitor works. For what it does and why, see `PRD.md`.
 
 ## Stack
 
@@ -23,7 +23,7 @@ This document describes **how** PingMonitor works. For what it does and why, see
 Browser (React UI)
    |  REST (commands, queries)     ^  WebSocket (live updates)
    v                               |
-PingMonitor service (Python, LocalService)
+PulseMonitor service (Python, LocalService)
    |- HTTP edge (Host/Origin guard, security headers)
    |- API layer (FastAPI) ---- serves the built React files
    |- Services (hosts, import, stats, tools, auth, audit log)
@@ -32,7 +32,7 @@ PingMonitor service (Python, LocalService)
    |        v
    |   Windows ICMP API  --->  Monitored hosts
    v
-PingMonitorDatabase service (PostgreSQL, 127.0.0.1 only, LocalService)
+PulseMonitorDatabase service (PostgreSQL, 127.0.0.1 only, LocalService)
 ```
 
 The backend is one process that serves the API, the web UI and the monitoring engine. Node.js is
@@ -61,8 +61,8 @@ dialogs on `/console`; Settings and Tools are pages, like Logs.
 
 | Service | Host | Runs as | Notes |
 |---|---|---|---|
-| `PingMonitorDatabase` | WinSW 2.14.2 | `LocalService` | PostgreSQL, `127.0.0.1` on 15432 or the next free port |
-| `PingMonitor` | WinSW 2.14.2 | `LocalService` | Depends on `PingMonitorDatabase` |
+| `PulseMonitorDatabase` | WinSW 2.14.2 | `LocalService` | PostgreSQL, `127.0.0.1` on 15432 or the next free port |
+| `PulseMonitor` | WinSW 2.14.2 | `LocalService` | Depends on `PulseMonitorDatabase` |
 
 Both start automatically and restart on failure. A desktop shortcut opens the dashboard in the default
 browser. The database is a child of the wrapper rather than a PostgreSQL service because PostgreSQL 16
@@ -276,7 +276,7 @@ trace history; the existing `/api/tools/*` endpoints remain the simple interacti
    before the page is accepted. An unattended install supplies the same values as `/ADDRESS=`,
    `/PORT=` and `/PASSFILE=`; the pages are skipped but the checks still run.
 3. On an upgrade: stop both services and dump the database first, through
-   `PingMonitor.exe --backup-database`, which reads the password from the encrypted configuration.
+   `PulseMonitor.exe --backup-database`, which reads the password from the encrypted configuration.
 4. Copy the application and PostgreSQL binaries to `Program Files`.
 5. Initialise the database in `ProgramData` **as `LocalService`** with a generated password, create the
    `pingmonitor` role and `pingmonitor` database, store the connection string under machine-scope
@@ -303,7 +303,7 @@ it.
 - Cookies are `HttpOnly` and `SameSite=Strict`. The WebSocket also checks `Origin`.
 - Repeated failed logins are slowed down and then blocked; every attempt is written to the audit log.
 - Login, logout, password changes, host changes, imports and tool runs are recorded with time and
-  source address under the `pingmonitor.audit` logger. Secrets are never recorded.
+  source address under the `pulsemonitor.audit` logger. Secrets are never recorded.
 - The database password is encrypted with Windows DPAPI, the configuration folder is restricted to
   administrators and the service account, and no plaintext password file is left behind.
 - External service checks remain disabled unless `PINGMONITOR_EXTERNAL_LOOKUPS=1`; domain registration

@@ -2,7 +2,7 @@
 
 **Date:** 12 December 2026
 **Scope:** the 1.1.0 production-readiness pass; every item in `docs/GAP-ANALYSIS.md`.
-**Build:** `installer/output/PingMonitor-Setup.exe`, 74.6 MB, compiled from this tree.
+**Build:** `installer/output/PulseMonitor-Setup.exe`, 74.6 MB, compiled from this tree.
 
 This records what was run, what it produced, and what is still unverified. A claim is only made here
 for something that actually ran.
@@ -58,7 +58,7 @@ from this session. CI runs them against a PostgreSQL 17 service.
 ```
 All installer scripts parse.
 Successful compile (107.703 sec).
-Release build: installer/output/PingMonitor-Setup.exe (74.6 MB)
+Release build: installer/output/PulseMonitor-Setup.exe (74.6 MB)
 ```
 
 The compile proves the Inno Pascal script and every embedded `.ps1` are syntactically valid, and that
@@ -66,12 +66,12 @@ the staged files exist. It does **not** prove an install.
 
 ## 3a. The packaged executable
 
-Started `installer/output/PingMonitor/PingMonitor.exe` on `127.0.0.1:59999` with an unreachable
+Started `installer/output/PulseMonitor/PulseMonitor.exe` on `127.0.0.1:59999` with an unreachable
 database, so the degraded path was exercised at the same time:
 
 | Request | Result |
 |---|---|
-| `PingMonitor.exe --version` | `1.1.0` |
+| `PulseMonitor.exe --version` | `1.1.0` |
 | `GET /` | `200`, `text/html` |
 | `GET /api/auth/session` | `401` |
 | `GET /api/docs` | `404` |

@@ -30,18 +30,18 @@ export const EN_SECTIONS: readonly DocSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'PingMonitor is a self-hosted Windows network-monitoring application. It runs continuous ICMP, TCP and UDP probes, keeps the results in a local PostgreSQL database, and presents the public status page, console, targets, alerts, logs and network tools in one web interface.',
+        text: 'PulseMonitor is a self-hosted Windows network-monitoring application. It runs continuous ICMP, TCP and UDP probes, keeps the results in a local PostgreSQL database, and presents the public status page, console, targets, alerts, logs and network tools in one web interface.',
       },
       {
         kind: 'table',
         table: {
           headers: ['Field', 'Detail'],
           rows: [
-            ['Tool name', 'PingMonitor'],
+            ['Tool name', 'PulseMonitor'],
             ['Current version', DOC_VERSION],
             ['Release date', '19 December 2026'],
             ['Document status', 'Live'],
-            ['Primary maintainer', 'PingMonitor engineering team'],
+            ['Primary maintainer', 'PulseMonitor engineering team'],
           ],
         },
       },
@@ -61,7 +61,7 @@ export const EN_SECTIONS: readonly DocSection[] = [
       },
       {
         kind: 'note',
-        text: 'PingMonitor is intended for a trusted management network. The console is protected by one administrator password; the public status page is read-only and exposes host names and current states.',
+        text: 'PulseMonitor is intended for a trusted management network. The console is protected by one administrator password; the public status page is read-only and exposes host names and current states.',
       },
     ],
   },
@@ -112,18 +112,18 @@ export const EN_SECTIONS: readonly DocSection[] = [
       {
         kind: 'image',
         src: '/docs/screen-login.png',
-        alt: 'PingMonitor login screen',
+        alt: 'PulseMonitor login screen',
         caption: 'The sign-in screen on a fresh installation.',
       },
       { kind: 'heading', text: 'Install or upgrade' },
       {
         kind: 'bullets',
         items: [
-          'Download PingMonitor-Setup.exe from the GitHub Releases page.',
+          'Download PulseMonitor-Setup.exe from the GitHub Releases page.',
           'Compare the SHA-256 checksum published with the release before running it.',
           'Right-click the installer and choose Run as administrator. Accept the UAC prompt.',
           'Keep the default installation directory unless the machine has a documented reason to change it.',
-          'The installer creates the PingMonitor and PingMonitorDatabase services, initialises PostgreSQL, generates a self-signed TLS certificate and starts the web UI over HTTPS.',
+          'The installer creates the PulseMonitor and PulseMonitorDatabase services, initialises PostgreSQL, generates a self-signed TLS certificate and starts the web UI over HTTPS.',
           'Open https://localhost:59698/ and sign in with the administrator password chosen during setup.',
         ],
       },
@@ -132,8 +132,8 @@ export const EN_SECTIONS: readonly DocSection[] = [
         kind: 'bullets',
         items: [
           'Open http://localhost:59698/healthz. It should report status ready, database true and engine true.',
-          'Open Services and confirm PingMonitor and PingMonitorDatabase are Running and set to Automatic.',
-          'In PowerShell run: & "C:\\Program Files\\PingMonitor\\PingMonitor\\PingMonitor.exe" --version',
+          'Open Services and confirm PulseMonitor and PulseMonitorDatabase are Running and set to Automatic.',
+          'In PowerShell run: & "C:\\Program Files\\PulseMonitor\\PulseMonitor\\PulseMonitor.exe" --version',
           'The version must match the installer and the release notes.',
         ],
       },
@@ -475,7 +475,7 @@ export const EN_SECTIONS: readonly DocSection[] = [
         kind: 'bullets',
         items: [
           'Put planned work in a maintenance window before changing a circuit; suppressed incidents still open but do not page.',
-          'After the change, verify PingMonitorDatabase and PingMonitor services are Running.',
+          'After the change, verify PulseMonitorDatabase and PulseMonitor services are Running.',
           'Check /healthz and the console live indicator, then confirm the first healthy samples.',
           'Do not close an incident manually; let the clear criteria resolve it so the history remains trustworthy.',
         ],
@@ -493,8 +493,8 @@ export const EN_SECTIONS: readonly DocSection[] = [
           'React single-page application served by the local API process. It uses the live WebSocket for status and tool output.',
           'FastAPI application: authentication, host/target CRUD, import, history, alerts, tools and diagnostics.',
           'Windows monitor engine: scheduled ICMP/TCP/UDP probes, ingestion, rollups and alert evaluation.',
-          'PostgreSQL 17: local database, bundled and managed by the PingMonitorDatabase service.',
-          'WinSW services: PingMonitor (web/API/engine) and PingMonitorDatabase (PostgreSQL).',
+          'PostgreSQL 17: local database, bundled and managed by the PulseMonitorDatabase service.',
+          'WinSW services: PulseMonitor (web/API/engine) and PulseMonitorDatabase (PostgreSQL).',
         ],
       },
       { kind: 'heading', text: 'Data and retention' },
@@ -511,10 +511,10 @@ export const EN_SECTIONS: readonly DocSection[] = [
       {
         kind: 'bullets',
         items: [
-          'Services: PingMonitor and PingMonitorDatabase, both Automatic and Running.',
+          'Services: PulseMonitor and PulseMonitorDatabase, both Automatic and Running.',
           'Health endpoint: http://localhost:59698/healthz reports ready, database and engine.',
-          'Application logs are under the PingMonitor data directory; Windows Event Viewer records service start failures.',
-          'If the UI loads but values stop, check the top-bar Live indicator and the PingMonitor service before restarting PostgreSQL.',
+          'Application logs are under the PulseMonitor data directory; Windows Event Viewer records service start failures.',
+          'If the UI loads but values stop, check the top-bar Live indicator and the PulseMonitor service before restarting PostgreSQL.',
         ],
       },
       { kind: 'heading', text: 'Security and change control' },
@@ -546,17 +546,17 @@ export const EN_SECTIONS: readonly DocSection[] = [
             [
               'Login says password is not correct',
               'Stale password note or changed admin password',
-              'Use the current administrator password; if unknown, reset it from an elevated shell with PingMonitor.exe --set-admin-password --password-file.',
+              'Use the current administrator password; if unknown, reset it from an elevated shell with PulseMonitor.exe --set-admin-password --password-file.',
             ],
             [
               'UI opens but all values are stale',
               'WebSocket disconnected or engine stopped',
-              'Check the Live indicator, then Services: PingMonitor must be Running. Open /healthz.',
+              'Check the Live indicator, then Services: PulseMonitor must be Running. Open /healthz.',
             ],
             [
               'Healthz says database false',
               'PostgreSQL service stopped or disk full',
-              'Check PingMonitorDatabase and free disk space; restart the database service, then PingMonitor.',
+              'Check PulseMonitorDatabase and free disk space; restart the database service, then PulseMonitor.',
             ],
             [
               'Traceroute shows only stars',
@@ -590,7 +590,7 @@ export const EN_SECTIONS: readonly DocSection[] = [
       {
         kind: 'bullets',
         items: [
-          'Does PingMonitor need Internet access? No for monitoring; it is self-hosted. Internet access is only needed to download releases or optional ASN enrichment.',
+          'Does PulseMonitor need Internet access? No for monitoring; it is self-hosted. Internet access is only needed to download releases or optional ASN enrichment.',
           'Can I monitor a host that blocks ICMP? Yes, add a TCP target on an open service port, or use TCP timing in Path diagnostics.',
           'Where are backups? Use the backup command documented in RELEASING.md and store the dump off-host.',
           'Can I expose the public page? It is read-only but reveals host names; publish it only on a trusted network or behind an authenticating reverse proxy.',
@@ -651,18 +651,18 @@ export const BN_SECTIONS: readonly DocSection[] = [
     blocks: [
       {
         kind: 'paragraph',
-        text: 'PingMonitor একটি স্ব-হোস্টেড Windows নেটওয়ার্ক মনিটরিং অ্যাপ্লিকেশন। এটি নিয়মিত ICMP, TCP ও UDP প্রোব চালায়, ফলাফল স্থানীয় PostgreSQL ডেটাবেসে রাখে এবং পাবলিক স্ট্যাটাস পেজ, কনসোল, টার্গেট, অ্যালার্ট, লগ ও নেটওয়ার্ক টুলস একই ওয়েব ইন্টারফেসে দেখায়।',
+        text: 'PulseMonitor একটি স্ব-হোস্টেড Windows নেটওয়ার্ক মনিটরিং অ্যাপ্লিকেশন। এটি নিয়মিত ICMP, TCP ও UDP প্রোব চালায়, ফলাফল স্থানীয় PostgreSQL ডেটাবেসে রাখে এবং পাবলিক স্ট্যাটাস পেজ, কনসোল, টার্গেট, অ্যালার্ট, লগ ও নেটওয়ার্ক টুলস একই ওয়েব ইন্টারফেসে দেখায়।',
       },
       {
         kind: 'table',
         table: {
           headers: ['বিবরণ', 'তথ্য'],
           rows: [
-            ['টুলের নাম', 'PingMonitor'],
+            ['টুলের নাম', 'PulseMonitor'],
             ['বর্তমান ভার্সন', DOC_VERSION],
             ['প্রকাশের তারিখ', '১৯ ডিসেম্বর ২০২৬'],
             ['ডকুমেন্টের অবস্থা', 'চালু'],
-            ['দায়িত্বপ্রাপ্ত দল', 'PingMonitor ইঞ্জিনিয়ারিং দল'],
+            ['দায়িত্বপ্রাপ্ত দল', 'PulseMonitor ইঞ্জিনিয়ারিং দল'],
           ],
         },
       },
@@ -682,7 +682,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
       },
       {
         kind: 'note',
-        text: 'PingMonitor বিশ্বস্ত ম্যানেজমেন্ট নেটওয়ার্কের জন্য। কনসোল একটি অ্যাডমিন পাসওয়ার্ড দিয়ে সুরক্ষিত; পাবলিক পেজ শুধু পড়ার জন্য এবং হোস্টের নাম ও বর্তমান অবস্থা দেখায়।',
+        text: 'PulseMonitor বিশ্বস্ত ম্যানেজমেন্ট নেটওয়ার্কের জন্য। কনসোল একটি অ্যাডমিন পাসওয়ার্ড দিয়ে সুরক্ষিত; পাবলিক পেজ শুধু পড়ার জন্য এবং হোস্টের নাম ও বর্তমান অবস্থা দেখায়।',
       },
     ],
   },
@@ -736,18 +736,18 @@ export const BN_SECTIONS: readonly DocSection[] = [
       {
         kind: 'image',
         src: '/docs/screen-login.png',
-        alt: 'PingMonitor লগইন স্ক্রিন',
+        alt: 'PulseMonitor লগইন স্ক্রিন',
         caption: 'নতুন ইনস্টলেশনের লগইন স্ক্রিন।',
       },
       { kind: 'heading', text: 'ইনস্টল বা আপগ্রেড' },
       {
         kind: 'bullets',
         items: [
-          'GitHub Releases পেজ থেকে PingMonitor-Setup.exe ডাউনলোড করুন।',
+          'GitHub Releases পেজ থেকে PulseMonitor-Setup.exe ডাউনলোড করুন।',
           'চালানোর আগে প্রকাশিত SHA-256 চেকসামের সাথে মিলিয়ে নিন।',
           'ইনস্টলারে right-click করে Run as administrator নির্বাচন করুন এবং UAC অনুমোদন করুন।',
           'বিশেষ কারণে না হলে ডিফল্ট ইনস্টলেশন ফোল্ডার রাখুন।',
-          'ইনস্টলার PingMonitor ও PingMonitorDatabase সার্ভিস তৈরি করে, PostgreSQL প্রস্তুত করে, self-signed TLS সার্টিফিকেট তৈরি করে এবং HTTPS-এ ওয়েব UI চালু করে।',
+          'ইনস্টলার PulseMonitor ও PulseMonitorDatabase সার্ভিস তৈরি করে, PostgreSQL প্রস্তুত করে, self-signed TLS সার্টিফিকেট তৈরি করে এবং HTTPS-এ ওয়েব UI চালু করে।',
           'https://localhost:59698/ খুলে সেটআপে দেওয়া অ্যাডমিন পাসওয়ার্ড দিয়ে লগইন করুন।',
         ],
       },
@@ -756,8 +756,8 @@ export const BN_SECTIONS: readonly DocSection[] = [
         kind: 'bullets',
         items: [
           'http://localhost:59698/healthz খুলুন। status ready, database true ও engine true থাকা উচিত।',
-          'Services-এ PingMonitor ও PingMonitorDatabase Running এবং Automatic কি না দেখুন।',
-          'PowerShell-এ চালান: & "C:\\Program Files\\PingMonitor\\PingMonitor\\PingMonitor.exe" --version',
+          'Services-এ PulseMonitor ও PulseMonitorDatabase Running এবং Automatic কি না দেখুন।',
+          'PowerShell-এ চালান: & "C:\\Program Files\\PulseMonitor\\PulseMonitor\\PulseMonitor.exe" --version',
           'ভার্সন ইনস্টলার ও রিলিজ নোটের সাথে মিলতে হবে।',
         ],
       },
@@ -1131,7 +1131,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
         kind: 'bullets',
         items: [
           'সার্কিট পরিবর্তনের আগে maintenance window দিন; suppressed incident খোলে কিন্তু page করে না।',
-          'পরিবর্তনের পর PingMonitorDatabase ও PingMonitor সার্ভিস Running কি না দেখুন।',
+          'পরিবর্তনের পর PulseMonitorDatabase ও PulseMonitor সার্ভিস Running কি না দেখুন।',
           '/healthz ও Live indicator দেখুন, তারপর প্রথম সুস্থ স্যাম্পল নিশ্চিত করুন।',
           'ইনসিডেন্ট হাতে বন্ধ করবেন না; clear criteria-ই এটি resolve করবে।',
         ],
@@ -1149,8 +1149,8 @@ export const BN_SECTIONS: readonly DocSection[] = [
           'React single-page application, স্থানীয় API প্রসেস পরিবেশন করে; লাইভ WebSocket দিয়ে স্ট্যাটাস ও টুল আউটপুট আসে।',
           'FastAPI: authentication, host/target CRUD, import, history, alerts, tools ও diagnostics।',
           'Windows monitor engine: নির্ধারিত ICMP/TCP/UDP প্রোব, ingestion, rollup ও alert evaluation।',
-          'PostgreSQL 17: স্থানীয় ডেটাবেস, PingMonitorDatabase সার্ভিস পরিচালিত।',
-          'WinSW: PingMonitor (web/API/engine) ও PingMonitorDatabase।',
+          'PostgreSQL 17: স্থানীয় ডেটাবেস, PulseMonitorDatabase সার্ভিস পরিচালিত।',
+          'WinSW: PulseMonitor (web/API/engine) ও PulseMonitorDatabase।',
         ],
       },
       { kind: 'heading', text: 'ডেটা ও রিটেনশন' },
@@ -1167,10 +1167,10 @@ export const BN_SECTIONS: readonly DocSection[] = [
       {
         kind: 'bullets',
         items: [
-          'Services: PingMonitor ও PingMonitorDatabase, দুটোই Automatic ও Running।',
+          'Services: PulseMonitor ও PulseMonitorDatabase, দুটোই Automatic ও Running।',
           'Health: http://localhost:59698/healthz - ready, database ও engine দেখায়।',
-          'অ্যাপ্লিকেশন লগ PingMonitor data ফোল্ডারে; service start ব্যর্থতা Windows Event Viewer-এ থাকে।',
-          'UI খুলছে কিন্তু মান থেমে গেলে Live indicator ও PingMonitor সার্ভিস দেখুন; PostgreSQL restart করার আগে কারণ জানুন।',
+          'অ্যাপ্লিকেশন লগ PulseMonitor data ফোল্ডারে; service start ব্যর্থতা Windows Event Viewer-এ থাকে।',
+          'UI খুলছে কিন্তু মান থেমে গেলে Live indicator ও PulseMonitor সার্ভিস দেখুন; PostgreSQL restart করার আগে কারণ জানুন।',
         ],
       },
       {
@@ -1205,17 +1205,17 @@ export const BN_SECTIONS: readonly DocSection[] = [
             [
               'পাসওয়ার্ড ভুল দেখাচ্ছে',
               'পুরনো পাসওয়ার্ড নোট বা পাসওয়ার্ড বদলানো হয়েছে',
-              'বর্তমান অ্যাডমিন পাসওয়ার্ড ব্যবহার করুন; না জানলে elevated shell-এ PingMonitor.exe --set-admin-password --password-file দিয়ে রিসেট করুন।',
+              'বর্তমান অ্যাডমিন পাসওয়ার্ড ব্যবহার করুন; না জানলে elevated shell-এ PulseMonitor.exe --set-admin-password --password-file দিয়ে রিসেট করুন।',
             ],
             [
               'UI খুলছে কিন্তু মান পুরনো',
               'WebSocket বিচ্ছিন্ন বা ইঞ্জিন বন্ধ',
-              'Live indicator ও Services দেখুন; PingMonitor Running থাকতে হবে। /healthz খুলুন।',
+              'Live indicator ও Services দেখুন; PulseMonitor Running থাকতে হবে। /healthz খুলুন।',
             ],
             [
               'healthz-এ database false',
               'PostgreSQL বন্ধ বা ডিস্ক পূর্ণ',
-              'PingMonitorDatabase ও খালি ডিস্ক দেখুন; ডেটাবেস সার্ভিস তারপর PingMonitor restart করুন।',
+              'PulseMonitorDatabase ও খালি ডিস্ক দেখুন; ডেটাবেস সার্ভিস তারপর PulseMonitor restart করুন।',
             ],
             [
               'Traceroute-এ শুধু তারা (star)',

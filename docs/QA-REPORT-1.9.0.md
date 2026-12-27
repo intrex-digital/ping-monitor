@@ -1,7 +1,7 @@
 # QA Report — 1.9.0
 
 **Date:** 18 December 2026
-**Build:** `installer/output/PingMonitor-Setup.exe`
+**Build:** `installer/output/PulseMonitor-Setup.exe`
 **Size:** 79,264,425 bytes
 **SHA-256:** `69DFE554E225762672FB73FBCCAB07DA12844ACE2E074EF332E6A739D445688F`
 **Packaged version:** `1.9.0`
@@ -19,7 +19,7 @@
 | Frontend tests/typecheck/lint/build (`vitest`, `tsc`, `eslint`, `vite build`) | 21 files / 76 tests passed |
 | Installer script PowerShell AST check (all 9 `.ps1` scripts under `installer/scripts/`) | pass |
 | Application package (`build-app.ps1`) & `--version` | `1.9.0` (43.4 MB) |
-| Installer build (`ISCC.exe installer/pingmonitor.iss`) | pass |
+| Installer build (`ISCC.exe installer/pulsemonitor.iss`) | pass |
 
 ## Notes
 

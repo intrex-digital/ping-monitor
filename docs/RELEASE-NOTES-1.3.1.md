@@ -1,4 +1,4 @@
-# PingMonitor 1.3.1
+# PulseMonitor 1.3.1
 
 Auto-trace triggers and a bounded MTU search.
 
