@@ -164,7 +164,7 @@ export function DocsPage() {
             <SectionNav sections={sections} active={active} onSelect={setActive} />
             <div className="mt-3 border-t border-border px-2.5 pt-3 text-label text-muted">
               <p>Version {DOC_VERSION}</p>
-              <p>Updated 13 December 2026</p>
+              <p>Updated 29 December 2026</p>
             </div>
           </aside>
 

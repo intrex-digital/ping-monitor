@@ -29,7 +29,8 @@ class IpReservation(Base):
     __tablename__ = "ip_reservations"
     __table_args__ = (
         CheckConstraint("kind IN ('reserved','allocated','dhcp')", name="kind"),
-        UniqueConstraint("subnet", "address", name="uq_ip_reservations_subnet_address"),
+        UniqueConstraint("subnet", "address", "vrf", name="uq_ip_reservations_subnet_address_vrf"),
+        UniqueConstraint("prefix_id", "address", name="uq_ip_reservations_prefix_address"),
         Index("ix_ip_reservations_subnet", "subnet"),
         PrimaryKeyConstraint("id"),
     )
@@ -37,6 +38,7 @@ class IpReservation(Base):
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
     subnet: Mapped[str] = mapped_column(String(43), nullable=False)
     address: Mapped[str] = mapped_column(String(45), nullable=False)
+    vrf: Mapped[str] = mapped_column(String(100), nullable=False, server_default="default")
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     mac: Mapped[str | None] = mapped_column(String(17))
@@ -45,8 +47,22 @@ class IpReservation(Base):
     target_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("targets.id", ondelete="SET NULL")
     )
+    prefix_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("ipam_prefixes.id", ondelete="SET NULL")
+    )
     site_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("sites.id", ondelete="SET NULL")
+    )
+    dns_name: Mapped[str | None] = mapped_column(String(253))
+    usage: Mapped[str | None] = mapped_column(String(200))
+    device_type: Mapped[str | None] = mapped_column(String(100))
+    interface_name: Mapped[str | None] = mapped_column(String(100))
+    department: Mapped[str | None] = mapped_column(String(100))
+    location: Mapped[str | None] = mapped_column(String(200))
+    vlan: Mapped[str | None] = mapped_column(String(64))
+    ticket_reference: Mapped[str | None] = mapped_column(String(200))
+    custom_fields: Mapped[dict[str, str]] = mapped_column(
+        JSONB, nullable=False, server_default="{}"
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -97,4 +113,3 @@ class DiscoveryResult(Base):
     latency_ms: Mapped[float | None] = mapped_column(Float)
     change_type: Mapped[str] = mapped_column(String(12), nullable=False)
     details_json: Mapped[dict[str, object] | None] = mapped_column(JSONB)
-

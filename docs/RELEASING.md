@@ -21,7 +21,8 @@ PowerShell 7 (`pwsh`) works too. The chain:
 
 Requirements on the build machine:
 
-- Python 3.12 with the backend virtual environment (see `README.md`), Node.js and npm.
+- Python 3.12 with the backend development dependencies installed (`requirements-dev.txt`,
+  including the pinned PyInstaller release), Node.js and npm.
 - **Inno Setup 6.** It can be installed normally, or extracted without administrator rights:
 
   ```powershell
@@ -53,7 +54,7 @@ git. `build-installer.ps1` fetches `vc_redist.x64.exe` when it is missing.
 ## Publish it on GitHub
 
 ```powershell
-$version = "2.0.5" # Set this to the version being released.
+$version = "2.0.6" # Set this to the version being released.
 git tag -a "v$version" -m "PulseMonitor $version"
 git push origin main --tags
 gh release create "v$version" installer/output/PulseMonitor-Setup.exe `

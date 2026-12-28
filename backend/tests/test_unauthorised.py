@@ -172,6 +172,19 @@ class StubServiceChecks:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(check_id))
 
 
+class StubIpam:
+    """The IPAM service without a database."""
+
+    async def prefixes(self, **_kwargs: object) -> list[object]:
+        return []
+
+    async def iana_registry(self, **_kwargs: object) -> list[object]:
+        return []
+
+    async def sync_iana_registry(self) -> None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
+
 class StubAlertDelivery:
     """The alert delivery service without a database or external notification providers."""
 
@@ -491,6 +504,7 @@ def make_app() -> FastAPI:
         inventory_service=StubInventory(),  # type: ignore[arg-type]
         report_service=StubReports(),  # type: ignore[arg-type]
         phase6_service=StubPhase6(),  # type: ignore[arg-type]
+        ipam_service=StubIpam(),  # type: ignore[arg-type]
         observability_service=StubObservability(),  # type: ignore[arg-type]
         phase8_service=StubPhase8(),  # type: ignore[arg-type]
         phase9_service=StubPhase9(),  # type: ignore[arg-type]

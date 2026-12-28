@@ -2,6 +2,19 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.6] - 2026-12-29
+
+### Added
+- **IP Address Management**: Add VRF-scoped IPv4/IPv6 prefix inventory, parent-child hierarchy,
+  first-free subnet allocation, paginated address tables, detailed address records, CSV export, and
+  explicit synchronization of IANA's IPv4 and IPv6 special-purpose registries.
+- Added the dedicated IPAM workspace to Manage navigation and documented prefix, address, and IANA
+  workflows in the operator guide.
+
+### Fixed
+- Preserve child prefixes and recorded addresses when editing a managed prefix; reject edits that
+  would exclude them. Serialize prefix and address changes to avoid races with subnet allocation.
+
 ## [2.0.5] - 2026-12-28
 
 ### Fixed

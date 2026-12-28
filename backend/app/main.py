@@ -29,6 +29,7 @@ from app.api.health import probe_router
 from app.api.health import router as health_router
 from app.api.hosts import router as hosts_router
 from app.api.inventory import router as inventory_router
+from app.api.ipam import router as ipam_router
 from app.api.live import router as live_router
 from app.api.monitoring import router as monitoring_router
 from app.api.observability import router as observability_router
@@ -66,6 +67,7 @@ from app.services.hosts import HostService
 from app.services.importing import HostImportService
 from app.services.incidents import IncidentService
 from app.services.inventory import InventoryService
+from app.services.ipam import IpamService
 from app.services.maintenance import MaintenanceService
 from app.services.observability import ObservabilityService
 from app.services.phase6 import Phase6Service
@@ -162,9 +164,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 phase8_service.run_forever(background_stop),
                 name="configuration-backups",
             )
-        phase12_service: Phase12Service | None = getattr(
-            application.state, "phase12", None
-        )
+        phase12_service: Phase12Service | None = getattr(application.state, "phase12", None)
         if phase12_service is not None:
             phase12_task = asyncio.create_task(
                 phase12_service.run_forever(background_stop),
@@ -236,9 +236,9 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                     await task
         for transport in observability_transports:
             if transport is not None:
-                    close = getattr(transport, "close", None)
-                    if callable(close):
-                        close()
+                close = getattr(transport, "close", None)
+                if callable(close):
+                    close()
         if target_runner is not None:
             await target_runner.stop()
         if service_check_runner is not None:
@@ -328,6 +328,7 @@ def create_app(
     phase10_service: Phase10Service | None = None,
     phase11_service: Phase11Service | None = None,
     phase12_service: Phase12Service | None = None,
+    ipam_service: IpamService | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -433,6 +434,9 @@ def create_app(
     application.state.phase6 = (
         phase6_service if phase6_service is not None else Phase6Service(session_factory)
     )
+    application.state.ipam = (
+        ipam_service if ipam_service is not None else IpamService(session_factory)
+    )
     application.state.observability = (
         observability_service
         if observability_service is not None
@@ -490,6 +494,7 @@ def create_app(
     )
     application.include_router(hosts_router, prefix=API_PREFIX)
     application.include_router(inventory_router, prefix=API_PREFIX)
+    application.include_router(ipam_router, prefix=API_PREFIX)
     application.include_router(targets_router, prefix=API_PREFIX)
     application.include_router(service_checks_router, prefix=API_PREFIX)
     application.include_router(workers_router, prefix=API_PREFIX)

@@ -70,6 +70,7 @@ const NAVIGATION_GROUPS: NavigationGroup[] = [
     label: 'Manage',
     icon: Wrench,
     destinations: [
+      { to: '/ipam', label: 'IP Address Management', icon: Network },
       { to: '/configuration', label: 'Configuration', icon: Wrench },
       { to: '/topology', label: 'Topology', icon: Network },
       { to: '/automation', label: 'Automation', icon: Settings },

@@ -17,6 +17,7 @@ from app.models.event import StatusEvent
 from app.models.host import Host
 from app.models.inventory import DeviceGroup, Site, TargetGroupMembership
 from app.models.inventory_phase6 import DiscoveryResult, DiscoveryRun, IpReservation
+from app.models.ipam import IanaSpecialPrefix, IpamPrefix
 from app.models.observability import (
     ObservabilityPatternRule,
     SnmpProfile,
@@ -70,7 +71,9 @@ __all__ = [
     "DiscoveryResult",
     "DiscoveryRun",
     "Host",
+    "IanaSpecialPrefix",
     "IpReservation",
+    "IpamPrefix",
     "MaintenanceWindow",
     "NotificationOutbox",
     "ObservabilityPatternRule",

@@ -1,6 +1,6 @@
 # PulseMonitor User Guide
 
-This guide covers how to install, configure, and operate **PulseMonitor** (`1.9.x`). For product goals see [PRD.md](PRD.md); for internal architecture see [ARCHITECTURE.md](ARCHITECTURE.md); for lookup tool security boundaries see [LOOKUP-TOOLS.md](LOOKUP-TOOLS.md).
+This guide covers how to install, configure, and operate **PulseMonitor**. For product goals see [PRD.md](PRD.md); for internal architecture see [ARCHITECTURE.md](ARCHITECTURE.md); for lookup tool security boundaries see [LOOKUP-TOOLS.md](LOOKUP-TOOLS.md), and for the IPAM data model see [IPAM-DESIGN.md](IPAM-DESIGN.md).
 
 ## Install
 
@@ -23,7 +23,7 @@ Setup creates the private PostgreSQL 17 database, generates a self-signed TLS ce
 Enter the administrator username and password. If that account has two-factor authentication enabled, the next screen asks for its authenticator code; accounts without two-factor authentication go directly to the console. Sessions last 12 hours, and repeated failed sign-ins are rate-limited.
 
 The top navigation bar provides:
-- **Sections:** `Public`, `Console`, `Targets`, `Alerts`, `Logs`, `Docs`, `Settings`, `Tools`
+- **Sections:** `Public`, `Console`, `Targets`, `Groups & sites`, `IP Address Management`, `Alerts`, `Reports`, `Logs`, `Observability`, `Docs`, `Settings`, and `Tools`
 - **Theme toggle:** Light / Dark mode
 - **Monitoring Service Toggle:** Live status badge (`Live` / `Service Off` / `Starting` / `Offline`) that lets you start or stop background monitoring without stopping the web UI.
 - **Sign out:** Ends the active session.
@@ -47,6 +47,74 @@ The Console is the primary 1.x operator dashboard backed by the `hosts` table an
 - **Host/target integration:** Console hosts are linked to canonical targets and receive target-runner state and telemetry. Console preserves the host ID and legacy history; configure protocol-specific options in the host editor or Targets. Standalone targets remain separate from Console hosts.
 
 **Alerts (`/alerts`)** lists deduplicated `AlertIncident` records with `State` (`Firing`, `Resolved`, `All`), `Severity` (`Critical`, `Warning`), suppression status, and an **Acknowledge** action that pauses automatic escalation.
+
+## IP Address Management (`/ipam`)
+
+IPAM is under **Manage → IP Address Management**. It has three workspaces: **Managed prefixes**,
+**Address table**, and **IANA reference**. All IPAM API routes require a signed-in session;
+viewer accounts can inspect data but are read-only.
+
+### Register and organize prefixes
+
+In **Managed prefixes**, add an IPv4 or IPv6 CIDR, a descriptive name, and a VRF. The form also
+supports:
+
+- Allocation source (`Internal`, `RIR delegated`, `ISP`, `IANA`, or `Other`) and a source/order
+  reference.
+- Active, reserved, or quarantine lifecycle status.
+- A parent prefix to represent a delegated/child range, optional site, VLAN, description, and tags.
+- Allocation and expiry dates.
+
+Prefix networks are canonicalized on save. A child must be strictly contained in its parent, and
+overlapping prefixes are rejected within the same VRF. Identical/private ranges can be tracked in
+different VRFs. Prefix edits retain existing children and address assignments; an edit that would
+exclude a child or recorded address is refused. A prefix cannot be deleted while it has children or
+address records.
+
+To subnet a prefix, choose **Subnet**, enter a name and a more-specific prefix length, then select
+**Allocate first free subnet**. The first aligned, unused subnet is assigned as a child; allocation
+is serialized per VRF to prevent concurrent reuse. For example, allocating `/24` subnets from
+`10.20.0.0/16` chooses the first available `/24`. A `/32` IPv4 or `/128` IPv6 prefix cannot be
+subnetted further.
+
+### Browse and record individual addresses
+
+Choose **Addresses** on a managed prefix (or use the **Address table** workspace and select one).
+Rows are generated from the prefix address range in bounded pages rather than stored one row per IP.
+The total count is shown exactly, including for IPv6. **Find exact IP** accepts one address within
+the selected prefix; it does not scan the entire prefix. The address state distinguishes free,
+network, broadcast, reserved, DHCP, allocated, and monitoring-target-associated addresses.
+
+Select **Record IP** or **Edit record** to store operational information for an address:
+
+| Field | Use |
+|---|---|
+| Record name and address status | Identify the assignment and mark it allocated, reserved, or DHCP. |
+| DNS / hostname, usage / service | Record the name and purpose of the address. |
+| Device type, interface, MAC address | Identify the equipment and interface using it. |
+| Owner, department, location | Record operational responsibility and placement. |
+| VLAN, site, monitoring target | Associate the address with existing network/site and monitoring inventory. |
+| Ticket / reference, notes | Preserve change, reservation, and troubleshooting context. |
+| Additional fields | Optional JSON object whose values must be strings; useful for organization-specific metadata. |
+
+Use **Save IP record** to create or update the assignment, **Delete record** to remove only its
+metadata, and **Export records** to download recorded assignments as CSV. Export includes recorded
+addresses only, not the potentially enormous set of unassigned addresses. Removing a record makes
+the address appear free again unless it is a network/broadcast address or matches a monitoring
+target.
+
+### IANA special-purpose reference
+
+The **IANA reference** workspace displays IANA's official IPv4 and IPv6 special-purpose address
+registries, including block name, RFC, allocation date, global reachability, forwarding, and
+protocol-reservation flags. Search by prefix, name, or RFC. **Sync from IANA** explicitly fetches
+both official CSV files and replaces the local snapshot only after both have been downloaded and
+validated; a failed refresh preserves the previous snapshot.
+
+This registry is reference data—not a list of organization-owned prefixes or complete RIR
+allocations—and its entries are not automatically added to Managed prefixes. IPAM never probes
+every address in a prefix and never materializes every address into the database. The legacy
+reservation panel in **Groups & sites** remains available for compatibility.
 
 ## Logs (`/logs`) & Public View (`/`)
 

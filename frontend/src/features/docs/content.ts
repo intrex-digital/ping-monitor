@@ -21,7 +21,7 @@ export interface DocSection {
   readonly blocks: readonly DocBlock[]
 }
 
-export const DOC_VERSION = '2.0.5'
+export const DOC_VERSION = '2.0.6'
 
 export const EN_SECTIONS: readonly DocSection[] = [
   {
@@ -39,7 +39,7 @@ export const EN_SECTIONS: readonly DocSection[] = [
           rows: [
             ['Tool name', 'PulseMonitor'],
             ['Current version', DOC_VERSION],
-            ['Release date', '19 December 2026'],
+            ['Release date', '29 December 2026'],
             ['Document status', 'Live'],
             ['Primary maintainer', 'PulseMonitor engineering team'],
           ],
@@ -187,6 +187,11 @@ export const EN_SECTIONS: readonly DocSection[] = [
               'Create targets manually or pick from the Console device list; inspect state, 1m/1h rollups, samples and incidents.',
             ],
             [
+              'IP Address Management',
+              'Managed IPv4/IPv6 prefixes, hierarchical subnet allocation, per-address operational records and the IANA special-purpose reference.',
+              'Register prefixes by VRF, allocate the first free child subnet, browse addresses in pages, record ownership/usage, export assignments and explicitly sync IANA reference data.',
+            ],
+            [
               'Alerts',
               'Firing and resolved incidents.',
               'Filter, acknowledge, inspect suppression and escalation.',
@@ -219,6 +224,26 @@ export const EN_SECTIONS: readonly DocSection[] = [
           'Down: consecutive probes are failing; check the incident and run a trace.',
           'Unknown: no recent sample, the engine is stopped or the target has not been probed yet.',
         ],
+      },
+      { kind: 'heading', text: 'IP Address Management' },
+      {
+        kind: 'paragraph',
+        text: 'Open Manage → IP Address Management. Managed prefixes describe address space that the organization administers; the separate IANA reference workspace is read-only reference data and is not an allocation to the organization.',
+      },
+      {
+        kind: 'bullets',
+        items: [
+          'Prefix records support IPv4/IPv6 CIDRs, parent-child hierarchy, VRF, site, VLAN, lifecycle status, allocation source/reference, dates, description and tags.',
+          'The same VRF cannot contain overlapping prefixes except for an explicit parent-child relationship. Different VRFs can reuse address space.',
+          'Subnet allocates the first aligned free child prefix. Address rows are generated and paginated on demand; large IPv6 ranges are not materialized in storage.',
+          'Address records include DNS name, purpose, device/interface/MAC, owner, department, location, VLAN, site, monitoring target, ticket, notes and custom JSON string fields.',
+          'Search is exact-IP lookup within the selected prefix. CSV export contains saved address records only.',
+          'IANA synchronization retrieves both official family CSVs and commits the snapshot only after both validate. It never imports those reference blocks as managed prefixes.',
+        ],
+      },
+      {
+        kind: 'note',
+        text: 'Changing a prefix is refused if it would exclude a child or recorded address. Prefixes with children or address records cannot be deleted. No IPAM workflow automatically probes every address in a prefix.',
       },
     ],
   },
@@ -877,6 +902,11 @@ export const BN_SECTIONS: readonly DocSection[] = [
               'টার্গেট তৈরি বা Console তালিকা থেকে নির্বাচন, স্টেট, রোলআপ ও স্যাম্পল দেখা।',
             ],
             [
+              'IP Address Management',
+              'পরিচালিত IPv4/IPv6 প্রিফিক্স, সাবনেট বরাদ্দ, প্রতিটি IP-এর তথ্য এবং IANA রেফারেন্স।',
+              'VRF অনুযায়ী প্রিফিক্স যোগ, প্রথম খালি সাবনেট বরাদ্দ, পেজে IP দেখা, অ্যাসাইনমেন্ট এক্সপোর্ট ও IANA ডেটা সিঙ্ক।',
+            ],
+            [
               'Alerts',
               'চলমান ও সমাধান হওয়া ইনসিডেন্ট।',
               'ফিল্টার, অ্যাকনলেজ, সাপ্রেশন ও এসকেলেশন দেখা।',
@@ -909,6 +939,26 @@ export const BN_SECTIONS: readonly DocSection[] = [
           'Down: পরপর প্রোব ব্যর্থ; ইনসিডেন্ট দেখুন ও ট্রেস চালান।',
           'Unknown: সাম্প্রতিক স্যাম্পল নেই, ইঞ্জিন বন্ধ বা টার্গেট এখনো প্রোব হয়নি।',
         ],
+      },
+      { kind: 'heading', text: 'IP Address Management' },
+      {
+        kind: 'paragraph',
+        text: 'Manage → IP Address Management খুলুন। Managed prefixes হলো প্রতিষ্ঠানের পরিচালিত ঠিকানা-পরিসর; IANA reference আলাদা read-only তথ্য এবং প্রতিষ্ঠানের বরাদ্দ নয়।',
+      },
+      {
+        kind: 'bullets',
+        items: [
+          'প্রিফিক্সে IPv4/IPv6 CIDR, parent-child hierarchy, VRF, site, VLAN, status, allocation source/reference, তারিখ, description ও tags রাখা যায়।',
+          'একই VRF-এ parent-child সম্পর্ক ছাড়া overlapping prefix গ্রহণ করা হয় না; আলাদা VRF-এ একই address space রাখা যায়।',
+          'Subnet প্রথম aligned খালি child prefix বরাদ্দ করে। Address table পেজে IP তৈরি করে; বিশাল IPv6 range-এর প্রতিটি ঠিকানা database-এ রাখা হয় না।',
+          'Address record-এ DNS, ব্যবহার, device/interface/MAC, owner, department, location, VLAN, site, monitoring target, ticket, notes ও JSON custom fields রাখা যায়।',
+          'Search নির্বাচিত prefix-এর মধ্যে exact IP খোঁজে। CSV export-এ শুধু সংরক্ষিত address record থাকে।',
+          'IANA sync দুটো official CSV validate করার পরেই local snapshot বদলায়; IANA range স্বয়ংক্রিয়ভাবে managed prefix হয় না।',
+        ],
+      },
+      {
+        kind: 'note',
+        text: 'পরিবর্তনে কোনো child বা recorded IP বাইরে পড়লে prefix update বাতিল হয়। Child বা address record থাকা prefix মুছে ফেলা যায় না। IPAM স্বয়ংক্রিয়ভাবে prefix-এর সব IP probe করে না।',
       },
     ],
   },

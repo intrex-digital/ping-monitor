@@ -26,6 +26,9 @@ const InventoryPage = lazy(() =>
     default: module.InventoryPage,
   })),
 )
+const IpamPage = lazy(() =>
+  import('@/features/ipam/IpamPage').then((module) => ({ default: module.IpamPage })),
+)
 const LogsPage = lazy(() =>
   import('@/features/history/LogsPage').then((module) => ({ default: module.LogsPage })),
 )
@@ -113,6 +116,14 @@ export function App() {
                 element={
                   <Console>
                     <InventoryPage />
+                  </Console>
+                }
+              />
+              <Route
+                path="/ipam"
+                element={
+                  <Console>
+                    <IpamPage />
                   </Console>
                 }
               />
