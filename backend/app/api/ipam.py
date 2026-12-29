@@ -4,7 +4,17 @@ from __future__ import annotations
 
 from typing import cast
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.responses import PlainTextResponse
 
 from app.api.deps import get_current_user
@@ -14,12 +24,31 @@ from app.schemas.ipam import (
     IanaSyncRead,
     IpamAddressPageRead,
     IpamAddressRead,
+    IpamAssignmentRead,
+    IpamAssignmentWrite,
     IpamAuditEventRead,
+    IpamBlockReportRead,
+    IpamCustomerRead,
+    IpamCustomerWrite,
+    IpamImportBatchRead,
+    IpamImportCommitWrite,
+    IpamImportMapping,
+    IpamImportPreviewRead,
+    IpamMergeWrite,
     IpamMonitoringRead,
     IpamMonitoringSettings,
+    IpamOperationPreview,
     IpamPrefixRead,
     IpamPrefixWrite,
+    IpamRegistryBlockRead,
+    IpamRegistryBlockWrite,
+    IpamReleaseWrite,
     IpamReservationWrite,
+    IpamResizeWrite,
+    IpamRouteSummaryRead,
+    IpamRouteSummaryWrite,
+    IpamSearchRead,
+    IpamSplitWrite,
     IpamSubnetWrite,
 )
 from app.services.ipam import (
@@ -29,6 +58,7 @@ from app.services.ipam import (
     IpamNotFoundError,
     IpamService,
 )
+from app.services.ipam_import import MAX_IPAM_IMPORT_BYTES
 
 router = APIRouter(
     prefix="/ipam", tags=["ip-address-management"], dependencies=[Depends(get_current_user)]
@@ -50,6 +80,269 @@ def _problem(error: IpamError) -> HTTPException:
     if isinstance(error, IpamInvalidError):
         return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error))
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error))
+
+
+@router.get("/customers", response_model=list[IpamCustomerRead])
+async def list_customers(
+    query: str | None = None,
+    active_only: bool = False,
+    service: IpamService = Depends(get_ipam),
+) -> list[IpamCustomerRead]:
+    try:
+        return await service.customers(query=query, include_inactive=not active_only)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.post(
+    "/customers",
+    response_model=IpamCustomerRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_customer(
+    payload: IpamCustomerWrite,
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> IpamCustomerRead:
+    try:
+        return await service.create_customer(payload, actor=user.username)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.put("/customers/{customer_id}", response_model=IpamCustomerRead)
+async def update_customer(
+    customer_id: int,
+    payload: IpamCustomerWrite,
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> IpamCustomerRead:
+    try:
+        return await service.update_customer(customer_id, payload, actor=user.username)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.get("/registry-blocks", response_model=list[IpamRegistryBlockRead])
+async def list_registry_blocks(
+    service: IpamService = Depends(get_ipam),
+) -> list[IpamRegistryBlockRead]:
+    return await service.registry_blocks()
+
+
+@router.get("/registry-blocks/export/apnic.txt")
+async def export_apnic_registry_draft(
+    service: IpamService = Depends(get_ipam),
+) -> PlainTextResponse:
+    return PlainTextResponse(
+        await service.export_apnic_registry_draft(),
+        headers={"Content-Disposition": 'attachment; filename="pulsemonitor-apnic-draft.txt"'},
+    )
+
+
+@router.get("/imports/template.csv")
+async def ipam_import_template() -> Response:
+    content = (
+        "CIDR,Name,VRF,Source,Source type,Provider,Contract reference,Netname,"
+        "Parent CIDR,Customer,Order reference,Assignment kind,Start date,End date,"
+        "Allocation date,Expiry date,Status,Kind,Description\n"
+    )
+    return Response(
+        content=content.encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="pulsemonitor-ipam-template.csv"'},
+    )
+
+
+@router.get("/imports", response_model=list[IpamImportBatchRead])
+async def list_ipam_import_batches(
+    limit: int = 100,
+    service: IpamService = Depends(get_ipam),
+) -> list[IpamImportBatchRead]:
+    try:
+        return await service.import_batches(limit=limit)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.post(
+    "/imports/preview",
+    response_model=IpamImportPreviewRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def preview_ipam_import(
+    file: UploadFile = File(),
+    mapping: str = Form(),
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> IpamImportPreviewRead:
+    try:
+        parsed_mapping = IpamImportMapping.model_validate_json(mapping)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Import mapping must be valid JSON matching the IPAM mapping schema",
+        ) from error
+    content = await file.read(MAX_IPAM_IMPORT_BYTES + 1)
+    if len(content) > MAX_IPAM_IMPORT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="IPAM import files cannot exceed 20 MB",
+        )
+    try:
+        return await service.preview_import(
+            file.filename or "ipam-import.csv",
+            content,
+            parsed_mapping,
+            actor=user.username,
+        )
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.post("/imports/{batch_id}/commit", response_model=IpamImportBatchRead)
+async def commit_ipam_import(
+    batch_id: int,
+    payload: IpamImportCommitWrite,
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> IpamImportBatchRead:
+    try:
+        return await service.commit_import(batch_id, payload, actor=user.username)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.post("/imports/{batch_id}/undo", response_model=IpamImportBatchRead)
+async def undo_ipam_import(
+    batch_id: int,
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> IpamImportBatchRead:
+    try:
+        return await service.undo_import(batch_id, actor=user.username)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.put(
+    "/prefixes/{prefix_id}/registry",
+    response_model=IpamRegistryBlockRead,
+)
+async def save_registry_block(
+    prefix_id: int,
+    payload: IpamRegistryBlockWrite,
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> IpamRegistryBlockRead:
+    try:
+        return await service.save_registry_block(prefix_id, payload, actor=user.username)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.get(
+    "/prefixes/{prefix_id}/assignments",
+    response_model=list[IpamAssignmentRead],
+)
+async def list_prefix_assignments(
+    prefix_id: int,
+    service: IpamService = Depends(get_ipam),
+) -> list[IpamAssignmentRead]:
+    try:
+        return await service.assignment_history(prefix_id)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.post(
+    "/prefixes/{prefix_id}/assignments",
+    response_model=IpamAssignmentRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def assign_prefix(
+    prefix_id: int,
+    payload: IpamAssignmentWrite,
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> IpamAssignmentRead:
+    try:
+        return await service.assign_prefix(prefix_id, payload, actor=user.username)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.post("/prefixes/{prefix_id}/release", response_model=IpamPrefixRead)
+async def release_prefix(
+    prefix_id: int,
+    payload: IpamReleaseWrite,
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> IpamPrefixRead:
+    try:
+        return await service.release_prefix(prefix_id, payload, actor=user.username)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.get("/search", response_model=IpamSearchRead)
+async def search_managed_address(
+    ip: str,
+    service: IpamService = Depends(get_ipam),
+) -> IpamSearchRead:
+    try:
+        return await service.search_address(ip)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.get("/reports/blocks", response_model=list[IpamBlockReportRead])
+async def block_reports(
+    service: IpamService = Depends(get_ipam),
+) -> list[IpamBlockReportRead]:
+    return await service.block_reports()
+
+
+@router.get("/reports/customers")
+async def customer_reports(
+    service: IpamService = Depends(get_ipam),
+) -> list[dict[str, object]]:
+    return await service.customer_reports()
+
+
+@router.get("/reports/providers")
+async def provider_reports(
+    service: IpamService = Depends(get_ipam),
+) -> list[dict[str, object]]:
+    return await service.provider_reports()
+
+
+@router.get("/reports/return-obligations")
+async def return_obligation_reports(
+    service: IpamService = Depends(get_ipam),
+) -> list[dict[str, object]]:
+    return await service.report_data("return-obligations")
+
+
+@router.get("/reports/{report_name}/export")
+async def export_ipam_report(
+    report_name: str,
+    file_format: str = "csv",
+    service: IpamService = Depends(get_ipam),
+) -> Response:
+    try:
+        content, media_type = await service.export_report(report_name, file_format)
+    except IpamError as error:
+        raise _problem(error) from error
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="pulsemonitor-ipam-{report_name}.{file_format}"'
+            )
+        },
+    )
 
 
 @router.get("/prefixes", response_model=list[IpamPrefixRead])
@@ -97,7 +390,11 @@ async def update_prefix(
         raise _problem(error) from error
 
 
-@router.delete("/prefixes/{prefix_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/prefixes/{prefix_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Retire a prefix while preserving its history",
+)
 async def delete_prefix(
     prefix_id: int,
     user: User = Depends(get_current_user),
@@ -110,15 +407,95 @@ async def delete_prefix(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/prefixes/{prefix_id}/subnets", response_model=IpamPrefixRead)
+@router.post(
+    "/prefixes/{prefix_id}/subnets",
+    response_model=IpamPrefixRead | IpamOperationPreview,
+)
 async def allocate_subnet(
     prefix_id: int,
     payload: IpamSubnetWrite,
+    dry_run: bool = False,
     user: User = Depends(get_current_user),
     service: IpamService = Depends(get_ipam),
-) -> IpamPrefixRead:
+) -> IpamPrefixRead | IpamOperationPreview:
     try:
-        return await service.allocate_subnet(prefix_id, payload, actor=user.username)
+        return await service.allocate_subnet(
+            prefix_id,
+            payload,
+            actor=user.username,
+            dry_run=dry_run,
+        )
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.post(
+    "/prefixes/{prefix_id}/split",
+    response_model=list[IpamPrefixRead] | IpamOperationPreview,
+)
+async def split_prefix(
+    prefix_id: int,
+    payload: IpamSplitWrite,
+    dry_run: bool = False,
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> list[IpamPrefixRead] | IpamOperationPreview:
+    try:
+        return await service.split_prefix(
+            prefix_id,
+            payload,
+            actor=user.username,
+            dry_run=dry_run,
+        )
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.post(
+    "/prefixes/merge",
+    response_model=IpamPrefixRead | IpamOperationPreview,
+)
+async def merge_prefixes(
+    payload: IpamMergeWrite,
+    dry_run: bool = False,
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> IpamPrefixRead | IpamOperationPreview:
+    try:
+        return await service.merge_prefixes(payload, actor=user.username, dry_run=dry_run)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.post(
+    "/prefixes/{prefix_id}/resize",
+    response_model=IpamPrefixRead | IpamOperationPreview,
+)
+async def resize_prefix(
+    prefix_id: int,
+    payload: IpamResizeWrite,
+    dry_run: bool = False,
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> IpamPrefixRead | IpamOperationPreview:
+    try:
+        return await service.resize_prefix(
+            prefix_id,
+            payload,
+            actor=user.username,
+            dry_run=dry_run,
+        )
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.post("/routes/summarize", response_model=IpamRouteSummaryRead)
+async def summarize_routes(
+    payload: IpamRouteSummaryWrite,
+    service: IpamService = Depends(get_ipam),
+) -> IpamRouteSummaryRead:
+    try:
+        return await service.summarize_routes(payload)
     except IpamError as error:
         raise _problem(error) from error
 

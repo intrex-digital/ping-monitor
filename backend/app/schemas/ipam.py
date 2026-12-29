@@ -12,10 +12,14 @@ class IpamPrefixWrite(BaseModel):
     cidr: str = Field(min_length=3, max_length=43)
     name: str = Field(min_length=1, max_length=200)
     status: Literal["active", "reserved", "quarantine"] = "active"
+    kind: Literal[
+        "registry", "pool", "sub-allocation", "assignment", "infrastructure", "reserved"
+    ] = "pool"
     source: Literal["rir", "isp", "internal", "other"] = "internal"
     source_reference: str | None = Field(default=None, max_length=512)
     allocation_date: date | None = None
     expiry_date: date | None = None
+    quarantine_until: date | None = None
     customer_name: str | None = Field(default=None, max_length=200)
     parent_id: int | None = Field(default=None, gt=0)
     site_id: int | None = Field(default=None, gt=0)
@@ -32,6 +36,8 @@ class IpamPrefixWrite(BaseModel):
             raise ValueError("Prefix name and VRF are required")
         if self.expiry_date and self.allocation_date and self.expiry_date < self.allocation_date:
             raise ValueError("Expiry date cannot be earlier than allocation date")
+        if self.status == "quarantine" and self.quarantine_until is None:
+            raise ValueError("Quarantined prefixes require a quarantine end date")
         self.source_reference = (
             self.source_reference.strip() or None if self.source_reference is not None else None
         )
@@ -54,6 +60,9 @@ class IpamSubnetWrite(BaseModel):
     allocation_date: date | None = None
     expiry_date: date | None = None
     customer_name: str | None = Field(default=None, max_length=200)
+    kind: Literal[
+        "registry", "pool", "sub-allocation", "assignment", "infrastructure", "reserved"
+    ] = "pool"
     site_id: int | None = Field(default=None, gt=0)
     vlan: str | None = Field(default=None, max_length=64)
     description: str | None = Field(default=None, max_length=4000)
@@ -77,12 +86,15 @@ class IpamPrefixRead(BaseModel):
     name: str
     family: Literal[4, 6]
     address_count: str
-    status: str
+    status: Literal["active", "reserved", "quarantine", "released"]
+    kind: Literal["registry", "pool", "sub-allocation", "assignment", "infrastructure", "reserved"]
     source: str
     source_reference: str | None
     allocation_date: date | None
     expiry_date: date | None
     customer_name: str | None
+    released_at: datetime | None
+    quarantine_until: date | None
     parent_id: int | None
     site_id: int | None
     vrf: str
@@ -91,6 +103,189 @@ class IpamPrefixRead(BaseModel):
     tags: list[str]
     created_at: datetime
     updated_at: datetime
+
+
+class IpamCustomerWrite(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    code: str | None = Field(default=None, max_length=64)
+    primary_contact: str | None = Field(default=None, max_length=200)
+    email: str | None = Field(default=None, max_length=254)
+    abuse_email: str | None = Field(default=None, max_length=254)
+    phone: str | None = Field(default=None, max_length=64)
+    notes: str | None = Field(default=None, max_length=4000)
+    active: bool = True
+
+    @model_validator(mode="after")
+    def clean(self) -> IpamCustomerWrite:
+        self.name = self.name.strip()
+        if not self.name:
+            raise ValueError("Customer name is required")
+        for field in ("code", "primary_contact", "email", "abuse_email", "phone", "notes"):
+            value = getattr(self, field)
+            if value is not None:
+                setattr(self, field, value.strip() or None)
+        return self
+
+
+class IpamCustomerRead(IpamCustomerWrite):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class IpamRegistryBlockWrite(BaseModel):
+    source_type: Literal["apnic", "upstream", "other"]
+    provider: str | None = Field(default=None, max_length=200)
+    contract_reference: str | None = Field(default=None, max_length=200)
+    netname: str | None = Field(default=None, max_length=200)
+    date_received: date | None = None
+    return_date: date | None = None
+    notes: str | None = Field(default=None, max_length=4000)
+
+    @model_validator(mode="after")
+    def valid_dates(self) -> IpamRegistryBlockWrite:
+        if self.date_received and self.return_date and self.return_date < self.date_received:
+            raise ValueError("Return date cannot be earlier than date received")
+        for field in ("provider", "contract_reference", "netname", "notes"):
+            value = getattr(self, field)
+            if value is not None:
+                setattr(self, field, value.strip() or None)
+        return self
+
+
+class IpamRegistryBlockRead(IpamRegistryBlockWrite):
+    id: int
+    prefix_id: int
+    cidr: str
+    prefix_name: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class IpamAssignmentWrite(BaseModel):
+    customer_id: int = Field(gt=0)
+    target_id: int | None = Field(default=None, gt=0)
+    assignment_kind: Literal["assignment", "sub-allocation"] = "assignment"
+    order_reference: str | None = Field(default=None, max_length=200)
+    start_date: date = Field(default_factory=date.today)
+    notes: str | None = Field(default=None, max_length=4000)
+
+    @model_validator(mode="after")
+    def clean(self) -> IpamAssignmentWrite:
+        for field in ("order_reference", "notes"):
+            value = getattr(self, field)
+            if value is not None:
+                setattr(self, field, value.strip() or None)
+        return self
+
+
+class IpamReleaseWrite(BaseModel):
+    end_date: date = Field(default_factory=date.today)
+
+
+class IpamAssignmentRead(IpamAssignmentWrite):
+    id: int
+    prefix_id: int
+    customer_name: str
+    customer_code: str | None
+    status: Literal["active", "released", "cancelled"]
+    end_date: date | None
+    cancelled_at: datetime | None
+    created_by: str
+    created_at: datetime
+
+
+class IpamOperationPreview(BaseModel):
+    operation: str
+    preview: bool
+    parent_prefix_id: int | None = None
+    prefix_ids: list[int] = Field(default_factory=list)
+    cidrs: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class IpamSplitWrite(BaseModel):
+    new_prefix: int = Field(ge=0, le=128)
+    count: int = Field(ge=1, le=1000)
+    name_prefix: str = Field(default="Subnet", min_length=1, max_length=160)
+
+
+class IpamMergeWrite(BaseModel):
+    prefix_ids: list[int] = Field(min_length=2, max_length=100)
+    name: str = Field(min_length=1, max_length=200)
+
+
+class IpamResizeWrite(BaseModel):
+    new_prefix: int = Field(ge=0, le=128)
+
+
+class IpamRouteSummaryWrite(BaseModel):
+    prefix_ids: list[int] = Field(min_length=1, max_length=10000)
+
+
+class IpamRouteSummaryRead(BaseModel):
+    selected_prefixes: int
+    routes: list[str]
+
+
+class IpamImportMapping(BaseModel):
+    sheet_name: str | None = Field(default=None, max_length=200)
+    columns: dict[str, str] = Field(max_length=32)
+
+
+class IpamImportCommitWrite(BaseModel):
+    skip_rows: list[int] = Field(default_factory=list, max_length=100000)
+
+
+class IpamImportRowRead(BaseModel):
+    row_number: int
+    cidr: str | None = None
+    name: str | None = None
+    valid: bool
+    errors: list[str] = Field(default_factory=list)
+
+
+class IpamImportPreviewRead(BaseModel):
+    batch_id: int
+    file_name: str
+    row_count: int
+    error_count: int
+    rows: list[IpamImportRowRead]
+    errors: list[str] = Field(default_factory=list)
+
+
+class IpamImportBatchRead(BaseModel):
+    id: int
+    file_name: str
+    status: Literal["previewed", "committed", "undone", "failed"]
+    row_count: int
+    error_count: int
+    created_by: str
+    created_at: datetime
+    committed_at: datetime | None
+    undone_at: datetime | None
+
+
+class IpamSearchRead(BaseModel):
+    address: str
+    prefix: IpamPrefixRead
+    current_assignment: IpamAssignmentRead | None
+    assignment_history: list[IpamAssignmentRead]
+
+
+class IpamBlockReportRead(BaseModel):
+    prefix_id: int
+    cidr: str
+    name: str
+    source_type: str | None
+    provider: str | None
+    total_addresses: str
+    used_addresses: str
+    reserved_addresses: str
+    free_addresses: str
+    largest_free_prefix: str | None
+    child_counts_by_prefix: dict[str, int]
+    recipients: list[IpamAssignmentRead]
 
 
 class IpamReservationWrite(BaseModel):
@@ -208,6 +403,7 @@ class IpamMonitoringSettings(BaseModel):
     expiry_critical_days: int = Field(default=7, ge=1, le=365)
     subnet_utilization_warning_percent: int = Field(default=80, ge=1, le=100)
     address_utilization_warning_percent: int = Field(default=80, ge=1, le=100)
+    quarantine_days: int = Field(default=90, ge=1, le=365)
 
     @model_validator(mode="after")
     def critical_expiry_before_warning(self) -> IpamMonitoringSettings:
@@ -274,13 +470,33 @@ __all__ = [
     "IanaSyncRead",
     "IpamAddressPageRead",
     "IpamAddressRead",
+    "IpamAssignmentRead",
+    "IpamAssignmentWrite",
     "IpamAuditEventRead",
+    "IpamBlockReportRead",
+    "IpamCustomerRead",
+    "IpamCustomerWrite",
+    "IpamImportBatchRead",
+    "IpamImportCommitWrite",
+    "IpamImportMapping",
+    "IpamImportPreviewRead",
+    "IpamImportRowRead",
+    "IpamMergeWrite",
     "IpamMonitoringAlertRead",
     "IpamMonitoringRead",
     "IpamMonitoringSettings",
+    "IpamOperationPreview",
     "IpamPrefixRead",
     "IpamPrefixWrite",
+    "IpamRegistryBlockRead",
+    "IpamRegistryBlockWrite",
+    "IpamReleaseWrite",
     "IpamReservationWrite",
+    "IpamResizeWrite",
+    "IpamRouteSummaryRead",
+    "IpamRouteSummaryWrite",
+    "IpamSearchRead",
+    "IpamSplitWrite",
     "IpamSubnetWrite",
     "IpamUtilizationRead",
 ]

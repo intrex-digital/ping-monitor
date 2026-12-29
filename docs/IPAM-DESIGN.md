@@ -1,148 +1,166 @@
-# PulseMonitor IP Address Management Design
+# PulseMonitor ISP IP Address Management
 
-## Goals
+## Purpose and scope
 
-IPAM is the authoritative inventory of address space managed by the organization. It must connect
-delegated prefixes, subnet allocations, individual address assignments, monitoring targets, sites,
-and IANA's special-purpose address registries in one workflow.
+IPAM is the operational record for IPv4 and IPv6 space managed by the ISP. It tracks root blocks
+received from APNIC or upstream providers, smaller customer-facing subnets, customers, assignment
+history, address-level records, capacity, and return obligations. The module supplements existing
+monitoring targets and sites without creating a row for every possible address.
 
-The design covers IPv4 and IPv6, including very large networks. Address rows are generated and
-paginated when requested; the database must never create one record for every address in a prefix.
+IANA's IPv4 and IPv6 Special-Purpose Address Registries are imported as reference data only. They
+are not a record of address blocks acquired by an ISP and must never be treated as an allocation
+source for customer space.
 
-## Concepts and boundaries
+## Address-space model
 
-### Managed prefixes
+### Prefix inventory
 
-A managed prefix is address space the operator is responsible for. It records:
+Each prefix has a canonical CIDR, family, exact address count, name, VRF, lifecycle status and kind.
+Optional metadata includes its parent, site, VLAN, description, tags, allocation source/reference,
+allocation and expiry dates, and a legacy customer-name field. Root blocks can have separate
+registry provenance: source type (`apnic`, `upstream`, or `other`), provider, contract reference,
+netname, date received, return date, and notes.
 
-- Canonical CIDR, IP family, address count, and optional parent prefix.
-- Human name, lifecycle status, VRF, site, VLAN, and description.
-- Allocation source (RIR, ISP, internal, or other), source reference/ticket, allocation date,
-  expiry date, and optional downstream customer name.
-- Creation and last-update timestamps.
+Child prefixes form a hierarchy. A child must be strictly contained in its parent and in the same
+VRF. Active sibling ranges cannot overlap; unrelated roots in the same VRF cannot overlap either.
+Different VRFs may contain overlapping private address space. The database enforces containment,
+overlap and active-prefix uniqueness in addition to service-level validation.
 
-Prefixes form a containment tree. Child prefixes must be wholly contained in their parent. Siblings
-and unrelated roots in the same VRF may not overlap. Overlapping private address space is permitted
-in different VRFs. Creating a child subnet selects the first aligned, unused subnet of the requested
-prefix length; it does not enumerate every possible subnet.
+Prefix lifecycle statuses are `active`, `reserved`, `quarantine`, and `released`. Releasing a
+customer allocation ends the assignment and places the prefix in quarantine. Quarantine defaults
+to 90 days and is configurable from IPAM monitoring settings (1–365 days). Expired quarantine
+records are retired from active inventory while their identifiers and history remain. The prefix
+delete API and UI action are retirement operations; neither physically deletes prefix history.
+Address records still active when quarantine expires are released transactionally with their own
+audit events. Direct retirement is refused until active child prefixes, assignments, and address
+records are cleared.
+
+### Customers and assignments
+
+Customers have a unique optional account code, contact and abuse details, phone, notes, and active
+flag. Customer records are deactivated rather than removed when they have historical references.
+
+Each assignment is a time-bounded history row with customer, prefix, assignment kind, start and end
+dates, order/ticket reference, notes, actor, optional import batch, and optional monitoring-target
+link. A partial unique index allows only one current assignment per prefix. A prefix with children
+must be assigned as a sub-allocation. Release ends the current assignment; it never erases it.
+Monitoring-target links let operators associate a customer gateway with PulseMonitor's existing
+target inventory.
 
 ### Address records
 
-The address table is a computed view over a prefix's entire address range. Each row is generated
-from its integer offset and enriched with any explicit reservation or monitoring target. IPv4
-network and broadcast addresses are shown rather than silently omitted. Rows distinguish network,
-broadcast, free, reserved, DHCP, allocated, and target-associated states.
+Address rows are computed from the selected prefix and paginated on demand. Only addresses with
+operational metadata are stored. A row can include hostname/DNS, purpose, device and interface,
+MAC, owner, department, location, VLAN, customer, allocation/expiry dates, site, monitoring target,
+ticket, notes, and up to 50 custom string fields. IPv4 network and broadcast addresses are visible
+but are not editable as host records. IPv4 `/31` and `/32` and all IPv6 addresses use their full
+address count for utilization.
 
-Only addresses with operational information are stored. An assignment can record its DNS/host
-name, purpose, device type, interface, MAC address, owner, department, location, VLAN, downstream
-customer and lease dates, linked site and target, ticket/reference, notes, and additional key/value
-metadata. An unassigned address remains an inexpensive computed row.
+Address-record release is soft: its `released_at` timestamp and audit event are retained, the row is
+excluded from current address views and exports, and a replacement current record can be created for
+that address. Cursor offsets and total address counts are decimal strings, so large IPv6 values are
+not rounded by JavaScript.
 
-The API uses an opaque decimal address-offset cursor and bounded page sizes. The total address count
-is serialized as a decimal string so IPv6 counts remain exact in JavaScript. Searching accepts an
-exact IP address and never scans a large network.
+## Registry and lifecycle workflows
 
-### IANA reference registry
+1. Register the acquired root prefix with its source (`rir`, `isp`, `internal`, or `other`), source
+   reference, VRF, and allocation dates.
+2. Record APNIC/upstream provenance on the root. Include the provider, agreement reference, received
+   date, and mandatory return date when relevant.
+3. Use allocate, split, or resize preview to derive child prefixes; verify the exact CIDRs before
+   executing. The allocator searches for aligned free ranges and does not enumerate every subnet.
+4. Create customer records and assign a prefix. A monitoring target may be linked to the assignment
+   as the customer's gateway.
+5. Record individual IP services and infrastructure in the computed address table when needed.
+6. Release the customer assignment with the effective end date. The configurable quarantine timer
+   protects against immediate reuse; expiration moves the old record out of active inventory.
+7. Review customer, provider, block-utilization, and return-obligation reports. Export CSV or PDF.
 
-The reference view imports the IANA IPv4 and IPv6 Special-Purpose Address Registries. These are
-reference data, not organization-owned allocations and not a complete list of RIR/customer
-delegations. Each record retains the address block, name, RFC, allocation and termination dates,
-source/destination/forwardability/global-reachability/protocol-reservation flags, registry family,
-source URL, and synchronization time.
+Merge requires adjacent compatible prefixes; resize, merge, split and allocation operations validate
+containment and active assignments/reservations. Operations expose a dry-run preview and return an
+explicit conflict when the requested change would invalidate existing records.
 
-Synchronization is a deliberate administrator/operator action against the two fixed official IANA
-CSV endpoints. Both downloads must parse successfully before the saved snapshot is replaced. A
-failed or partial download leaves the existing snapshot intact. Registry rows are read-only in the
-UI and cannot be allocated as organization space by accident. New managed prefixes must be recorded
-as RIR, ISP, internal, or other allocations; IANA remains reference-only.
+## Monitoring and reporting
 
-### Lease and utilization monitoring
+Monitoring derives alerts from stored lease dates and prefix/address usage. Defaults are 30 days
+for expiry warning, 7 days for critical expiry, and 80% for subnet and address utilization.
+Thresholds and quarantine days are configurable under **Lease monitoring**. The module displays
+these alerts in the authenticated UI and computes them when requested; this is not active probing
+and does not by itself send email or an external notification.
 
-Lease monitoring is derived from prefix and address metadata, not external registry synchronization
-or active probing. Configurable settings stored in the shared `settings` table define the expiry
-warning window, critical window, direct-child subnet utilization threshold, and recorded-address
-utilization threshold. Defaults are 30 days, 7 days, 80%, and 80%, respectively.
+Root-block reports show total, assigned, reserved, and free address counts; the largest free child
+range; descendant subnet counts by prefix length; and assignment recipients. Customer and provider
+reports preserve assignment history, and upstream return obligations are identified from provider
+metadata. Exports support CSV and PDF. The APNIC export is a review-only text draft and does not
+write to APNIC or claim the exported data is ready to publish.
+Explicit allocated, DHCP, and reserved host records contribute to usage unless already covered by
+an assigned or reserved prefix.
 
-Subnet utilization is the sum of immediate child CIDR sizes divided by the parent CIDR size. Address
-utilization is the number of directly-associated address records divided by usable addresses (IPv4
-network/broadcast excluded for `/0` through `/30`, all addresses count for `/31` and `/32`; all IPv6
-addresses count). Expired leases are critical, and approaching expiry is critical inside the critical
-window and warning inside the broader warning window. Settings validation requires 1–365-day
-windows, critical no greater than warning, and 1–100% utilization thresholds.
+## Import behavior and bounds
 
-### Durable change history
+Imports support CSV, TSV, text, XLS, XLSX, and ODS with a field-to-header mapping. A batch is first
+stored as a preview. Operators review row errors and either skip invalid rows or correct and
+re-upload, then explicitly commit the valid rows. Committed batches can be undone only when imported
+prefixes have no later assignments, address records, or related changes; undo retires the imported
+prefix rows and preserves audit history.
 
-`ipam_audit_events` stores append-only before/after JSON snapshots with actor, operation, object
-identifier, prefix/CIDR/address, and timestamp. Prefix history retains its prefix identifier after
-the managed-prefix row is deleted, so the audit relation is intentionally not a cascading foreign
-key. Event types cover prefix CRUD, automatic subnet allocation, address-record CRUD, and monitoring
-threshold updates. The API returns at most 200 events per request (100 by default).
+Input limits: 20 MB per upload, 100,000 rows, 128 columns, and 200 MB expanded content for
+ZIP-based workbooks. Formula cells are read as values and are never evaluated; macros are unsupported.
+Import parsing and commit validation are separate, and commit rechecks current database state to
+avoid applying a stale preview blindly.
 
-## Data integrity and safety
+## Integrity, security and migration
 
-- Canonicalize IP networks with Python's `ipaddress` module and reject invalid address/family input.
-- Serialize prefix changes for a VRF in the database, then check overlap and containment before
-  writing. Database unique constraints additionally prevent duplicate CIDR/VRF records.
-- Never allocate outside the selected parent or reuse a sibling range.
-- Keep reservation changes transactional and translate unique-key races into an explicit conflict.
-- Preserve existing reservation rows during migration. Backfill their parent-prefix link only when
-  an exact managed prefix is created.
-- Keep IANA synchronization endpoints fixed in code, enforce response-size and timeout bounds, and
-  validate the complete two-family snapshot before replacing it.
-- Require a signed-in user for all IPAM operations. Existing application role rules make viewers
-  read-only; administrators and operators can manage operational inventory.
+- Prefixes are normalized with Python's IP address library. Database CIDR, GiST exclusion,
+  containment triggers and unique constraints provide a second line of defense.
+- Prefix operations are serialized by VRF and run transactionally. Race conditions surface as API
+  conflicts rather than success-shaped results.
+- Existing address reservations are preserved by migration. Their managed-prefix relationship is
+  backfilled only on an exact CIDR/VRF match; historical assignment dates are not fabricated.
+- Audit events store actor-attributed before/after snapshots and operation details. They are queried
+  with a bounded page size and are not cascaded away when a prefix is retired.
+- All API routes require an authenticated session. The application's shared request dependency
+  makes viewer sessions read-only; administrator and operator permissions follow the common
+  application role rules.
+- IANA synchronization uses fixed official endpoints with timeout and response-size limits. Both
+  registries must parse before the saved snapshot is replaced.
 
-## API outline
+## API surface
 
-- `GET /api/ipam/prefixes`: filter managed prefixes by family, VRF, and search text.
-- `POST /api/ipam/prefixes`: create a non-overlapping root or child prefix.
-- `PUT /api/ipam/prefixes/{id}` and `DELETE /api/ipam/prefixes/{id}`: update or remove a prefix,
-  refusing deletion while children or assignments remain.
-- `POST /api/ipam/prefixes/{id}/subnets`: allocate the first free child subnet for a requested
-  prefix length.
-- `GET /api/ipam/prefixes/{id}/addresses`: return a page of computed address rows.
-- `POST` / `PUT` / `DELETE /api/ipam/prefixes/{id}/addresses/{address}/reservation`: manage the
-  metadata for an individual address.
-- `GET /api/ipam/prefixes/{id}/reservations.csv`: export recorded assignments only.
-- `GET /api/ipam/iana` and `POST /api/ipam/iana/sync`: search/read and refresh the IANA snapshot.
-- `GET /api/ipam/monitoring`: calculate expiry alerts and per-prefix utilization.
-- `GET` / `PUT /api/ipam/monitoring/settings`: read and persist the warning thresholds.
-- `GET /api/ipam/audit-events`: read the latest durable change events, optionally filtered by
-  prefix.
+- `GET/POST /api/ipam/customers`, `PUT /api/ipam/customers/{id}` — customer directory.
+- `GET /api/ipam/registry-blocks`, `PUT /api/ipam/prefixes/{id}/registry` — root-block provenance.
+- `GET /api/ipam/registry-blocks/export/apnic.txt` — review-only APNIC draft.
+- `GET/POST /api/ipam/prefixes`, `PUT/DELETE /api/ipam/prefixes/{id}` — active inventory, edit,
+  and retirement. Delete retains the database record and history.
+- `POST /api/ipam/prefixes/{id}/subnets`, `/split`, `/resize`, and `POST /api/ipam/prefixes/merge`
+  — preview with `dry_run=true` or execute with `false`.
+- `GET/POST /api/ipam/prefixes/{id}/assignments`, `POST /api/ipam/prefixes/{id}/release` — customer
+  assignment history and release/quarantine workflow.
+- `GET /api/ipam/search?ip=...` — exact IPv4/IPv6 search with matching prefix and assignments.
+- `GET /api/ipam/reports/blocks`, `/customers`, `/providers`, `/return-obligations`; corresponding
+  `/api/ipam/reports/{name}/export?file_format=csv|pdf` — reports and downloads.
+- `POST /api/ipam/imports/preview`, `POST /api/ipam/imports/{id}/commit|undo`,
+  `GET /api/ipam/imports` — staged bulk import lifecycle.
+- `GET /api/ipam/prefixes/{id}/addresses`, `POST/PUT/DELETE
+  /api/ipam/prefixes/{id}/addresses/{address}/reservation` — paginated addresses and explicit
+  address records. DELETE releases the record without erasing its history.
+- `GET /api/ipam/prefixes/{id}/reservations.csv` — current address records for one prefix.
+- `GET /api/ipam/iana`, `POST /api/ipam/iana/sync` — read-only special-purpose reference data.
+- `GET /api/ipam/monitoring`, `GET/PUT /api/ipam/monitoring/settings`,
+  `GET /api/ipam/audit-events` — alerts, thresholds, and bounded change history.
 
-## Integrated UI
+## Integrated workspaces
 
-IPAM is a first-class item under **Manage** and shares the application shell, authentication,
-responsive navigation, accessible controls, and query cache. Its workspaces are:
-
-1. **Prefixes** — add/edit roots, see the containment hierarchy and utilization summaries, and
-   allocate a subnet from a selected parent.
-2. **Addresses** — choose a prefix, page through all addresses, search an exact address, inspect
-   state and related target/site, and add or update detailed assignment data.
-3. **IANA reference** — search/filter IPv4 and IPv6 special-purpose ranges and explicitly refresh
-   the official source snapshot.
-4. **Lease monitoring** — inspect expiry and capacity alerts, utilization by prefix, and adjust
-   thresholds.
-5. **Change history** — inspect durable actor-attributed before/after events with optional prefix
-   filtering.
-
-The former lightweight IPAM panel in Groups & Sites remains available as a compatibility surface
-while operators move to the dedicated workspace.
-
-## Delivery order
-
-1. Database schema and safe migration of existing IP reservations.
-2. Prefix hierarchy, overlap checks, subnet allocation, paginated address projection, and
-   reservation CRUD/export.
-3. IANA snapshot synchronization and searchable reference API.
-4. First-class integrated UI, navigation, and focused UI/API coverage.
-5. Update the operator guide with workflows, field definitions, scaling limits, and IANA source
-   semantics.
+The **IP Address Management** page includes managed prefixes and subnet allocation, a paginated
+address table, ISP customer/source/assignment management, staged imports, prefix-operation
+previews, reports, exact IP search, the IANA reference, lease/utilization monitoring, and change
+history. Target and site selectors use existing application inventories. See the [IPAM operator
+guide](./IPAM-USER-GUIDE.md) for screen-by-screen procedures and screenshots.
 
 ## Explicit non-goals
 
-- Claiming or registering public address space on behalf of an organization.
-- Automatically polling or probing every IP in a prefix.
-- Materializing every IP as a database row.
-- Treating IANA's special-purpose registry as an authoritative RIR allocation database.
-- Silently overwriting operator assignments during registry synchronization.
+- Automatically claiming, registering, or changing APNIC/upstream registry records.
+- Automatically probing every address in a prefix.
+- Materializing every possible IPv4 or IPv6 address as a database row.
+- Treating IANA special-purpose ranges as ISP lease/allocation records.
+- Silently overwriting customer assignments during IANA sync or import preview.

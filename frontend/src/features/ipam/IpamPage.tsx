@@ -18,6 +18,7 @@ import {
 } from '@/components'
 import { useInventorySites } from '@/features/phase11/useInventorySites'
 import { useTargets } from '@/features/targets/useTargets'
+import { IpamManagerWorkspace } from '@/features/ipam/IpamManagerWorkspace'
 import {
   allocateIpamSubnet,
   createIpamPrefix,
@@ -66,13 +67,14 @@ const EMPTY_ADDRESS_FORM: IpamAddressInput = {
   custom_fields: {},
 }
 
-type Workspace = 'prefixes' | 'addresses' | 'iana' | 'monitoring' | 'activity'
+type Workspace = 'prefixes' | 'addresses' | 'manager' | 'iana' | 'monitoring' | 'activity'
 
 const DEFAULT_MONITORING_SETTINGS: IpamMonitoringSettings = {
   expiry_warning_days: 30,
   expiry_critical_days: 7,
   subnet_utilization_warning_percent: 80,
   address_utilization_warning_percent: 80,
+  quarantine_days: 90,
 }
 
 function saveDownload(blob: Blob, filename: string) {
@@ -92,6 +94,7 @@ function prefixInput(values: {
   sourceReference: string
   allocationDate: string
   expiryDate: string
+  quarantineUntil: string
   customerName: string
   parentId: number | null
   siteId: number | null
@@ -108,6 +111,7 @@ function prefixInput(values: {
     source_reference: values.sourceReference.trim() || null,
     allocation_date: values.allocationDate || null,
     expiry_date: values.expiryDate || null,
+    quarantine_until: values.quarantineUntil || null,
     customer_name: values.customerName.trim() || null,
     parent_id: values.parentId,
     site_id: values.siteId,
@@ -130,6 +134,7 @@ function emptyPrefixForm() {
     sourceReference: '',
     allocationDate: '',
     expiryDate: '',
+    quarantineUntil: '',
     customerName: '',
     parentId: null as number | null,
     siteId: null as number | null,
@@ -345,10 +350,11 @@ export function IpamPage() {
       cidr: prefix.cidr,
       name: prefix.name,
       source: prefix.source === 'iana' ? 'other' : prefix.source,
-      status: prefix.status,
+      status: prefix.status === 'released' ? 'active' : prefix.status,
       sourceReference: prefix.source_reference ?? '',
       allocationDate: prefix.allocation_date ?? '',
       expiryDate: prefix.expiry_date ?? '',
+      quarantineUntil: prefix.quarantine_until ?? '',
       customerName: prefix.customer_name ?? '',
       parentId: prefix.parent_id,
       siteId: prefix.site_id,
@@ -404,6 +410,7 @@ export function IpamPage() {
   const tabs: readonly { id: Workspace; label: string }[] = [
     { id: 'prefixes', label: 'Managed prefixes' },
     { id: 'addresses', label: 'Address table' },
+    { id: 'manager', label: 'ISP manager' },
     { id: 'iana', label: 'IANA reference' },
     { id: 'monitoring', label: 'Lease monitoring' },
     { id: 'activity', label: 'Change history' },
@@ -489,11 +496,6 @@ export function IpamPage() {
                     setPrefixForm((current) => ({ ...current, cidr: event.target.value }))
                   }
                   required
-                />
-                <Input
-                  label="Customer / downstream account"
-                  value={subnetCustomer}
-                  onChange={(event) => setSubnetCustomer(event.target.value)}
                 />
                 <Input
                   label="Prefix name"
@@ -631,6 +633,20 @@ export function IpamPage() {
                     setPrefixForm((current) => ({ ...current, expiryDate: event.target.value }))
                   }
                 />
+                {prefixForm.status === 'quarantine' ? (
+                  <Input
+                    label="Quarantine until"
+                    type="date"
+                    value={prefixForm.quarantineUntil}
+                    onChange={(event) =>
+                      setPrefixForm((current) => ({
+                        ...current,
+                        quarantineUntil: event.target.value,
+                      }))
+                    }
+                    required
+                  />
+                ) : null}
                 <Input
                   label="VLAN"
                   value={prefixForm.vlan}
@@ -824,14 +840,19 @@ export function IpamPage() {
                           </Button>
                           <Button
                             variant="destructive"
-                            aria-label={`Delete ${prefix.cidr}`}
+                            aria-label={`Retire ${prefix.cidr}`}
                             onClick={() => {
-                              if (window.confirm(`Delete ${prefix.cidr}?`)) {
+                              if (
+                                window.confirm(
+                                  `Retire ${prefix.cidr}? Its record will be preserved and hidden from active inventory.`,
+                                )
+                              ) {
                                 deletePrefixMutation.mutate(prefix.id)
                               }
                             }}
                           >
                             <Trash2 aria-hidden="true" className="size-4" />
+                            Retire
                           </Button>
                         </div>
                       </TableCell>
@@ -1293,18 +1314,24 @@ export function IpamPage() {
                     isLoading={removeAddressMutation.isPending}
                     onClick={(event) => {
                       event.preventDefault()
-                      if (window.confirm(`Remove the record for ${selectedAddress.address}?`)) {
+                      if (
+                        window.confirm(
+                          `Release the address record for ${selectedAddress.address}? Its history will be preserved.`,
+                        )
+                      ) {
                         removeAddressMutation.mutate()
                       }
                     }}
                   >
-                    Delete record
+                    Release record
                   </Button>
                 ) : null}
               </div>
             </form>
           </Card>
         ) : null}
+
+        {workspace === 'manager' ? <IpamManagerWorkspace prefixes={prefixes} /> : null}
 
         {workspace === 'iana' ? (
           <>
@@ -1505,6 +1532,20 @@ export function IpamPage() {
                     setMonitoringSettingsDraft((current) => ({
                       ...(current ?? activeMonitoringSettings),
                       address_utilization_warning_percent: Number(event.target.value),
+                    }))
+                  }
+                  required
+                />
+                <Input
+                  label="Quarantine period (days)"
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={activeMonitoringSettings.quarantine_days}
+                  onChange={(event) =>
+                    setMonitoringSettingsDraft((current) => ({
+                      ...(current ?? activeMonitoringSettings),
+                      quarantine_days: Number(event.target.value),
                     }))
                   }
                   required

@@ -179,6 +179,9 @@ class StubIpam:
     def _not_configured() -> None:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
 
+    def __getattr__(self, _name: str) -> object:
+        self._not_configured()
+
     async def prefixes(self, **_kwargs: object) -> list[object]:
         return []
 

@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -30,8 +31,21 @@ class IpReservation(Base):
     __tablename__ = "ip_reservations"
     __table_args__ = (
         CheckConstraint("kind IN ('reserved','allocated','dhcp')", name="kind"),
-        UniqueConstraint("subnet", "address", "vrf", name="uq_ip_reservations_subnet_address_vrf"),
-        UniqueConstraint("prefix_id", "address", name="uq_ip_reservations_prefix_address"),
+        Index(
+            "uq_ip_reservations_subnet_address_vrf",
+            "subnet",
+            "address",
+            "vrf",
+            unique=True,
+            postgresql_where=text("released_at IS NULL"),
+        ),
+        Index(
+            "uq_ip_reservations_prefix_address",
+            "prefix_id",
+            "address",
+            unique=True,
+            postgresql_where=text("released_at IS NULL"),
+        ),
         Index("ix_ip_reservations_subnet", "subnet"),
         Index("ix_ip_reservations_expiry", "expiry_date"),
         PrimaryKeyConstraint("id"),
@@ -71,6 +85,7 @@ class IpReservation(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class DiscoveryRun(Base):

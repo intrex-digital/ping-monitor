@@ -21,7 +21,7 @@ export interface DocSection {
   readonly blocks: readonly DocBlock[]
 }
 
-export const DOC_VERSION = '2.0.7'
+export const DOC_VERSION = '2.0.8'
 
 export const EN_SECTIONS: readonly DocSection[] = [
   {
@@ -188,8 +188,8 @@ export const EN_SECTIONS: readonly DocSection[] = [
             ],
             [
               'IP Address Management',
-              'Managed IPv4/IPv6 prefixes, hierarchical subnet allocation, per-address operational records and the IANA special-purpose reference.',
-              'Register prefixes by VRF, allocate the first free child subnet, browse addresses in pages, record ownership/usage, export assignments and explicitly sync IANA reference data.',
+              'ISP-grade IPv4/IPv6 inventory for APNIC and upstream blocks, customers, subnet allocations, assignment history, address records, utilization and IANA reference data.',
+              'Maintain source blocks and customers; assign/release prefixes with quarantine; preview split/resize/merge; stage bulk imports; search IPs; review and export reports.',
             ],
             [
               'Alerts',
@@ -227,23 +227,56 @@ export const EN_SECTIONS: readonly DocSection[] = [
       },
       { kind: 'heading', text: 'IP Address Management' },
       {
+        kind: 'image',
+        src: '/docs/screen-ipam-prefixes.png',
+        alt: 'IPAM managed prefix inventory',
+        caption: 'Managed IPv4 and IPv6 blocks with their containment hierarchy and safe subnet allocation actions.',
+      },
+      {
         kind: 'paragraph',
-        text: 'Open Manage → IP Address Management. Managed prefixes describe address space that the organization administers; the separate IANA reference workspace is read-only reference data and is not an allocation to the organization.',
+        text: 'Open Manage → IP Address Management. Use Managed prefixes for address space acquired from APNIC or an upstream provider. The ISP manager tab joins customer records, source provenance, allocation history, bulk import, operations and reports. The separate IANA workspace is a protocol reference, not a record of your public allocations.',
       },
       {
         kind: 'bullets',
         items: [
-          'Prefix records support IPv4/IPv6 CIDRs, parent-child hierarchy, VRF, site, VLAN, lifecycle status, allocation source/reference, dates, description and tags.',
-          'The same VRF cannot contain overlapping prefixes except for an explicit parent-child relationship. Different VRFs can reuse address space.',
-          'Subnet allocates the first aligned free child prefix. Address rows are generated and paginated on demand; large IPv6 ranges are not materialized in storage.',
-          'Address records include DNS name, purpose, device/interface/MAC, owner, department, location, VLAN, site, monitoring target, ticket, notes and custom JSON string fields.',
-          'Search is exact-IP lookup within the selected prefix. CSV export contains saved address records only.',
-          'IANA synchronization retrieves both official family CSVs and commits the snapshot only after both validate. It never imports those reference blocks as managed prefixes.',
+          'Register root blocks with canonical CIDR, VRF, source/reference, dates and optional site/VLAN. Record APNIC/upstream source type, provider, contract, netname, received date and return obligation under ISP manager → Source blocks.',
+          'Maintain normalized customer contacts and account codes. Assign each prefix with an effective start date, assignment type, order reference and optional monitoring-target link for the customer gateway.',
+          'Release ends the assignment and starts a configurable quarantine (90 days by default). Retirement and address-record release preserve history; they do not hard-delete inventory.',
+          'Allocate/split into free aligned child prefixes, resize or merge compatible ranges, and summarize routes. Preview the exact CIDRs before confirming; the backend revalidates the live state on execution.',
+          'The bulk importer stages CSV, TSV, text, XLS, XLSX or ODS files. Review row errors, skip invalid rows or correct the source, then explicitly commit. Committed batches can be undone only if no subsequent records depend on them.',
+          'Address rows are generated and paginated on demand; large IPv6 ranges are not materialized. Each address record can include DNS, use, device/interface/MAC, ownership, location, site, target, ticket, dates and custom string fields.',
+          'Exact-IP search shows the containing prefix and assignment history. Block/customer/provider/return-obligation reports support CSV and PDF export; APNIC text export is a review-only draft.',
+          'Monitoring shows expiry and capacity warnings from saved dates and utilization thresholds. It does not probe every address and does not send email notifications.',
+          'IANA synchronization downloads both official family registries and commits the snapshot only after both validate. It never imports special-purpose ranges as managed ISP prefixes.',
         ],
       },
       {
+        kind: 'image',
+        src: '/docs/screen-ipam-assignments.png',
+        alt: 'Customer prefix assignment and history',
+        caption: 'Customer assignment details, linked gateway target, effective date and historical release records.',
+      },
+      {
+        kind: 'image',
+        src: '/docs/screen-ipam-addresses.png',
+        alt: 'Paginated address records',
+        caption: 'A generated address page with exact IP search and metadata editing for recorded addresses.',
+      },
+      {
+        kind: 'image',
+        src: '/docs/screen-ipam-import.png',
+        alt: 'IPAM import validation preview',
+        caption: 'Staged import preview shows row-level validation before an operator commits valid records.',
+      },
+      {
+        kind: 'image',
+        src: '/docs/screen-ipam-monitoring.png',
+        alt: 'IPAM capacity monitoring',
+        caption: 'Expiry and utilization alerts use configured thresholds and saved allocation metadata.',
+      },
+      {
         kind: 'note',
-        text: 'Changing a prefix is refused if it would exclude a child or recorded address. Prefixes with children or address records cannot be deleted. No IPAM workflow automatically probes every address in a prefix.',
+        text: 'Same-VRF sibling ranges cannot overlap; a child must be strictly contained in its parent. Free space is derived, not preallocated. All change routes require an authenticated session, and viewer accounts are read-only.',
       },
     ],
   },
@@ -903,8 +936,8 @@ export const BN_SECTIONS: readonly DocSection[] = [
             ],
             [
               'IP Address Management',
-              'পরিচালিত IPv4/IPv6 প্রিফিক্স, সাবনেট বরাদ্দ, প্রতিটি IP-এর তথ্য এবং IANA রেফারেন্স।',
-              'VRF অনুযায়ী প্রিফিক্স যোগ, প্রথম খালি সাবনেট বরাদ্দ, পেজে IP দেখা, অ্যাসাইনমেন্ট এক্সপোর্ট ও IANA ডেটা সিঙ্ক।',
+              'APNIC ও upstream ব্লক, customer, subnet allocation, assignment history, address record, utilization ও IANA reference-সহ ISP IP inventory।',
+              'Source/customer রেকর্ড, quarantine-সহ assign/release, split/resize/merge preview, bulk import, IP search ও exportable report।',
             ],
             [
               'Alerts',
@@ -942,23 +975,56 @@ export const BN_SECTIONS: readonly DocSection[] = [
       },
       { kind: 'heading', text: 'IP Address Management' },
       {
+        kind: 'image',
+        src: '/docs/screen-ipam-prefixes.png',
+        alt: 'IPAM managed prefix inventory',
+        caption: 'Containment hierarchy-সহ managed IPv4/IPv6 block এবং subnet allocation actions।',
+      },
+      {
         kind: 'paragraph',
-        text: 'Manage → IP Address Management খুলুন। Managed prefixes হলো প্রতিষ্ঠানের পরিচালিত ঠিকানা-পরিসর; IANA reference আলাদা read-only তথ্য এবং প্রতিষ্ঠানের বরাদ্দ নয়।',
+        text: 'Manage → IP Address Management খুলুন। Managed prefixes-এ APNIC বা upstream provider থেকে পাওয়া address space রাখুন। ISP manager tab-এ customer, source provenance, assignment history, bulk import, operations ও report আছে। IANA workspace কেবল protocol reference; এটি আপনার public allocation-এর তালিকা নয়।',
       },
       {
         kind: 'bullets',
         items: [
-          'প্রিফিক্সে IPv4/IPv6 CIDR, parent-child hierarchy, VRF, site, VLAN, status, allocation source/reference, তারিখ, description ও tags রাখা যায়।',
-          'একই VRF-এ parent-child সম্পর্ক ছাড়া overlapping prefix গ্রহণ করা হয় না; আলাদা VRF-এ একই address space রাখা যায়।',
-          'Subnet প্রথম aligned খালি child prefix বরাদ্দ করে। Address table পেজে IP তৈরি করে; বিশাল IPv6 range-এর প্রতিটি ঠিকানা database-এ রাখা হয় না।',
-          'Address record-এ DNS, ব্যবহার, device/interface/MAC, owner, department, location, VLAN, site, monitoring target, ticket, notes ও JSON custom fields রাখা যায়।',
-          'Search নির্বাচিত prefix-এর মধ্যে exact IP খোঁজে। CSV export-এ শুধু সংরক্ষিত address record থাকে।',
-          'IANA sync দুটো official CSV validate করার পরেই local snapshot বদলায়; IANA range স্বয়ংক্রিয়ভাবে managed prefix হয় না।',
+          'Root block-এ CIDR, VRF, source/reference, তারিখ ও site/VLAN রাখুন। ISP manager → Source blocks-এ APNIC/upstream ধরন, provider, contract, netname, received date ও return date দিন।',
+          'Customer contact ও account code রাখুন। Prefix assign করার সময় start date, assignment type, order reference এবং customer gateway-এর monitoring target যুক্ত করা যায়।',
+          'Release করলে assignment শেষ হয় এবং configurable quarantine শুরু হয় (default ৯০ দিন)। Prefix retirement ও address-record release history রাখে; hard delete করে না।',
+          'খালি aligned subnet allocate/split, compatible prefix resize/merge এবং route summarize করুন। Confirm করার আগে exact CIDR preview দেখুন; execute করার সময় server আবার live state যাচাই করে।',
+          'Bulk importer CSV, TSV, text, XLS, XLSX ও ODS stage করে। Row error দেখুন, invalid row skip বা source ঠিক করে তারপর commit করুন। পরবর্তী record নির্ভরশীল হলে committed batch undo করা যায় না।',
+          'Address row page-এ তৈরি হয়; বিশাল IPv6 range database-এ materialize হয় না। DNS, ব্যবহার, device/interface/MAC, owner, location, site, target, ticket, dates ও custom string field রাখা যায়।',
+          'Exact-IP search-এ containing prefix ও assignment history দেখা যায়। Block/customer/provider/return-obligation report CSV/PDF হয়; APNIC export শুধু review draft।',
+          'Monitoring saved date ও utilization থেকে expiry/capacity warning দেয়। এটি সব IP probe করে না এবং email notification পাঠায় না।',
+          'IANA sync দুই family-র official registry validate করে তারপর snapshot বদলায়। Special-purpose range managed ISP prefix হিসেবে import হয় না।',
         ],
       },
       {
+        kind: 'image',
+        src: '/docs/screen-ipam-assignments.png',
+        alt: 'Customer prefix assignment and history',
+        caption: 'Customer assignment, gateway target, effective date ও release history।',
+      },
+      {
+        kind: 'image',
+        src: '/docs/screen-ipam-addresses.png',
+        alt: 'Paginated address records',
+        caption: 'Generated address page, exact IP search ও recorded address metadata।',
+      },
+      {
+        kind: 'image',
+        src: '/docs/screen-ipam-import.png',
+        alt: 'IPAM import validation preview',
+        caption: 'Commit করার আগে row-level validation-সহ staged import preview।',
+      },
+      {
+        kind: 'image',
+        src: '/docs/screen-ipam-monitoring.png',
+        alt: 'IPAM capacity monitoring',
+        caption: 'Configured threshold ও saved metadata থেকে expiry/utilization alert।',
+      },
+      {
         kind: 'note',
-        text: 'পরিবর্তনে কোনো child বা recorded IP বাইরে পড়লে prefix update বাতিল হয়। Child বা address record থাকা prefix মুছে ফেলা যায় না। IPAM স্বয়ংক্রিয়ভাবে prefix-এর সব IP probe করে না।',
+        text: 'একই VRF-এ sibling overlap করা যাবে না; child prefix parent-এর ভেতরে থাকতে হবে। Free space গণনা করে দেখানো হয়, আগে থেকে তৈরি নয়। Viewer account শুধু পড়তে পারে।',
       },
     ],
   },

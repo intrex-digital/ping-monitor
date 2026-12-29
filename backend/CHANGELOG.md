@@ -2,6 +2,22 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.8] - 2026-12-29
+
+### Added
+- **ISP IP address management**: Track APNIC/upstream source blocks, customer accounts, prefix
+  assignments, gateway links, reservations, and allocation history in one manager workspace.
+- **Prefix operations**: Allocate, split, merge, resize, and summarize IPv4/IPv6 ranges with
+  hierarchy and recorded-address safeguards.
+- **Staged IPAM imports and reports**: Validate bounded CSV/TSV/XLS/XLSX/ODS imports before commit,
+  support guarded undo, search addresses, and export block/customer/provider reports.
+- Added detailed operator and architecture documentation with workflow screenshots.
+
+### Improved
+- Preserve released prefix/address history, apply configurable quarantine, and include explicit host
+  records in block utilization without double-counting assigned or reserved prefixes.
+- Keep IANA special-purpose data reference-only; record actual upstream provenance separately.
+
 ## [2.0.7] - 2026-12-29
 
 ### Added

@@ -6,12 +6,14 @@ export interface IpamPrefix {
   name: string
   family: 4 | 6
   address_count: string
-  status: 'active' | 'reserved' | 'quarantine'
+  status: 'active' | 'reserved' | 'quarantine' | 'released'
   source: 'iana' | 'rir' | 'isp' | 'internal' | 'other'
   source_reference: string | null
   allocation_date: string | null
   expiry_date: string | null
   customer_name: string | null
+  released_at: string | null
+  quarantine_until: string | null
   parent_id: number | null
   site_id: number | null
   vrf: string
@@ -27,6 +29,115 @@ export interface IpamMonitoringSettings {
   expiry_critical_days: number
   subnet_utilization_warning_percent: number
   address_utilization_warning_percent: number
+  quarantine_days: number
+}
+
+export interface IpamCustomer {
+  id: number
+  name: string
+  code: string | null
+  primary_contact: string | null
+  email: string | null
+  abuse_email: string | null
+  phone: string | null
+  notes: string | null
+  active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type IpamCustomerInput = Omit<IpamCustomer, 'id' | 'created_at' | 'updated_at'>
+
+export interface IpamRegistryBlock {
+  id: number
+  prefix_id: number
+  cidr: string
+  prefix_name: string
+  source_type: 'apnic' | 'upstream' | 'other'
+  provider: string | null
+  contract_reference: string | null
+  netname: string | null
+  date_received: string | null
+  return_date: string | null
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface IpamAssignment {
+  id: number
+  prefix_id: number
+  customer_id: number
+  target_id: number | null
+  assignment_kind: 'assignment' | 'sub-allocation'
+  order_reference: string | null
+  start_date: string
+  notes: string | null
+  customer_name: string
+  customer_code: string | null
+  status: 'active' | 'released' | 'cancelled'
+  end_date: string | null
+  cancelled_at: string | null
+  created_by: string
+  created_at: string
+}
+
+export interface IpamImportPreview {
+  batch_id: number
+  file_name: string
+  row_count: number
+  error_count: number
+  rows: Array<{
+    row_number: number
+    cidr: string | null
+    name: string | null
+    valid: boolean
+    errors: string[]
+  }>
+  errors: string[]
+}
+
+export interface IpamImportBatch {
+  id: number
+  file_name: string
+  status: 'previewed' | 'committed' | 'undone' | 'failed'
+  row_count: number
+  error_count: number
+  created_by: string
+  created_at: string
+  committed_at: string | null
+  undone_at: string | null
+}
+
+export interface IpamOperationPreview {
+  operation: string
+  preview: boolean
+  parent_prefix_id: number | null
+  prefix_ids: number[]
+  cidrs: string[]
+  warnings: string[]
+}
+
+export interface IpamBlockReport {
+  prefix_id: number
+  cidr: string
+  name: string
+  source_type: string | null
+  provider: string | null
+  total_addresses: string
+  used_addresses: string
+  reserved_addresses: string
+  free_addresses: string
+  largest_free_prefix: string | null
+  child_counts_by_prefix: Record<string, number>
+  recipients: IpamAssignment[]
+}
+
+export interface IpamSearchResult {
+  address: string
+  prefix: IpamPrefix
+  current_assignment: IpamAssignment | null
+  assignment_history: IpamAssignment[]
 }
 
 export interface IpamUtilization {
@@ -83,11 +194,12 @@ export interface IpamAuditEvent {
 export interface IpamPrefixInput {
   cidr: string
   name: string
-  status: IpamPrefix['status']
+  status: Exclude<IpamPrefix['status'], 'released'>
   source: Exclude<IpamPrefix['source'], 'iana'>
   source_reference?: string | null
   allocation_date?: string | null
   expiry_date?: string | null
+  quarantine_until?: string | null
   customer_name?: string | null
   parent_id?: number | null
   site_id?: number | null
@@ -182,6 +294,151 @@ export function fetchIpamPrefixes(query?: string): Promise<IpamPrefix[]> {
   if (query?.trim()) params.set('query', query.trim())
   const suffix = params.size > 0 ? `?${params.toString()}` : ''
   return request(`/api/ipam/prefixes${suffix}`)
+}
+
+export function fetchIpamCustomers(activeOnly = false): Promise<IpamCustomer[]> {
+  const suffix = activeOnly ? '?active_only=true' : ''
+  return request(`/api/ipam/customers${suffix}`)
+}
+
+export function saveIpamCustomer(
+  input: IpamCustomerInput,
+  customerId?: number,
+): Promise<IpamCustomer> {
+  return request(`/api/ipam/customers${customerId ? `/${String(customerId)}` : ''}`, {
+    method: customerId ? 'PUT' : 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export function fetchIpamRegistryBlocks(): Promise<IpamRegistryBlock[]> {
+  return request('/api/ipam/registry-blocks')
+}
+
+export function saveIpamRegistryBlock(
+  prefixId: number,
+  input: Omit<
+    IpamRegistryBlock,
+    'id' | 'prefix_id' | 'cidr' | 'prefix_name' | 'created_at' | 'updated_at'
+  >,
+): Promise<IpamRegistryBlock> {
+  return request(`/api/ipam/prefixes/${String(prefixId)}/registry`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+export function exportIpamApnicRegistry(): Promise<Blob> {
+  return requestBlob('/api/ipam/registry-blocks/export/apnic.txt')
+}
+
+export function fetchIpamAssignments(prefixId: number): Promise<IpamAssignment[]> {
+  return request(`/api/ipam/prefixes/${String(prefixId)}/assignments`)
+}
+
+export function assignIpamPrefix(
+  prefixId: number,
+  input: {
+    customer_id: number
+    target_id: number | null
+    assignment_kind: IpamAssignment['assignment_kind']
+    order_reference: string | null
+    start_date: string
+    notes: string | null
+  },
+): Promise<IpamAssignment> {
+  return request(`/api/ipam/prefixes/${String(prefixId)}/assignments`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export function releaseIpamPrefix(prefixId: number, endDate: string): Promise<IpamPrefix> {
+  return request(`/api/ipam/prefixes/${String(prefixId)}/release`, {
+    method: 'POST',
+    body: JSON.stringify({ end_date: endDate }),
+  })
+}
+
+export function previewIpamImport(
+  file: File,
+  mapping: Record<string, string>,
+): Promise<IpamImportPreview> {
+  const form = new FormData()
+  form.set('file', file)
+  form.set('mapping', JSON.stringify({ columns: mapping }))
+  return request('/api/ipam/imports/preview', { method: 'POST', body: form })
+}
+
+export function commitIpamImport(batchId: number, skipRows: number[] = []): Promise<unknown> {
+  return request(`/api/ipam/imports/${String(batchId)}/commit`, {
+    method: 'POST',
+    body: JSON.stringify({ skip_rows: skipRows }),
+  })
+}
+
+export function fetchIpamImportBatches(): Promise<IpamImportBatch[]> {
+  return request('/api/ipam/imports?limit=100')
+}
+
+export function undoIpamImport(batchId: number): Promise<IpamImportBatch> {
+  return request(`/api/ipam/imports/${String(batchId)}/undo`, { method: 'POST' })
+}
+
+export function previewIpamSplit(
+  prefixId: number,
+  input: { new_prefix: number; count: number; name_prefix: string },
+  preview = true,
+): Promise<IpamOperationPreview | IpamPrefix[]> {
+  return request(`/api/ipam/prefixes/${String(prefixId)}/split?dry_run=${String(preview)}`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export function previewIpamResize(
+  prefixId: number,
+  newPrefix: number,
+  preview = true,
+): Promise<IpamOperationPreview | IpamPrefix> {
+  return request(`/api/ipam/prefixes/${String(prefixId)}/resize?dry_run=${String(preview)}`, {
+    method: 'POST',
+    body: JSON.stringify({ new_prefix: newPrefix }),
+  })
+}
+
+export function previewIpamMerge(
+  prefixIds: number[],
+  name: string,
+  preview = true,
+): Promise<IpamOperationPreview | IpamPrefix> {
+  return request(`/api/ipam/prefixes/merge?dry_run=${String(preview)}`, {
+    method: 'POST',
+    body: JSON.stringify({ prefix_ids: prefixIds, name }),
+  })
+}
+
+export function summarizeIpamRoutes(
+  prefixIds: number[],
+): Promise<{ selected_prefixes: number; routes: string[] }> {
+  return request('/api/ipam/routes/summarize', {
+    method: 'POST',
+    body: JSON.stringify({ prefix_ids: prefixIds }),
+  })
+}
+
+export function searchIpamAddress(address: string): Promise<IpamSearchResult> {
+  return request(`/api/ipam/search?ip=${encodeURIComponent(address)}`)
+}
+
+export function fetchIpamBlockReports(): Promise<IpamBlockReport[]> {
+  return request('/api/ipam/reports/blocks')
+}
+
+export function exportIpamReport(reportName: string, format: 'csv' | 'pdf'): Promise<Blob> {
+  return requestBlob(
+    `/api/ipam/reports/${encodeURIComponent(reportName)}/export?file_format=${format}`,
+  )
 }
 
 export function createIpamPrefix(input: IpamPrefixInput): Promise<IpamPrefix> {

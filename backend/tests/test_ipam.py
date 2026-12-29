@@ -1,17 +1,24 @@
 import ipaddress
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 from pydantic import ValidationError
 
+from app.models.inventory_phase6 import IpReservation
 from app.models.ipam import IpamPrefix
 from app.schemas.ipam import IpamMonitoringSettings, IpamPrefixWrite
 from app.services.ipam import (
     IpamInvalidError,
+    _best_fit_subnet,
+    _block_address_usage_counts,
+    _collapse_networks,
     _expiry_alert,
     _first_free_subnet,
+    _largest_free_prefix,
     _parse_iana_csv,
+    _reservation_snapshot,
     _system_address_state,
+    _union_address_count,
     _usable_address_count,
 )
 
@@ -45,6 +52,125 @@ def test_first_free_ipv6_subnet_does_not_enumerate_the_parent() -> None:
     )
 
     assert str(allocated) == "2001:db8:20::/64"
+
+
+def test_best_fit_allocator_chooses_smallest_gap_that_fits() -> None:
+    allocated = _best_fit_subnet(
+        ipaddress.ip_network("10.0.0.0/20"),
+        24,
+        [_prefix("10.0.8.0/24"), _prefix("10.0.10.0/23")],
+    )
+
+    assert str(allocated) == "10.0.9.0/24"
+
+
+def test_best_fit_allocator_skips_recorded_host_addresses() -> None:
+    parent = ipaddress.ip_network("10.0.0.0/24")
+    recorded_address = ipaddress.ip_network("10.0.0.1/32")
+    allocated = _best_fit_subnet(
+        parent,
+        30,
+        [recorded_address],
+    )
+
+    assert str(allocated) == "10.0.0.4/30"
+    assert _largest_free_prefix(parent, [recorded_address]) == "10.0.0.128/25"
+
+
+def test_largest_free_prefix_and_union_counts_do_not_double_count() -> None:
+    parent = ipaddress.ip_network("192.0.2.0/24")
+    children = [_prefix("192.0.2.0/26"), _prefix("192.0.2.64/26")]
+
+    assert _largest_free_prefix(parent, children) == "192.0.2.128/25"
+    assert (
+        _union_address_count(
+            [
+                ipaddress.ip_network("192.0.2.0/25"),
+                ipaddress.ip_network("192.0.2.64/26"),
+            ]
+        )
+        == 128
+    )
+
+
+def test_block_report_counts_hosts_without_double_counting_prefixes() -> None:
+    now = datetime.now(UTC)
+    root = ipaddress.ip_network("192.0.2.0/24")
+    assigned = [ipaddress.ip_network("192.0.2.0/26")]
+    reserved = [ipaddress.ip_network("192.0.2.0/25")]
+    records = [
+        IpReservation(
+            subnet=str(root),
+            address="192.0.2.10",
+            vrf="default",
+            name="Inside assigned prefix",
+            kind="allocated",
+            custom_fields={},
+            created_at=now,
+            updated_at=now,
+        ),
+        IpReservation(
+            subnet=str(root),
+            address="192.0.2.70",
+            vrf="default",
+            name="Inside reserved prefix",
+            kind="reserved",
+            custom_fields={},
+            created_at=now,
+            updated_at=now,
+        ),
+        IpReservation(
+            subnet=str(root),
+            address="192.0.2.200",
+            vrf="default",
+            name="Allocated host",
+            kind="dhcp",
+            custom_fields={},
+            created_at=now,
+            updated_at=now,
+        ),
+        IpReservation(
+            subnet=str(root),
+            address="192.0.2.201",
+            vrf="default",
+            name="Reserved host",
+            kind="reserved",
+            custom_fields={},
+            created_at=now,
+            updated_at=now,
+        ),
+    ]
+
+    used, held, host_networks = _block_address_usage_counts(root, assigned, reserved, records)
+
+    assert (used, held) == (65, 65)
+    assert {str(network) for network in host_networks} == {
+        "192.0.2.200/32",
+        "192.0.2.201/32",
+    }
+
+
+def test_route_collapse_requires_aligned_contiguous_blocks() -> None:
+    assert [
+        str(network)
+        for network in _collapse_networks(
+            [
+                ipaddress.ip_network("203.0.112.0/24"),
+                ipaddress.ip_network("203.0.113.0/24"),
+            ]
+        )
+    ] == ["203.0.112.0/23"]
+    assert (
+        len(
+            _collapse_networks(
+                [
+                    ipaddress.ip_network("203.0.113.0/24"),
+                    ipaddress.ip_network("203.0.114.0/24"),
+                ]
+            )
+        )
+        == 2
+    )
 
 
 @pytest.mark.parametrize("cidr", ["192.0.2.0/31", "192.0.2.1/32"])
@@ -124,6 +250,27 @@ def test_expired_prefix_lease_is_critical() -> None:
 def test_monitoring_critical_window_must_not_exceed_warning_window() -> None:
     with pytest.raises(ValidationError, match="Critical expiry days"):
         IpamMonitoringSettings(expiry_warning_days=7, expiry_critical_days=30)
+
+
+def test_quarantine_period_defaults_to_ninety_days_and_is_bounded() -> None:
+    assert IpamMonitoringSettings().quarantine_days == 90
+
+    with pytest.raises(ValidationError, match="quarantine_days"):
+        IpamMonitoringSettings(quarantine_days=0)
+
+
+def test_released_address_snapshot_keeps_its_release_timestamp() -> None:
+    released_at = datetime(2026, 5, 1, tzinfo=UTC)
+    row = IpReservation(
+        subnet="192.0.2.0/24",
+        address="192.0.2.12",
+        vrf="default",
+        kind="allocated",
+        name="Customer gateway",
+        released_at=released_at,
+    )
+
+    assert _reservation_snapshot(row)["released_at"] == released_at.isoformat()
 
 
 def test_iana_is_not_accepted_as_a_managed_prefix_source() -> None:
