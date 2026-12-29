@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -32,6 +33,7 @@ class IpReservation(Base):
         UniqueConstraint("subnet", "address", "vrf", name="uq_ip_reservations_subnet_address_vrf"),
         UniqueConstraint("prefix_id", "address", name="uq_ip_reservations_prefix_address"),
         Index("ix_ip_reservations_subnet", "subnet"),
+        Index("ix_ip_reservations_expiry", "expiry_date"),
         PrimaryKeyConstraint("id"),
     )
 
@@ -61,6 +63,9 @@ class IpReservation(Base):
     location: Mapped[str | None] = mapped_column(String(200))
     vlan: Mapped[str | None] = mapped_column(String(64))
     ticket_reference: Mapped[str | None] = mapped_column(String(200))
+    customer_name: Mapped[str | None] = mapped_column(String(200))
+    allocation_date: Mapped[date | None] = mapped_column(Date())
+    expiry_date: Mapped[date | None] = mapped_column(Date())
     custom_fields: Mapped[dict[str, str]] = mapped_column(
         JSONB, nullable=False, server_default="{}"
     )

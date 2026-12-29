@@ -33,6 +33,7 @@ class IpamPrefix(Base):
         UniqueConstraint("cidr", "vrf", name="uq_ipam_prefixes_cidr_vrf"),
         Index("ix_ipam_prefixes_parent", "parent_id"),
         Index("ix_ipam_prefixes_site", "site_id"),
+        Index("ix_ipam_prefixes_expiry", "expiry_date"),
         PrimaryKeyConstraint("id"),
     )
 
@@ -44,6 +45,7 @@ class IpamPrefix(Base):
     source_reference: Mapped[str | None] = mapped_column(String(512))
     allocation_date: Mapped[date | None] = mapped_column(Date())
     expiry_date: Mapped[date | None] = mapped_column(Date())
+    customer_name: Mapped[str | None] = mapped_column(String(200))
     parent_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("ipam_prefixes.id", ondelete="RESTRICT")
     )
@@ -87,4 +89,30 @@ class IanaSpecialPrefix(Base):
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
-__all__ = ["IanaSpecialPrefix", "IpamPrefix"]
+class IpamAuditEvent(Base):
+    __tablename__ = "ipam_audit_events"
+    __table_args__ = (
+        Index("ix_ipam_audit_events_created", "created_at"),
+        Index("ix_ipam_audit_events_prefix_created", "prefix_id", "created_at"),
+        PrimaryKeyConstraint("id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    action: Mapped[str] = mapped_column(String(40), nullable=False)
+    object_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    object_id: Mapped[int | None] = mapped_column(BigInteger)
+    prefix_id: Mapped[int | None] = mapped_column(BigInteger)
+    cidr: Mapped[str | None] = mapped_column(String(43))
+    address: Mapped[str | None] = mapped_column(String(45))
+    actor: Mapped[str] = mapped_column(String(100), nullable=False)
+    before_json: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    after_json: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    detail_json: Mapped[dict[str, object]] = mapped_column(
+        JSONB, nullable=False, server_default="{}"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+__all__ = ["IanaSpecialPrefix", "IpamAuditEvent", "IpamPrefix"]

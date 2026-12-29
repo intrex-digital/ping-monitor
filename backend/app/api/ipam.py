@@ -8,11 +8,15 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import PlainTextResponse
 
 from app.api.deps import get_current_user
+from app.models import User
 from app.schemas.ipam import (
     IanaSpecialPrefixRead,
     IanaSyncRead,
     IpamAddressPageRead,
     IpamAddressRead,
+    IpamAuditEventRead,
+    IpamMonitoringRead,
+    IpamMonitoringSettings,
     IpamPrefixRead,
     IpamPrefixWrite,
     IpamReservationWrite,
@@ -71,10 +75,11 @@ async def list_prefixes(
 )
 async def create_prefix(
     payload: IpamPrefixWrite,
+    user: User = Depends(get_current_user),
     service: IpamService = Depends(get_ipam),
 ) -> IpamPrefixRead:
     try:
-        return await service.create_prefix(payload)
+        return await service.create_prefix(payload, actor=user.username)
     except IpamError as error:
         raise _problem(error) from error
 
@@ -83,10 +88,11 @@ async def create_prefix(
 async def update_prefix(
     prefix_id: int,
     payload: IpamPrefixWrite,
+    user: User = Depends(get_current_user),
     service: IpamService = Depends(get_ipam),
 ) -> IpamPrefixRead:
     try:
-        return await service.update_prefix(prefix_id, payload)
+        return await service.update_prefix(prefix_id, payload, actor=user.username)
     except IpamError as error:
         raise _problem(error) from error
 
@@ -94,10 +100,11 @@ async def update_prefix(
 @router.delete("/prefixes/{prefix_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_prefix(
     prefix_id: int,
+    user: User = Depends(get_current_user),
     service: IpamService = Depends(get_ipam),
 ) -> Response:
     try:
-        await service.delete_prefix(prefix_id)
+        await service.delete_prefix(prefix_id, actor=user.username)
     except IpamError as error:
         raise _problem(error) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -107,10 +114,11 @@ async def delete_prefix(
 async def allocate_subnet(
     prefix_id: int,
     payload: IpamSubnetWrite,
+    user: User = Depends(get_current_user),
     service: IpamService = Depends(get_ipam),
 ) -> IpamPrefixRead:
     try:
-        return await service.allocate_subnet(prefix_id, payload)
+        return await service.allocate_subnet(prefix_id, payload, actor=user.username)
     except IpamError as error:
         raise _problem(error) from error
 
@@ -143,10 +151,11 @@ async def create_address_record(
     prefix_id: int,
     address: str,
     payload: IpamReservationWrite,
+    user: User = Depends(get_current_user),
     service: IpamService = Depends(get_ipam),
 ) -> IpamAddressRead:
     try:
-        return await service.save_reservation(prefix_id, address, payload)
+        return await service.save_reservation(prefix_id, address, payload, actor=user.username)
     except IpamError as error:
         raise _problem(error) from error
 
@@ -159,10 +168,11 @@ async def update_address_record(
     prefix_id: int,
     address: str,
     payload: IpamReservationWrite,
+    user: User = Depends(get_current_user),
     service: IpamService = Depends(get_ipam),
 ) -> IpamAddressRead:
     try:
-        return await service.save_reservation(prefix_id, address, payload)
+        return await service.save_reservation(prefix_id, address, payload, actor=user.username)
     except IpamError as error:
         raise _problem(error) from error
 
@@ -174,13 +184,58 @@ async def update_address_record(
 async def delete_address_record(
     prefix_id: int,
     address: str,
+    user: User = Depends(get_current_user),
     service: IpamService = Depends(get_ipam),
 ) -> Response:
     try:
-        await service.delete_reservation(prefix_id, address)
+        await service.delete_reservation(prefix_id, address, actor=user.username)
     except IpamError as error:
         raise _problem(error) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/monitoring", response_model=IpamMonitoringRead)
+async def get_ipam_monitoring(
+    service: IpamService = Depends(get_ipam),
+) -> IpamMonitoringRead:
+    try:
+        return await service.monitoring()
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.get("/monitoring/settings", response_model=IpamMonitoringSettings)
+async def get_ipam_monitoring_settings(
+    service: IpamService = Depends(get_ipam),
+) -> IpamMonitoringSettings:
+    try:
+        return await service.monitoring_settings()
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.put("/monitoring/settings", response_model=IpamMonitoringSettings)
+async def update_ipam_monitoring_settings(
+    payload: IpamMonitoringSettings,
+    user: User = Depends(get_current_user),
+    service: IpamService = Depends(get_ipam),
+) -> IpamMonitoringSettings:
+    try:
+        return await service.update_monitoring_settings(payload, actor=user.username)
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.get("/audit-events", response_model=list[IpamAuditEventRead])
+async def list_ipam_audit_events(
+    prefix_id: int | None = None,
+    limit: int = 100,
+    service: IpamService = Depends(get_ipam),
+) -> list[IpamAuditEventRead]:
+    try:
+        return await service.audit_events(prefix_id=prefix_id, limit=limit)
+    except IpamError as error:
+        raise _problem(error) from error
 
 
 @router.get("/prefixes/{prefix_id}/reservations.csv")

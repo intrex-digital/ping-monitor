@@ -2,6 +2,20 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.7] - 2026-12-29
+
+### Added
+- **ISP IPAM lease tracking**: Record customer ownership and lease dates on managed prefixes,
+  allocated subnets, and individual address assignments.
+- **Lease and utilization monitoring**: Configure expiry and capacity thresholds and review
+  authenticated in-app warnings for prefixes and address records.
+- **Durable IPAM history**: Preserve actor-attributed before/after snapshots for prefix, subnet,
+  address, and monitoring-setting changes.
+
+### Improved
+- Treat IANA special-purpose ranges strictly as reference data rather than managed allocations.
+- Extend the IPAM guide with ISP allocation, monitoring, and audit workflows.
+
 ## [2.0.6] - 2026-12-29
 
 ### Added

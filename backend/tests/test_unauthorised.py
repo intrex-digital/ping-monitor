@@ -175,8 +175,21 @@ class StubServiceChecks:
 class StubIpam:
     """The IPAM service without a database."""
 
+    @staticmethod
+    def _not_configured() -> None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="stub")
+
     async def prefixes(self, **_kwargs: object) -> list[object]:
         return []
+
+    async def monitoring(self) -> None:
+        self._not_configured()
+
+    async def monitoring_settings(self) -> None:
+        self._not_configured()
+
+    async def audit_events(self, **_kwargs: object) -> None:
+        self._not_configured()
 
     async def iana_registry(self, **_kwargs: object) -> list[object]:
         return []

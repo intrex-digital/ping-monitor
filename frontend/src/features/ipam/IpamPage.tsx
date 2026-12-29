@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Network, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { Activity, Download, History, Network, RefreshCw, Search, Trash2 } from 'lucide-react'
 
 import { AppLayout } from '@/app/AppLayout'
 import {
@@ -25,13 +25,23 @@ import {
   deleteIpamPrefix,
   exportIpamPrefixReservations,
   fetchIanaSpecialPrefixes,
+  fetchIpamAuditEvents,
   fetchIpamAddresses,
+  fetchIpamMonitoring,
   fetchIpamPrefixes,
   saveIpamAddress,
   syncIanaSpecialPrefixes,
+  updateIpamMonitoringSettings,
   updateIpamPrefix,
 } from '@/services/ipam'
-import type { IpamAddress, IpamAddressInput, IpamPrefix, IpamPrefixInput } from '@/services/ipam'
+import type {
+  IpamAddress,
+  IpamAddressInput,
+  IpamAuditEvent,
+  IpamMonitoringSettings,
+  IpamPrefix,
+  IpamPrefixInput,
+} from '@/services/ipam'
 
 const INPUT = 'h-9 min-w-0 rounded-control border border-control-border bg-surface px-3 text-body'
 const EMPTY_ADDRESS_FORM: IpamAddressInput = {
@@ -47,13 +57,23 @@ const EMPTY_ADDRESS_FORM: IpamAddressInput = {
   location: '',
   vlan: '',
   ticket_reference: '',
+  customer_name: '',
+  allocation_date: '',
+  expiry_date: '',
   site_id: null,
   target_id: null,
   notes: '',
   custom_fields: {},
 }
 
-type Workspace = 'prefixes' | 'addresses' | 'iana'
+type Workspace = 'prefixes' | 'addresses' | 'iana' | 'monitoring' | 'activity'
+
+const DEFAULT_MONITORING_SETTINGS: IpamMonitoringSettings = {
+  expiry_warning_days: 30,
+  expiry_critical_days: 7,
+  subnet_utilization_warning_percent: 80,
+  address_utilization_warning_percent: 80,
+}
 
 function saveDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
@@ -72,6 +92,7 @@ function prefixInput(values: {
   sourceReference: string
   allocationDate: string
   expiryDate: string
+  customerName: string
   parentId: number | null
   siteId: number | null
   vrf: string
@@ -87,6 +108,7 @@ function prefixInput(values: {
     source_reference: values.sourceReference.trim() || null,
     allocation_date: values.allocationDate || null,
     expiry_date: values.expiryDate || null,
+    customer_name: values.customerName.trim() || null,
     parent_id: values.parentId,
     site_id: values.siteId,
     vrf: values.vrf.trim(),
@@ -108,6 +130,7 @@ function emptyPrefixForm() {
     sourceReference: '',
     allocationDate: '',
     expiryDate: '',
+    customerName: '',
     parentId: null as number | null,
     siteId: null as number | null,
     vrf: 'default',
@@ -157,9 +180,14 @@ export function IpamPage() {
   const [subnetParent, setSubnetParent] = useState<IpamPrefix | null>(null)
   const [subnetLength, setSubnetLength] = useState('')
   const [subnetName, setSubnetName] = useState('')
+  const [subnetCustomer, setSubnetCustomer] = useState('')
+  const [subnetAllocationDate, setSubnetAllocationDate] = useState('')
+  const [subnetExpiryDate, setSubnetExpiryDate] = useState('')
   const [selectedAddress, setSelectedAddress] = useState<IpamAddress | null>(null)
   const [addressForm, setAddressForm] = useState<IpamAddressInput>(EMPTY_ADDRESS_FORM)
   const [customFieldsText, setCustomFieldsText] = useState('{}')
+  const [monitoringSettingsDraft, setMonitoringSettingsDraft] =
+    useState<IpamMonitoringSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const prefixesQuery = useQuery({
@@ -179,6 +207,19 @@ export function IpamPage() {
     queryFn: () => fetchIanaSpecialPrefixes(ianaSearch),
     enabled: workspace === 'iana',
   })
+  const monitoringQuery = useQuery({
+    queryKey: ['ipam-monitoring'],
+    queryFn: fetchIpamMonitoring,
+    enabled: workspace === 'monitoring',
+    refetchInterval: workspace === 'monitoring' ? 60_000 : false,
+  })
+  const auditQuery = useQuery({
+    queryKey: ['ipam-audit-events', selectedPrefixId],
+    queryFn: () => fetchIpamAuditEvents(selectedPrefixId ?? undefined),
+    enabled: workspace === 'activity',
+  })
+  const activeMonitoringSettings =
+    monitoringSettingsDraft ?? monitoringQuery.data?.settings ?? DEFAULT_MONITORING_SETTINGS
   const sitesQuery = useInventorySites()
   const targetsQuery = useTargets()
   const sites = sitesQuery.data ?? []
@@ -187,6 +228,8 @@ export function IpamPage() {
   const invalidatePrefixes = () => {
     void queryClient.invalidateQueries({ queryKey: ['ipam-prefixes'] })
     void queryClient.invalidateQueries({ queryKey: ['ipam-addresses'] })
+    void queryClient.invalidateQueries({ queryKey: ['ipam-monitoring'] })
+    void queryClient.invalidateQueries({ queryKey: ['ipam-audit-events'] })
   }
   const prefixMutation = useMutation({
     mutationFn: (input: IpamPrefixInput) =>
@@ -216,6 +259,9 @@ export function IpamPage() {
         new_prefix: Number(subnetLength),
         name: subnetName,
         source: 'internal',
+        customer_name: subnetCustomer.trim() || null,
+        allocation_date: subnetAllocationDate || null,
+        expiry_date: subnetExpiryDate || null,
       })
     },
     onSuccess: (prefix) => {
@@ -223,6 +269,9 @@ export function IpamPage() {
       setSubnetParent(null)
       setSubnetName('')
       setSubnetLength('')
+      setSubnetCustomer('')
+      setSubnetAllocationDate('')
+      setSubnetExpiryDate('')
       invalidatePrefixes()
     },
     onError: (cause: Error) => setError(cause.message),
@@ -245,6 +294,8 @@ export function IpamPage() {
       setError(null)
       setSelectedAddress(null)
       void queryClient.invalidateQueries({ queryKey: ['ipam-addresses'] })
+      void queryClient.invalidateQueries({ queryKey: ['ipam-monitoring'] })
+      void queryClient.invalidateQueries({ queryKey: ['ipam-audit-events'] })
     },
     onError: (cause: Error) => setError(cause.message),
   })
@@ -257,6 +308,8 @@ export function IpamPage() {
       setError(null)
       setSelectedAddress(null)
       void queryClient.invalidateQueries({ queryKey: ['ipam-addresses'] })
+      void queryClient.invalidateQueries({ queryKey: ['ipam-monitoring'] })
+      void queryClient.invalidateQueries({ queryKey: ['ipam-audit-events'] })
     },
     onError: (cause: Error) => setError(cause.message),
   })
@@ -267,6 +320,16 @@ export function IpamPage() {
         `Updated IANA reference: ${result.ipv4_records} IPv4 and ${result.ipv6_records} IPv6 entries.`,
       )
       void queryClient.invalidateQueries({ queryKey: ['ipam-iana'] })
+    },
+    onError: (cause: Error) => setError(cause.message),
+  })
+  const monitoringSettingsMutation = useMutation({
+    mutationFn: updateIpamMonitoringSettings,
+    onSuccess: (settings) => {
+      setMonitoringSettingsDraft(settings)
+      setError('IPAM monitoring thresholds saved.')
+      void queryClient.invalidateQueries({ queryKey: ['ipam-monitoring'] })
+      void queryClient.invalidateQueries({ queryKey: ['ipam-audit-events'] })
     },
     onError: (cause: Error) => setError(cause.message),
   })
@@ -281,11 +344,12 @@ export function IpamPage() {
     setPrefixForm({
       cidr: prefix.cidr,
       name: prefix.name,
-      source: prefix.source,
+      source: prefix.source === 'iana' ? 'other' : prefix.source,
       status: prefix.status,
       sourceReference: prefix.source_reference ?? '',
       allocationDate: prefix.allocation_date ?? '',
       expiryDate: prefix.expiry_date ?? '',
+      customerName: prefix.customer_name ?? '',
       parentId: prefix.parent_id,
       siteId: prefix.site_id,
       vrf: prefix.vrf,
@@ -320,6 +384,9 @@ export function IpamPage() {
       location: address.location ?? '',
       vlan: address.vlan ?? '',
       ticket_reference: address.ticket_reference ?? '',
+      customer_name: address.customer_name ?? '',
+      allocation_date: address.allocation_date ?? '',
+      expiry_date: address.expiry_date ?? '',
       site_id: address.site_id,
       target_id: address.target_id,
       notes: address.notes ?? '',
@@ -338,6 +405,8 @@ export function IpamPage() {
     { id: 'prefixes', label: 'Managed prefixes' },
     { id: 'addresses', label: 'Address table' },
     { id: 'iana', label: 'IANA reference' },
+    { id: 'monitoring', label: 'Lease monitoring' },
+    { id: 'activity', label: 'Change history' },
   ]
 
   return (
@@ -422,6 +491,11 @@ export function IpamPage() {
                   required
                 />
                 <Input
+                  label="Customer / downstream account"
+                  value={subnetCustomer}
+                  onChange={(event) => setSubnetCustomer(event.target.value)}
+                />
+                <Input
                   label="Prefix name"
                   placeholder="Head office"
                   value={prefixForm.name}
@@ -445,7 +519,6 @@ export function IpamPage() {
                     <option value="internal">Internal</option>
                     <option value="rir">RIR delegated</option>
                     <option value="isp">ISP</option>
-                    <option value="iana">IANA</option>
                     <option value="other">Other</option>
                   </select>
                 </label>
@@ -530,6 +603,16 @@ export function IpamPage() {
                   }
                 />
                 <Input
+                  label="Customer / downstream account"
+                  value={prefixForm.customerName}
+                  onChange={(event) =>
+                    setPrefixForm((current) => ({
+                      ...current,
+                      customerName: event.target.value,
+                    }))
+                  }
+                />
+                <Input
                   label="Allocation date"
                   type="date"
                   value={prefixForm.allocationDate}
@@ -599,7 +682,7 @@ export function IpamPage() {
                 <h2 className="mb-2 text-subsection-title">
                   Allocate subnet from {subnetParent.cidr}
                 </h2>
-                <div className="grid gap-2 sm:grid-cols-[1fr_180px_auto]">
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
                   <Input
                     label="Subnet name"
                     value={subnetName}
@@ -616,7 +699,19 @@ export function IpamPage() {
                     placeholder={subnetParent.family === 4 ? '24' : '64'}
                     required
                   />
-                  <div className="flex items-end gap-2">
+                  <Input
+                    label="Allocation date"
+                    type="date"
+                    value={subnetAllocationDate}
+                    onChange={(event) => setSubnetAllocationDate(event.target.value)}
+                  />
+                  <Input
+                    label="Expiry date"
+                    type="date"
+                    value={subnetExpiryDate}
+                    onChange={(event) => setSubnetExpiryDate(event.target.value)}
+                  />
+                  <div className="flex items-end gap-2 xl:col-span-5">
                     <Button
                       onClick={() => subnetMutation.mutate()}
                       disabled={
@@ -693,7 +788,15 @@ export function IpamPage() {
                           {prefix.status}
                         </Badge>
                       </TableCell>
-                      <TableCell>{prefix.source.toUpperCase()}</TableCell>
+                      <TableCell>
+                        {prefix.source.toUpperCase()}
+                        {prefix.customer_name ? (
+                          <div className="text-label text-muted">{prefix.customer_name}</div>
+                        ) : null}
+                        {prefix.expiry_date ? (
+                          <div className="text-label text-muted">Expires {prefix.expiry_date}</div>
+                        ) : null}
+                      </TableCell>
                       <TableCell>
                         {sites.find((site) => site.id === prefix.site_id)?.name ?? '—'} ·{' '}
                         {prefix.vlan ?? 'no VLAN'}
@@ -709,6 +812,9 @@ export function IpamPage() {
                               setSubnetParent(prefix)
                               setSubnetLength(suggestedSubnetLength(prefix))
                               setSubnetName('')
+                              setSubnetCustomer('')
+                              setSubnetAllocationDate('')
+                              setSubnetExpiryDate('')
                             }}
                           >
                             Subnet
@@ -882,7 +988,13 @@ export function IpamPage() {
                           {address.usage ?? '—'} · {address.device_type ?? '—'}
                         </TableCell>
                         <TableCell>
-                          {address.owner ?? '—'} · {address.location ?? '—'}
+                          {address.customer_name ?? address.owner ?? '—'} ·{' '}
+                          {address.location ?? '—'}
+                          {address.expiry_date ? (
+                            <div className="text-label text-muted">
+                              Expires {address.expiry_date}
+                            </div>
+                          ) : null}
                         </TableCell>
                         <TableCell>
                           {address.mac ?? '—'} · {address.vlan ?? '—'}
@@ -1080,6 +1192,38 @@ export function IpamPage() {
                   }))
                 }
               />
+              <Input
+                label="Customer / downstream account"
+                value={addressForm.customer_name ?? ''}
+                onChange={(event) =>
+                  setAddressForm((current) => ({
+                    ...current,
+                    customer_name: event.target.value,
+                  }))
+                }
+              />
+              <Input
+                label="Allocation date"
+                type="date"
+                value={addressForm.allocation_date ?? ''}
+                onChange={(event) =>
+                  setAddressForm((current) => ({
+                    ...current,
+                    allocation_date: event.target.value,
+                  }))
+                }
+              />
+              <Input
+                label="Expiry date"
+                type="date"
+                value={addressForm.expiry_date ?? ''}
+                onChange={(event) =>
+                  setAddressForm((current) => ({
+                    ...current,
+                    expiry_date: event.target.value,
+                  }))
+                }
+              />
               <label className="flex flex-col gap-1 text-label">
                 Site
                 <select
@@ -1269,6 +1413,311 @@ export function IpamPage() {
               </Table>
             </Card>
           </>
+        ) : null}
+
+        {workspace === 'monitoring' ? (
+          <>
+            <Card>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-subsection-title">
+                    <Activity aria-hidden="true" className="size-5" />
+                    Lease and utilization monitoring
+                  </h2>
+                  <p className="text-label text-muted">
+                    Authenticated in-app checks of allocation expiry and prefix capacity. Data
+                    refreshes every minute while this workspace is open.
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  onClick={() => void monitoringQuery.refetch()}
+                  isLoading={monitoringQuery.isFetching}
+                >
+                  <RefreshCw aria-hidden="true" className="size-4" />
+                  Refresh
+                </Button>
+              </div>
+              <form
+                className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  if (
+                    activeMonitoringSettings.expiry_critical_days >
+                    activeMonitoringSettings.expiry_warning_days
+                  ) {
+                    setError('Critical expiry days cannot exceed warning expiry days.')
+                    return
+                  }
+                  setError(null)
+                  monitoringSettingsMutation.mutate(activeMonitoringSettings)
+                }}
+              >
+                <Input
+                  label="Expiry warning (days)"
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={activeMonitoringSettings.expiry_warning_days}
+                  onChange={(event) =>
+                    setMonitoringSettingsDraft((current) => ({
+                      ...(current ?? activeMonitoringSettings),
+                      expiry_warning_days: Number(event.target.value),
+                    }))
+                  }
+                  required
+                />
+                <Input
+                  label="Expiry critical (days)"
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={activeMonitoringSettings.expiry_critical_days}
+                  onChange={(event) =>
+                    setMonitoringSettingsDraft((current) => ({
+                      ...(current ?? activeMonitoringSettings),
+                      expiry_critical_days: Number(event.target.value),
+                    }))
+                  }
+                  required
+                />
+                <Input
+                  label="Subnet utilization warning (%)"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={activeMonitoringSettings.subnet_utilization_warning_percent}
+                  onChange={(event) =>
+                    setMonitoringSettingsDraft((current) => ({
+                      ...(current ?? activeMonitoringSettings),
+                      subnet_utilization_warning_percent: Number(event.target.value),
+                    }))
+                  }
+                  required
+                />
+                <Input
+                  label="Address utilization warning (%)"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={activeMonitoringSettings.address_utilization_warning_percent}
+                  onChange={(event) =>
+                    setMonitoringSettingsDraft((current) => ({
+                      ...(current ?? activeMonitoringSettings),
+                      address_utilization_warning_percent: Number(event.target.value),
+                    }))
+                  }
+                  required
+                />
+                <div className="flex items-end">
+                  <Button
+                    type="submit"
+                    disabled={monitoringQuery.isLoading}
+                    isLoading={monitoringSettingsMutation.isPending}
+                  >
+                    Save thresholds
+                  </Button>
+                </div>
+              </form>
+              {monitoringQuery.isError ? (
+                <p role="alert" className="mt-3 text-body text-danger">
+                  Could not load IPAM monitoring data: {monitoringQuery.error.message}
+                </p>
+              ) : null}
+            </Card>
+            <Card>
+              <h2 className="mb-3 text-subsection-title">Current alerts</h2>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableHeaderCell>Severity</TableHeaderCell>
+                    <TableHeaderCell>Allocation</TableHeaderCell>
+                    <TableHeaderCell>Customer</TableHeaderCell>
+                    <TableHeaderCell>Alert</TableHeaderCell>
+                    <TableHeaderCell>Action</TableHeaderCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {(monitoringQuery.data?.alerts ?? []).map((alert) => (
+                    <TableRow key={`${alert.kind}-${alert.object_id}-${alert.prefix_id}`}>
+                      <TableCell>
+                        <Badge tone={alert.severity === 'critical' ? 'warning' : 'neutral'}>
+                          {alert.severity}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-mono">
+                        {alert.address ?? alert.cidr}
+                        {alert.address ? (
+                          <div className="text-label text-muted">{alert.cidr}</div>
+                        ) : null}
+                      </TableCell>
+                      <TableCell>{alert.customer_name ?? '—'}</TableCell>
+                      <TableCell>
+                        <div>{alert.title}</div>
+                        <div className="text-label text-muted">{alert.detail}</div>
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="secondary"
+                          onClick={() => {
+                            const prefix = prefixes.find((item) => item.id === alert.prefix_id)
+                            if (prefix) openAddresses(prefix)
+                          }}
+                        >
+                          View addresses
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {monitoringQuery.data?.alerts.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={5}>No expiry or utilization alerts.</TableCell>
+                    </TableRow>
+                  ) : null}
+                  {monitoringQuery.isLoading ? (
+                    <TableRow>
+                      <TableCell colSpan={5}>Loading monitoring data…</TableCell>
+                    </TableRow>
+                  ) : null}
+                </TableBody>
+              </Table>
+            </Card>
+            <Card>
+              <h2 className="mb-3 text-subsection-title">Prefix utilization</h2>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableHeaderCell>Prefix</TableHeaderCell>
+                    <TableHeaderCell>Customer</TableHeaderCell>
+                    <TableHeaderCell>Subnets allocated</TableHeaderCell>
+                    <TableHeaderCell>Subnet capacity</TableHeaderCell>
+                    <TableHeaderCell>Recorded addresses</TableHeaderCell>
+                    <TableHeaderCell>Address utilization</TableHeaderCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {(monitoringQuery.data?.utilization ?? []).map((item) => (
+                    <TableRow key={item.prefix_id}>
+                      <TableCell>
+                        <div className="font-mono">{item.cidr}</div>
+                        <div className="text-label text-muted">{item.name}</div>
+                      </TableCell>
+                      <TableCell>{item.customer_name ?? '—'}</TableCell>
+                      <TableCell>
+                        {item.child_prefix_count} ·{' '}
+                        {BigInt(item.allocated_prefix_addresses).toLocaleString()} addresses
+                      </TableCell>
+                      <TableCell>{item.subnet_utilization_percent.toFixed(2)}%</TableCell>
+                      <TableCell>
+                        {item.recorded_addresses} / {BigInt(item.usable_addresses).toLocaleString()}
+                      </TableCell>
+                      <TableCell>{item.address_utilization_percent.toFixed(2)}%</TableCell>
+                    </TableRow>
+                  ))}
+                  {monitoringQuery.data?.utilization.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6}>Register a prefix to see utilization.</TableCell>
+                    </TableRow>
+                  ) : null}
+                </TableBody>
+              </Table>
+            </Card>
+          </>
+        ) : null}
+
+        {workspace === 'activity' ? (
+          <Card>
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-subsection-title">
+                  <History aria-hidden="true" className="size-5" />
+                  IPAM change history
+                </h2>
+                <p className="text-label text-muted">
+                  Durable record of prefix, subnet, address, and monitoring-threshold changes.
+                </p>
+              </div>
+              <label className="flex flex-col gap-1 text-label">
+                Filter by prefix
+                <select
+                  className={INPUT}
+                  value={selectedPrefixId ?? ''}
+                  onChange={(event) =>
+                    setSelectedPrefixId(event.target.value ? Number(event.target.value) : null)
+                  }
+                >
+                  <option value="">All prefixes</option>
+                  {prefixes.map((prefix) => (
+                    <option key={prefix.id} value={prefix.id}>
+                      {prefix.cidr} · {prefix.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>Time</TableHeaderCell>
+                  <TableHeaderCell>Action</TableHeaderCell>
+                  <TableHeaderCell>Prefix / address</TableHeaderCell>
+                  <TableHeaderCell>Actor</TableHeaderCell>
+                  <TableHeaderCell>Change details</TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {(auditQuery.data ?? []).map((event: IpamAuditEvent) => (
+                  <TableRow key={event.id}>
+                    <TableCell>{new Date(event.created_at).toLocaleString()}</TableCell>
+                    <TableCell>{event.action.replaceAll('.', ' ')}</TableCell>
+                    <TableCell className="font-mono">
+                      {event.address ?? event.cidr ?? '—'}
+                    </TableCell>
+                    <TableCell>{event.actor}</TableCell>
+                    <TableCell>
+                      {event.before_json ||
+                      event.after_json ||
+                      Object.keys(event.detail_json).length ? (
+                        <details>
+                          <summary className="cursor-pointer text-primary">View snapshot</summary>
+                          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs">
+                            {JSON.stringify(
+                              {
+                                before: event.before_json,
+                                after: event.after_json,
+                                detail: event.detail_json,
+                              },
+                              null,
+                              2,
+                            )}
+                          </pre>
+                        </details>
+                      ) : (
+                        '—'
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {auditQuery.data?.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5}>No IPAM changes recorded yet.</TableCell>
+                  </TableRow>
+                ) : null}
+                {auditQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={5}>Loading IPAM history…</TableCell>
+                  </TableRow>
+                ) : null}
+                {auditQuery.isError ? (
+                  <TableRow>
+                    <TableCell colSpan={5}>
+                      Could not load IPAM history: {auditQuery.error.message}
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+              </TableBody>
+            </Table>
+          </Card>
         ) : null}
       </div>
     </AppLayout>

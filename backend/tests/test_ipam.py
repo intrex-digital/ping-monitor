@@ -1,13 +1,18 @@
 import ipaddress
+from datetime import date
 
 import pytest
+from pydantic import ValidationError
 
 from app.models.ipam import IpamPrefix
+from app.schemas.ipam import IpamMonitoringSettings, IpamPrefixWrite
 from app.services.ipam import (
     IpamInvalidError,
+    _expiry_alert,
     _first_free_subnet,
     _parse_iana_csv,
     _system_address_state,
+    _usable_address_count,
 )
 
 
@@ -83,3 +88,44 @@ def test_iana_csv_parser_rejects_mixed_address_families() -> None:
             family=4,
             source_url="https://www.iana.org/example.csv",
         )
+
+
+@pytest.mark.parametrize(
+    ("cidr", "usable"),
+    [
+        ("192.0.2.0/30", 2),
+        ("192.0.2.0/31", 2),
+        ("192.0.2.1/32", 1),
+        ("2001:db8::/126", 4),
+    ],
+)
+def test_usable_address_count_respects_ipv4_point_to_point_and_ipv6(cidr: str, usable: int) -> None:
+    assert _usable_address_count(ipaddress.ip_network(cidr)) == usable
+
+
+def test_expired_prefix_lease_is_critical() -> None:
+    alert = _expiry_alert(
+        kind="prefix_expiry",
+        object_type="prefix",
+        object_id=4,
+        prefix_id=4,
+        cidr="192.0.2.0/24",
+        address=None,
+        customer_name="Example ISP",
+        expiry_date=date(2025, 1, 1),
+        days_remaining=-1,
+        critical_days=7,
+    )
+
+    assert alert.severity == "critical"
+    assert alert.title == "Allocation expired"
+
+
+def test_monitoring_critical_window_must_not_exceed_warning_window() -> None:
+    with pytest.raises(ValidationError, match="Critical expiry days"):
+        IpamMonitoringSettings(expiry_warning_days=7, expiry_critical_days=30)
+
+
+def test_iana_is_not_accepted_as_a_managed_prefix_source() -> None:
+    with pytest.raises(ValidationError, match="source"):
+        IpamPrefixWrite(cidr="192.0.2.0/24", name="Docs", source="iana", vrf="default")

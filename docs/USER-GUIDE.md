@@ -50,20 +50,19 @@ The Console is the primary 1.x operator dashboard backed by the `hosts` table an
 
 ## IP Address Management (`/ipam`)
 
-IPAM is under **Manage → IP Address Management**. It has three workspaces: **Managed prefixes**,
-**Address table**, and **IANA reference**. All IPAM API routes require a signed-in session;
-viewer accounts can inspect data but are read-only.
+IPAM is under **Manage → IP Address Management**. It has five workspaces: **Managed prefixes**,
+**Address table**, **IANA reference**, **Lease monitoring**, and **Change history**. All IPAM API
+routes require a signed-in session; viewer accounts can inspect data but are read-only.
 
 ### Register and organize prefixes
 
 In **Managed prefixes**, add an IPv4 or IPv6 CIDR, a descriptive name, and a VRF. The form also
 supports:
 
-- Allocation source (`Internal`, `RIR delegated`, `ISP`, `IANA`, or `Other`) and a source/order
-  reference.
+- Allocation source (`RIR delegated`, `ISP`, `Internal`, or `Other`) and a source/order reference.
 - Active, reserved, or quarantine lifecycle status.
 - A parent prefix to represent a delegated/child range, optional site, VLAN, description, and tags.
-- Allocation and expiry dates.
+- Customer/downstream account, allocation and expiry dates.
 
 Prefix networks are canonicalized on save. A child must be strictly contained in its parent, and
 overlapping prefixes are rejected within the same VRF. Identical/private ranges can be tracked in
@@ -74,8 +73,8 @@ address records.
 To subnet a prefix, choose **Subnet**, enter a name and a more-specific prefix length, then select
 **Allocate first free subnet**. The first aligned, unused subnet is assigned as a child; allocation
 is serialized per VRF to prevent concurrent reuse. For example, allocating `/24` subnets from
-`10.20.0.0/16` chooses the first available `/24`. A `/32` IPv4 or `/128` IPv6 prefix cannot be
-subnetted further.
+`10.20.0.0/16` chooses the first available `/24`. Record the downstream customer and allocation/lease
+dates on the child as it is created. A `/32` IPv4 or `/128` IPv6 prefix cannot be subnetted further.
 
 ### Browse and record individual addresses
 
@@ -93,6 +92,7 @@ Select **Record IP** or **Edit record** to store operational information for an 
 | DNS / hostname, usage / service | Record the name and purpose of the address. |
 | Device type, interface, MAC address | Identify the equipment and interface using it. |
 | Owner, department, location | Record operational responsibility and placement. |
+| Customer/downstream account, allocation date, expiry date | Track customer assignment and lease term independently of the containing prefix. |
 | VLAN, site, monitoring target | Associate the address with existing network/site and monitoring inventory. |
 | Ticket / reference, notes | Preserve change, reservation, and troubleshooting context. |
 | Additional fields | Optional JSON object whose values must be strings; useful for organization-specific metadata. |
@@ -102,6 +102,31 @@ metadata, and **Export records** to download recorded assignments as CSV. Export
 addresses only, not the potentially enormous set of unassigned addresses. Removing a record makes
 the address appear free again unless it is a network/broadcast address or matches a monitoring
 target.
+
+### Monitor leases and utilization
+
+Open **Lease monitoring** to review prefix and individual-address leases approaching or past their
+expiry date, plus subnet and address utilization warnings. Alerts are calculated from the registered
+prefixes and address records when the workspace loads and refreshes once per minute while it remains
+open; the feature does not poll RIR or ISP systems and does not probe network addresses.
+
+The default settings warn 30 days before expiry and mark allocations critical at 7 days or less.
+Subnet and recorded-address utilization warnings default to 80%. Administrators/operators can adjust
+the four thresholds in the workspace: expiry values are 1–365 days (critical must not exceed
+warning), and utilization values are 1–100%. Expired items are always critical. IPv4 usable capacity
+excludes network/broadcast addresses except for `/31` point-to-point networks and `/32` host routes;
+IPv6 capacity counts all addresses. Subnet capacity measures direct child prefix address space
+against the parent, while address utilization counts recorded addresses directly associated with
+that prefix. These are inventory metrics, not live reachability checks.
+
+### Review the change history
+
+The **Change history** workspace shows the latest 100 durable IPAM events, newest first, optionally
+filtered to a prefix. It records prefix creation, updates and deletion; automatic subnet assignment;
+address record creation, edits and deletion; and threshold changes. Each event stores the signed-in
+actor, event time, object/prefix/address identifiers, and JSON before/after snapshots where relevant.
+History remains available when a prefix is deleted. This activity log complements, but does not
+replace, the general application log.
 
 ### IANA special-purpose reference
 

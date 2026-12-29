@@ -11,6 +11,7 @@ export interface IpamPrefix {
   source_reference: string | null
   allocation_date: string | null
   expiry_date: string | null
+  customer_name: string | null
   parent_id: number | null
   site_id: number | null
   vrf: string
@@ -21,14 +22,73 @@ export interface IpamPrefix {
   updated_at: string
 }
 
+export interface IpamMonitoringSettings {
+  expiry_warning_days: number
+  expiry_critical_days: number
+  subnet_utilization_warning_percent: number
+  address_utilization_warning_percent: number
+}
+
+export interface IpamUtilization {
+  prefix_id: number
+  cidr: string
+  name: string
+  customer_name: string | null
+  child_prefix_count: number
+  allocated_prefix_addresses: string
+  total_addresses: string
+  usable_addresses: string
+  recorded_addresses: number
+  subnet_utilization_percent: number
+  address_utilization_percent: number
+}
+
+export interface IpamMonitoringAlert {
+  kind: 'prefix_expiry' | 'address_expiry' | 'subnet_utilization' | 'address_utilization'
+  severity: 'warning' | 'critical'
+  prefix_id: number
+  object_type: 'prefix' | 'address'
+  object_id: number | null
+  cidr: string
+  address: string | null
+  customer_name: string | null
+  title: string
+  detail: string
+  days_remaining: number | null
+  utilization_percent: number | null
+}
+
+export interface IpamMonitoring {
+  settings: IpamMonitoringSettings
+  checked_at: string
+  alerts: IpamMonitoringAlert[]
+  utilization: IpamUtilization[]
+}
+
+export interface IpamAuditEvent {
+  id: number
+  action: string
+  object_type: string
+  object_id: number | null
+  prefix_id: number | null
+  cidr: string | null
+  address: string | null
+  actor: string
+  before_json: Record<string, unknown> | null
+  after_json: Record<string, unknown> | null
+  detail_json: Record<string, unknown>
+  created_at: string
+}
+
 export interface IpamPrefixInput {
   cidr: string
   name: string
   status: IpamPrefix['status']
-  source: IpamPrefix['source']
+  source: Exclude<IpamPrefix['source'], 'iana'>
   source_reference?: string | null
   allocation_date?: string | null
   expiry_date?: string | null
+  customer_name?: string | null
   parent_id?: number | null
   site_id?: number | null
   vrf: string
@@ -52,6 +112,9 @@ export interface IpamAddress {
   location: string | null
   vlan: string | null
   ticket_reference: string | null
+  customer_name: string | null
+  allocation_date: string | null
+  expiry_date: string | null
   site_id: number | null
   target_id: number | null
   target_name: string | null
@@ -82,6 +145,9 @@ export interface IpamAddressInput {
   location?: string | null
   vlan?: string | null
   ticket_reference?: string | null
+  customer_name?: string | null
+  allocation_date?: string | null
+  expiry_date?: string | null
   site_id?: number | null
   target_id?: number | null
   notes?: string | null
@@ -138,8 +204,11 @@ export function allocateIpamSubnet(
   input: {
     new_prefix: number
     name: string
-    source: IpamPrefix['source']
+    source: Exclude<IpamPrefix['source'], 'iana'>
     source_reference?: string | null
+    allocation_date?: string | null
+    expiry_date?: string | null
+    customer_name?: string | null
     site_id?: number | null
     vlan?: string | null
     description?: string | null
@@ -190,6 +259,25 @@ export function fetchIanaSpecialPrefixes(query?: string): Promise<IanaSpecialPre
 
 export function syncIanaSpecialPrefixes(): Promise<IanaSyncResult> {
   return request('/api/ipam/iana/sync', { method: 'POST' })
+}
+
+export function fetchIpamMonitoring(): Promise<IpamMonitoring> {
+  return request('/api/ipam/monitoring')
+}
+
+export function updateIpamMonitoringSettings(
+  input: IpamMonitoringSettings,
+): Promise<IpamMonitoringSettings> {
+  return request('/api/ipam/monitoring/settings', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+export function fetchIpamAuditEvents(prefixId?: number): Promise<IpamAuditEvent[]> {
+  const params = new URLSearchParams({ limit: '100' })
+  if (prefixId !== undefined) params.set('prefix_id', String(prefixId))
+  return request(`/api/ipam/audit-events?${params.toString()}`)
 }
 
 export function exportIpamPrefixReservations(prefixId: number): Promise<Blob> {

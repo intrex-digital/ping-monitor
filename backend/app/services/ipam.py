@@ -8,7 +8,7 @@ import io
 import ipaddress
 import urllib.error
 import urllib.request
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, func, or_, select, update
@@ -17,17 +17,30 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.audit import audit
 from app.core.database import session_scope
-from app.models import IanaSpecialPrefix, IpamPrefix, IpReservation, Site, Target
+from app.models import (
+    IanaSpecialPrefix,
+    IpamAuditEvent,
+    IpamPrefix,
+    IpReservation,
+    Setting,
+    Site,
+    Target,
+)
 from app.network.lookup.validation import validate_mac
 from app.schemas.ipam import (
     IanaSpecialPrefixRead,
     IanaSyncRead,
     IpamAddressPageRead,
     IpamAddressRead,
+    IpamAuditEventRead,
+    IpamMonitoringAlertRead,
+    IpamMonitoringRead,
+    IpamMonitoringSettings,
     IpamPrefixRead,
     IpamPrefixWrite,
     IpamReservationWrite,
     IpamSubnetWrite,
+    IpamUtilizationRead,
 )
 
 IANA_REGISTRIES: tuple[tuple[int, str], ...] = (
@@ -44,6 +57,9 @@ IANA_TIMEOUT_SECONDS = 15
 IANA_MAX_BYTES = 2_000_000
 MAX_PREFIX_PAGE_SIZE = 500
 MAX_ADDRESS_PAGE_SIZE = 500
+MAX_IPAM_AUDIT_PAGE_SIZE = 200
+IPAM_MONITORING_SETTINGS_KEY = "ipam_monitoring"
+DEFAULT_IPAM_MONITORING_SETTINGS = IpamMonitoringSettings()
 
 
 class IpamError(Exception):
@@ -94,7 +110,9 @@ class IpamService:
                 rows = [row for row in rows if ipaddress.ip_network(row.cidr).version == family]
             return [_prefix_read(row) for row in rows]
 
-    async def create_prefix(self, payload: IpamPrefixWrite) -> IpamPrefixRead:
+    async def create_prefix(
+        self, payload: IpamPrefixWrite, *, actor: str = "system"
+    ) -> IpamPrefixRead:
         network = _network(payload.cidr)
         async with session_scope(self._session_factory) as session:
             await _lock_vrf(session, payload.vrf)
@@ -115,6 +133,7 @@ class IpamService:
                 source_reference=payload.source_reference,
                 allocation_date=payload.allocation_date,
                 expiry_date=payload.expiry_date,
+                customer_name=payload.customer_name,
                 parent_id=parent.id if parent is not None else None,
                 site_id=payload.site_id,
                 vrf=payload.vrf,
@@ -137,16 +156,33 @@ class IpamService:
                     )
                     .values(prefix_id=row.id)
                 )
-            audit("ipam.prefix_created", prefix_id=row.id, cidr=row.cidr, vrf=row.vrf)
+            _record_audit_event(
+                session,
+                action="prefix.created",
+                object_type="prefix",
+                object_id=row.id,
+                prefix_id=row.id,
+                cidr=row.cidr,
+                actor=actor,
+                after=_prefix_snapshot(row),
+            )
+            audit("ipam.prefix_created", actor=actor, prefix_id=row.id, cidr=row.cidr, vrf=row.vrf)
             return _prefix_read(row)
 
-    async def update_prefix(self, prefix_id: int, payload: IpamPrefixWrite) -> IpamPrefixRead:
+    async def update_prefix(
+        self,
+        prefix_id: int,
+        payload: IpamPrefixWrite,
+        *,
+        actor: str = "system",
+    ) -> IpamPrefixRead:
         network = _network(payload.cidr)
         async with session_scope(self._session_factory) as session:
             await _lock_prefix(session, prefix_id)
             row = await session.get(IpamPrefix, prefix_id)
             if row is None:
                 raise IpamNotFoundError("prefix does not exist")
+            before = _prefix_snapshot(row)
             for vrf in sorted({row.vrf, payload.vrf}):
                 await _lock_vrf(session, vrf)
             parent = await self._validate_hierarchy(
@@ -194,6 +230,7 @@ class IpamService:
             row.source_reference = payload.source_reference
             row.allocation_date = payload.allocation_date
             row.expiry_date = payload.expiry_date
+            row.customer_name = payload.customer_name
             row.parent_id = parent.id if parent is not None else None
             row.site_id = payload.site_id
             row.vrf = payload.vrf
@@ -208,10 +245,21 @@ class IpamService:
             await _flush(session, "The updated prefix conflicts with a prefix in this VRF")
             await session.flush()
             await session.refresh(row)
-            audit("ipam.prefix_updated", prefix_id=row.id, cidr=row.cidr, vrf=row.vrf)
+            _record_audit_event(
+                session,
+                action="prefix.updated",
+                object_type="prefix",
+                object_id=row.id,
+                prefix_id=row.id,
+                cidr=row.cidr,
+                actor=actor,
+                before=before,
+                after=_prefix_snapshot(row),
+            )
+            audit("ipam.prefix_updated", actor=actor, prefix_id=row.id, cidr=row.cidr, vrf=row.vrf)
             return _prefix_read(row)
 
-    async def delete_prefix(self, prefix_id: int) -> None:
+    async def delete_prefix(self, prefix_id: int, *, actor: str = "system") -> None:
         async with session_scope(self._session_factory) as session:
             await _lock_prefix(session, prefix_id)
             row = await session.get(IpamPrefix, prefix_id)
@@ -248,10 +296,32 @@ class IpamService:
                 raise IpamConflictError(
                     "Move or delete address records before deleting this prefix"
                 )
+            _record_audit_event(
+                session,
+                action="prefix.deleted",
+                object_type="prefix",
+                object_id=row.id,
+                prefix_id=row.id,
+                cidr=row.cidr,
+                actor=actor,
+                before=_prefix_snapshot(row),
+            )
             await session.delete(row)
-            audit("ipam.prefix_deleted", prefix_id=prefix_id, cidr=row.cidr, vrf=row.vrf)
+            audit(
+                "ipam.prefix_deleted",
+                actor=actor,
+                prefix_id=prefix_id,
+                cidr=row.cidr,
+                vrf=row.vrf,
+            )
 
-    async def allocate_subnet(self, parent_id: int, payload: IpamSubnetWrite) -> IpamPrefixRead:
+    async def allocate_subnet(
+        self,
+        parent_id: int,
+        payload: IpamSubnetWrite,
+        *,
+        actor: str = "system",
+    ) -> IpamPrefixRead:
         async with session_scope(self._session_factory) as session:
             parent = await _locked_prefix(session, parent_id)
             parent_network = _network(parent.cidr)
@@ -282,6 +352,9 @@ class IpamService:
                 status="active",
                 source=payload.source,
                 source_reference=payload.source_reference,
+                allocation_date=payload.allocation_date,
+                expiry_date=payload.expiry_date,
+                customer_name=payload.customer_name,
                 parent_id=parent.id,
                 site_id=payload.site_id,
                 vrf=parent.vrf,
@@ -294,8 +367,20 @@ class IpamService:
             session.add(row)
             await _flush(session, "The selected subnet was allocated concurrently; try again")
             await session.refresh(row)
+            _record_audit_event(
+                session,
+                action="subnet.allocated",
+                object_type="prefix",
+                object_id=row.id,
+                prefix_id=row.id,
+                cidr=row.cidr,
+                actor=actor,
+                after=_prefix_snapshot(row),
+                detail={"parent_prefix_id": parent.id, "parent_cidr": parent.cidr},
+            )
             audit(
                 "ipam.subnet_allocated",
+                actor=actor,
                 prefix_id=row.id,
                 parent_id=parent.id,
                 cidr=row.cidr,
@@ -407,6 +492,9 @@ class IpamService:
                         location=reservation.location if reservation else None,
                         vlan=reservation.vlan if reservation else None,
                         ticket_reference=reservation.ticket_reference if reservation else None,
+                        customer_name=reservation.customer_name if reservation else None,
+                        allocation_date=reservation.allocation_date if reservation else None,
+                        expiry_date=reservation.expiry_date if reservation else None,
                         site_id=reservation.site_id if reservation else None,
                         target_id=target[0]
                         if target
@@ -435,6 +523,8 @@ class IpamService:
         prefix_id: int,
         address_text: str,
         payload: IpamReservationWrite,
+        *,
+        actor: str = "system",
     ) -> IpamAddressRead:
         async with session_scope(self._session_factory) as session:
             prefix = await _locked_prefix(session, prefix_id)
@@ -466,6 +556,7 @@ class IpamService:
                     IpReservation.address == normalized,
                 )
             )
+            before = _reservation_snapshot(row) if row is not None else None
             mac = validate_mac(payload.mac) if payload.mac else None
             now = datetime.now(UTC)
             if row is None:
@@ -489,6 +580,9 @@ class IpamService:
                     location=payload.location,
                     vlan=payload.vlan,
                     ticket_reference=payload.ticket_reference,
+                    customer_name=payload.customer_name,
+                    allocation_date=payload.allocation_date,
+                    expiry_date=payload.expiry_date,
                     custom_fields=payload.custom_fields,
                     created_at=now,
                     updated_at=now,
@@ -513,11 +607,26 @@ class IpamService:
                 row.location = payload.location
                 row.vlan = payload.vlan
                 row.ticket_reference = payload.ticket_reference
+                row.customer_name = payload.customer_name
+                row.allocation_date = payload.allocation_date
+                row.expiry_date = payload.expiry_date
                 row.custom_fields = payload.custom_fields
                 row.updated_at = now
             await _flush(session, "That IP address already has a record in this VRF")
             await session.flush()
             await session.refresh(row)
+            _record_audit_event(
+                session,
+                action="address.created" if before is None else "address.updated",
+                object_type="address",
+                object_id=row.id,
+                prefix_id=prefix.id,
+                cidr=prefix.cidr,
+                address=normalized,
+                actor=actor,
+                before=before,
+                after=_reservation_snapshot(row),
+            )
             target = (
                 (
                     await session.execute(
@@ -529,6 +638,7 @@ class IpamService:
             )
             audit(
                 "ipam.address_record_saved",
+                actor=actor,
                 prefix_id=prefix.id,
                 address=normalized,
                 kind=payload.kind,
@@ -548,6 +658,9 @@ class IpamService:
                 location=row.location,
                 vlan=row.vlan,
                 ticket_reference=row.ticket_reference,
+                customer_name=row.customer_name,
+                allocation_date=row.allocation_date,
+                expiry_date=row.expiry_date,
                 site_id=row.site_id,
                 target_id=row.target_id,
                 target_name=target[1] if target else None,
@@ -555,7 +668,9 @@ class IpamService:
                 custom_fields=row.custom_fields,
             )
 
-    async def delete_reservation(self, prefix_id: int, address_text: str) -> None:
+    async def delete_reservation(
+        self, prefix_id: int, address_text: str, *, actor: str = "system"
+    ) -> None:
         async with session_scope(self._session_factory) as session:
             prefix = await _locked_prefix(session, prefix_id)
             address = str(_ip_address(address_text))
@@ -574,8 +689,19 @@ class IpamService:
             )
             if row is None:
                 raise IpamNotFoundError("address record does not exist")
+            _record_audit_event(
+                session,
+                action="address.deleted",
+                object_type="address",
+                object_id=row.id,
+                prefix_id=prefix.id,
+                cidr=prefix.cidr,
+                address=address,
+                actor=actor,
+                before=_reservation_snapshot(row),
+            )
             await session.delete(row)
-            audit("ipam.address_record_deleted", prefix_id=prefix.id, address=address)
+            audit("ipam.address_record_deleted", actor=actor, prefix_id=prefix.id, address=address)
 
     async def export_reservations(self, prefix_id: int) -> str:
         import csv
@@ -596,6 +722,9 @@ class IpamService:
             "location",
             "vlan",
             "ticket_reference",
+            "customer_name",
+            "allocation_date",
+            "expiry_date",
             "site_id",
             "target_id",
             "notes",
@@ -628,6 +757,255 @@ class IpamService:
                     [row.address] + [getattr(row, column) or "" for column in columns[1:]]
                 )
         return output.getvalue()
+
+    async def audit_events(
+        self, *, prefix_id: int | None = None, limit: int = 100
+    ) -> list[IpamAuditEventRead]:
+        if not 1 <= limit <= MAX_IPAM_AUDIT_PAGE_SIZE:
+            raise IpamInvalidError(f"Limit must be between 1 and {MAX_IPAM_AUDIT_PAGE_SIZE}")
+        async with session_scope(self._session_factory) as session:
+            statement = select(IpamAuditEvent).order_by(IpamAuditEvent.created_at.desc())
+            if prefix_id is not None:
+                statement = statement.where(IpamAuditEvent.prefix_id == prefix_id)
+            rows = list((await session.execute(statement.limit(limit))).scalars())
+            return [IpamAuditEventRead.model_validate(row) for row in rows]
+
+    async def monitoring_settings(self) -> IpamMonitoringSettings:
+        async with session_scope(self._session_factory) as session:
+            setting = await session.get(Setting, IPAM_MONITORING_SETTINGS_KEY)
+            return _monitoring_settings(setting.value if setting is not None else None)
+
+    async def update_monitoring_settings(
+        self, payload: IpamMonitoringSettings, *, actor: str = "system"
+    ) -> IpamMonitoringSettings:
+        async with session_scope(self._session_factory) as session:
+            setting = await session.get(Setting, IPAM_MONITORING_SETTINGS_KEY)
+            before = (
+                _monitoring_settings(setting.value).model_dump(mode="json")
+                if setting is not None
+                else DEFAULT_IPAM_MONITORING_SETTINGS.model_dump(mode="json")
+            )
+            value = payload.model_dump(mode="json")
+            if setting is None:
+                session.add(Setting(key=IPAM_MONITORING_SETTINGS_KEY, value=value))
+            else:
+                setting.value = value
+            _record_audit_event(
+                session,
+                action="monitoring.settings_updated",
+                object_type="settings",
+                object_id=None,
+                prefix_id=None,
+                cidr=None,
+                actor=actor,
+                before=before,
+                after=value,
+            )
+            audit("ipam.monitoring_settings_updated", actor=actor)
+            return payload
+
+    async def monitoring(self) -> IpamMonitoringRead:
+        checked_at = datetime.now(UTC)
+        async with session_scope(self._session_factory) as session:
+            setting = await session.get(Setting, IPAM_MONITORING_SETTINGS_KEY)
+            settings = _monitoring_settings(setting.value if setting is not None else None)
+            prefixes = list(
+                (
+                    await session.execute(
+                        select(IpamPrefix).order_by(IpamPrefix.vrf, IpamPrefix.cidr)
+                    )
+                ).scalars()
+            )
+            if not prefixes:
+                return IpamMonitoringRead(
+                    settings=settings, checked_at=checked_at, alerts=[], utilization=[]
+                )
+
+            prefix_by_id = {prefix.id: prefix for prefix in prefixes}
+            fallback_prefixes = {(prefix.vrf, prefix.cidr): prefix for prefix in prefixes}
+            today = date.today()
+            warning_deadline = today + timedelta(days=settings.expiry_warning_days)
+            prefix_ids = list(prefix_by_id)
+            cidrs = [prefix.cidr for prefix in prefixes]
+            vrfs = {prefix.vrf for prefix in prefixes}
+            reservation_filter = or_(
+                IpReservation.prefix_id.in_(prefix_ids),
+                (
+                    IpReservation.prefix_id.is_(None)
+                    & IpReservation.subnet.in_(cidrs)
+                    & IpReservation.vrf.in_(vrfs)
+                ),
+            )
+            reservation_counts = list(
+                (
+                    await session.execute(
+                        select(
+                            IpReservation.prefix_id,
+                            IpReservation.subnet,
+                            IpReservation.vrf,
+                            func.count().label("record_count"),
+                        )
+                        .where(reservation_filter)
+                        .group_by(
+                            IpReservation.prefix_id,
+                            IpReservation.subnet,
+                            IpReservation.vrf,
+                        )
+                    )
+                ).all()
+            )
+            expiring_reservations = list(
+                (
+                    await session.execute(
+                        select(IpReservation)
+                        .where(
+                            reservation_filter,
+                            IpReservation.expiry_date.is_not(None),
+                            IpReservation.expiry_date <= warning_deadline,
+                        )
+                        .order_by(IpReservation.expiry_date, IpReservation.id)
+                    )
+                ).scalars()
+            )
+            children_by_parent: dict[int, list[IpamPrefix]] = {}
+            for prefix in prefixes:
+                if prefix.parent_id is not None:
+                    children_by_parent.setdefault(prefix.parent_id, []).append(prefix)
+            reservation_counts_by_prefix: dict[int, int] = {}
+            for prefix_id, subnet, vrf, count in reservation_counts:
+                matched_prefix = (
+                    prefix_by_id.get(prefix_id)
+                    if prefix_id is not None
+                    else fallback_prefixes.get((vrf, subnet))
+                )
+                if matched_prefix is not None:
+                    reservation_counts_by_prefix[matched_prefix.id] = (
+                        reservation_counts_by_prefix.get(matched_prefix.id, 0) + count
+                    )
+            alerts: list[IpamMonitoringAlertRead] = []
+            utilization: list[IpamUtilizationRead] = []
+
+            for prefix in prefixes:
+                network = _network(prefix.cidr)
+                children = children_by_parent.get(prefix.id, [])
+                allocated_addresses = sum(_network(child.cidr).num_addresses for child in children)
+                recorded_addresses = reservation_counts_by_prefix.get(prefix.id, 0)
+                usable_addresses = _usable_address_count(network)
+                address_utilization = (
+                    recorded_addresses / usable_addresses * 100 if usable_addresses else 0.0
+                )
+                subnet_utilization = allocated_addresses / network.num_addresses * 100
+                utilization_item = IpamUtilizationRead(
+                    prefix_id=prefix.id,
+                    cidr=prefix.cidr,
+                    name=prefix.name,
+                    customer_name=prefix.customer_name,
+                    child_prefix_count=len(children),
+                    allocated_prefix_addresses=str(allocated_addresses),
+                    total_addresses=str(network.num_addresses),
+                    usable_addresses=str(usable_addresses),
+                    recorded_addresses=recorded_addresses,
+                    subnet_utilization_percent=round(subnet_utilization, 2),
+                    address_utilization_percent=round(address_utilization, 2),
+                )
+                utilization.append(utilization_item)
+                if prefix.expiry_date is not None and prefix.expiry_date <= warning_deadline:
+                    days_remaining = (prefix.expiry_date - today).days
+                    alerts.append(
+                        _expiry_alert(
+                            kind="prefix_expiry",
+                            object_type="prefix",
+                            object_id=prefix.id,
+                            prefix_id=prefix.id,
+                            cidr=prefix.cidr,
+                            address=None,
+                            customer_name=prefix.customer_name,
+                            expiry_date=prefix.expiry_date,
+                            days_remaining=days_remaining,
+                            critical_days=settings.expiry_critical_days,
+                        )
+                    )
+                if subnet_utilization >= settings.subnet_utilization_warning_percent:
+                    alerts.append(
+                        IpamMonitoringAlertRead(
+                            kind="subnet_utilization",
+                            severity="warning",
+                            prefix_id=prefix.id,
+                            object_type="prefix",
+                            object_id=prefix.id,
+                            cidr=prefix.cidr,
+                            address=None,
+                            customer_name=prefix.customer_name,
+                            title="Prefix capacity threshold reached",
+                            detail=(
+                                f"{len(children)} child prefixes consume "
+                                f"{subnet_utilization:.2f}% of this prefix."
+                            ),
+                            days_remaining=None,
+                            utilization_percent=round(subnet_utilization, 2),
+                        )
+                    )
+                if address_utilization >= settings.address_utilization_warning_percent:
+                    alerts.append(
+                        IpamMonitoringAlertRead(
+                            kind="address_utilization",
+                            severity="warning",
+                            prefix_id=prefix.id,
+                            object_type="prefix",
+                            object_id=prefix.id,
+                            cidr=prefix.cidr,
+                            address=None,
+                            customer_name=prefix.customer_name,
+                            title="Address utilization threshold reached",
+                            detail=(
+                                f"{recorded_addresses} address records use "
+                                f"{address_utilization:.2f}% of usable addresses."
+                            ),
+                            days_remaining=None,
+                            utilization_percent=round(address_utilization, 2),
+                        )
+                    )
+
+            for reservation in expiring_reservations:
+                expiry_date = reservation.expiry_date
+                if expiry_date is None:
+                    continue
+                matched_prefix = (
+                    prefix_by_id.get(reservation.prefix_id)
+                    if reservation.prefix_id is not None
+                    else fallback_prefixes.get((reservation.vrf, reservation.subnet))
+                )
+                if matched_prefix is None:
+                    continue
+                days_remaining = (expiry_date - today).days
+                alerts.append(
+                    _expiry_alert(
+                        kind="address_expiry",
+                        object_type="address",
+                        object_id=reservation.id,
+                        prefix_id=matched_prefix.id,
+                        cidr=matched_prefix.cidr,
+                        address=reservation.address,
+                        customer_name=reservation.customer_name,
+                        expiry_date=expiry_date,
+                        days_remaining=days_remaining,
+                        critical_days=settings.expiry_critical_days,
+                    )
+                )
+
+            alerts.sort(
+                key=lambda alert: (
+                    0 if alert.severity == "critical" else 1,
+                    alert.days_remaining if alert.days_remaining is not None else 3650,
+                    alert.cidr,
+                )
+            )
+            return IpamMonitoringRead(
+                settings=settings,
+                checked_at=checked_at,
+                alerts=alerts,
+                utilization=utilization,
+            )
 
     async def iana_registry(
         self, *, family: int | None = None, query: str | None = None, limit: int = 500
@@ -743,6 +1121,125 @@ class IpamService:
         return parent
 
 
+def _record_audit_event(
+    session: AsyncSession,
+    *,
+    action: str,
+    object_type: str,
+    object_id: int | None,
+    prefix_id: int | None,
+    cidr: str | None,
+    actor: str,
+    address: str | None = None,
+    before: dict[str, object] | None = None,
+    after: dict[str, object] | None = None,
+    detail: dict[str, object] | None = None,
+) -> None:
+    session.add(
+        IpamAuditEvent(
+            action=action,
+            object_type=object_type,
+            object_id=object_id,
+            prefix_id=prefix_id,
+            cidr=cidr,
+            address=address,
+            actor=actor[:100],
+            before_json=before,
+            after_json=after,
+            detail_json=detail or {},
+            created_at=datetime.now(UTC),
+        )
+    )
+
+
+def _prefix_snapshot(row: IpamPrefix) -> dict[str, object]:
+    return {
+        "cidr": row.cidr,
+        "name": row.name,
+        "status": row.status,
+        "source": row.source,
+        "source_reference": row.source_reference,
+        "allocation_date": row.allocation_date.isoformat() if row.allocation_date else None,
+        "expiry_date": row.expiry_date.isoformat() if row.expiry_date else None,
+        "customer_name": row.customer_name,
+        "parent_id": row.parent_id,
+        "site_id": row.site_id,
+        "vrf": row.vrf,
+        "vlan": row.vlan,
+        "description": row.description,
+        "tags": row.tags,
+    }
+
+
+def _reservation_snapshot(row: IpReservation) -> dict[str, object]:
+    return {
+        "address": row.address,
+        "kind": row.kind,
+        "name": row.name,
+        "customer_name": row.customer_name,
+        "allocation_date": row.allocation_date.isoformat() if row.allocation_date else None,
+        "expiry_date": row.expiry_date.isoformat() if row.expiry_date else None,
+        "owner": row.owner,
+        "department": row.department,
+        "location": row.location,
+        "target_id": row.target_id,
+        "site_id": row.site_id,
+        "ticket_reference": row.ticket_reference,
+    }
+
+
+def _monitoring_settings(value: Any) -> IpamMonitoringSettings:
+    if value is None:
+        return DEFAULT_IPAM_MONITORING_SETTINGS
+    if not isinstance(value, dict):
+        raise IpamInvalidError("Stored IPAM monitoring settings are invalid")
+    return IpamMonitoringSettings.model_validate(value)
+
+
+def _usable_address_count(
+    network: ipaddress.IPv4Network | ipaddress.IPv6Network,
+) -> int:
+    if network.version == 4 and network.prefixlen < 31:
+        return max(network.num_addresses - 2, 1)
+    return network.num_addresses
+
+
+def _expiry_alert(
+    *,
+    kind: str,
+    object_type: str,
+    object_id: int,
+    prefix_id: int,
+    cidr: str,
+    address: str | None,
+    customer_name: str | None,
+    expiry_date: date,
+    days_remaining: int,
+    critical_days: int,
+) -> IpamMonitoringAlertRead:
+    severity = "critical" if days_remaining <= critical_days else "warning"
+    subject = address or cidr
+    return IpamMonitoringAlertRead(
+        kind=kind,
+        severity=severity,
+        prefix_id=prefix_id,
+        object_type=object_type,
+        object_id=object_id,
+        cidr=cidr,
+        address=address,
+        customer_name=customer_name,
+        title="Allocation expired" if days_remaining < 0 else "Allocation expiring",
+        detail=(
+            f"{subject} expired on {expiry_date.isoformat()}."
+            if days_remaining < 0
+            else f"{subject} expires on {expiry_date.isoformat()} "
+            f"({days_remaining} days remaining)."
+        ),
+        days_remaining=days_remaining,
+        utilization_percent=None,
+    )
+
+
 def _prefix_read(row: IpamPrefix) -> IpamPrefixRead:
     network = _network(row.cidr)
     return IpamPrefixRead(
@@ -756,6 +1253,7 @@ def _prefix_read(row: IpamPrefix) -> IpamPrefixRead:
         source_reference=row.source_reference,
         allocation_date=row.allocation_date,
         expiry_date=row.expiry_date,
+        customer_name=row.customer_name,
         parent_id=row.parent_id,
         site_id=row.site_id,
         vrf=row.vrf,
