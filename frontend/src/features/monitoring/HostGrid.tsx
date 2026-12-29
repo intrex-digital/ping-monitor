@@ -1,4 +1,5 @@
-import { Pencil, RotateCcw, Trash2 } from 'lucide-react'
+import { Pencil, RotateCcw, Trash2, Wrench } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useNarrowLayout } from '@/lib/useMediaQuery'
 import type { Host } from '@/types/host'
 import {
@@ -100,6 +101,15 @@ function Actions({
 
   return (
     <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">
+      <Link
+        to={`/tools?tool=${row.host.protocol === 'icmp' ? 'ping' : 'port_scan'}&target=${encodeURIComponent(row.host.address)}${row.host.protocol === 'tcp' && row.host.port ? `&ports=${row.host.port}` : ''}`}
+        className={button}
+        aria-label={`Run diagnostics for ${row.host.name}`}
+        title="Run diagnostics"
+      >
+        <Wrench aria-hidden="true" className="size-3.5" />
+        Tools
+      </Link>
       {onEdit ? (
         <button
           type="button"

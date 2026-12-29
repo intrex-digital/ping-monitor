@@ -222,6 +222,8 @@ export function ToolsPage() {
 
   const rawTool = searchParams.get('tool') as ActiveToolId | null
   const activeId: ActiveToolId = rawTool && VALID_TOOL_IDS.has(rawTool) ? rawTool : 'ping'
+  const targetParam = searchParams.get('target')?.trim() ?? ''
+  const portsParam = searchParams.get('ports')?.trim() ?? ''
 
   function selectTool(id: ActiveToolId) {
     setSearchParams(
@@ -268,7 +270,7 @@ export function ToolsPage() {
   const [filter, setFilter] = useState<Filter>('all')
 
   // Connectivity tools state
-  const [address, setAddress] = useState('')
+  const [address, setAddress] = useState(targetParam)
   const [count, setCount] = useState('4')
   const [connStarting, setConnStarting] = useState(false)
   const [connError, setConnError] = useState<string | null>(null)
@@ -281,7 +283,7 @@ export function ToolsPage() {
   const [pathTcpPort, setPathTcpPort] = useState('443')
 
   // DNS Lookup state
-  const [dnsQuery, setDnsQuery] = useState('')
+  const [dnsQuery, setDnsQuery] = useState(targetParam)
   const [dnsRecordType, setDnsRecordType] = useState<DnsRecordType>('ALL')
   const [dnsResolverChoice, setDnsResolverChoice] = useState('')
   const [dnsCustomResolver, setDnsCustomResolver] = useState('')
@@ -289,7 +291,7 @@ export function ToolsPage() {
   const [dnsError, setDnsError] = useState<string | null>(null)
 
   // MX Lookup state
-  const [mxDomain, setMxDomain] = useState('')
+  const [mxDomain, setMxDomain] = useState(targetParam)
   const [mxStarting, setMxStarting] = useState(false)
   const [mxError, setMxError] = useState<string | null>(null)
 
@@ -304,25 +306,25 @@ export function ToolsPage() {
   const [sntpError, setSntpError] = useState<string | null>(null)
 
   // Port scan state
-  const [portTarget, setPortTarget] = useState('127.0.0.1')
-  const [portList, setPortList] = useState('common')
+  const [portTarget, setPortTarget] = useState(targetParam || '127.0.0.1')
+  const [portList, setPortList] = useState(portsParam || 'common')
   const [portStarting, setPortStarting] = useState(false)
   const [portError, setPortError] = useState<string | null>(null)
 
   // IP Lookup state
-  const [ipAddress, setIpAddress] = useState('')
+  const [ipAddress, setIpAddress] = useState(targetParam)
   const [ipStarting, setIpStarting] = useState(false)
   const [ipError, setIpError] = useState<string | null>(null)
 
   // Server egress and DNS blocklist state
-  const [ipBlacklistAddress, setIpBlacklistAddress] = useState('')
+  const [ipBlacklistAddress, setIpBlacklistAddress] = useState(targetParam)
   const [ipBlacklistStarting, setIpBlacklistStarting] = useState(false)
   const [ipBlacklistError, setIpBlacklistError] = useState<string | null>(null)
   const [whatIsMyIpStarting, setWhatIsMyIpStarting] = useState(false)
   const [whatIsMyIpError, setWhatIsMyIpError] = useState<string | null>(null)
 
   // Domain Whois state
-  const [whoisDomain, setWhoisDomain] = useState('')
+  const [whoisDomain, setWhoisDomain] = useState(targetParam)
   const [whoisStarting, setWhoisStarting] = useState(false)
   const [whoisError, setWhoisError] = useState<string | null>(null)
 

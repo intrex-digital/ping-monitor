@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, ExternalLink, FileUp, Network, Search } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 import {
   Badge,
@@ -1465,6 +1466,20 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
                   {searchResult.prefix.name} · VRF {searchResult.prefix.vrf}
                 </p>
                 <p className="text-label text-muted">Status: {searchResult.prefix.status}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link
+                    to={`/tools?tool=ip_lookup&target=${encodeURIComponent(searchResult.address)}`}
+                    className="inline-flex h-9 items-center rounded-control border border-border px-2.5 text-label font-medium text-primary hover:bg-background"
+                  >
+                    IP lookup
+                  </Link>
+                  <Link
+                    to={`/tools?tool=ping&target=${encodeURIComponent(searchResult.address)}`}
+                    className="inline-flex h-9 items-center rounded-control border border-border px-2.5 text-label font-medium text-primary hover:bg-background"
+                  >
+                    Ping
+                  </Link>
+                </div>
                 {searchResult.current_assignment ? (
                   <p className="mt-2">
                     Current recipient: {searchResult.current_assignment.customer_name}

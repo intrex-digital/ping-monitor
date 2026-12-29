@@ -9,6 +9,7 @@ import {
 } from 'recharts'
 
 import { Badge, Card } from '@/components'
+import { Link } from 'react-router-dom'
 import { useIncidents } from '@/features/alerts/useAlerts'
 import { ServiceChecksPanel } from '@/features/targets/ServiceChecksPanel'
 import { useTargetSamples, useTargetSeries } from '@/features/targets/useTargets'
@@ -69,6 +70,12 @@ export function TargetDetailPanel({
         {state !== null ? (
           <span className="text-label text-muted">Since {formatShortTime(state.state_since)}</span>
         ) : null}
+        <Link
+          to={`/tools?tool=${target.protocol === 'icmp' ? 'ping' : 'port_scan'}&target=${encodeURIComponent(target.host_or_ip)}${target.protocol === 'tcp' && target.port ? `&ports=${target.port}` : ''}`}
+          className="inline-flex h-8 items-center rounded-control border border-border px-2.5 text-label font-medium text-primary hover:bg-background"
+        >
+          Run diagnostics
+        </Link>
       </div>
 
       <div className="flex gap-1" role="group" aria-label="Time range">

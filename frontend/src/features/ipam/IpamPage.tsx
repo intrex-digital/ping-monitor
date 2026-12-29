@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Activity, Download, History, Network, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 import { AppLayout } from '@/app/AppLayout'
 import {
@@ -1031,9 +1032,30 @@ export function IpamPage() {
                           {address.state === 'network' || address.state === 'broadcast' ? (
                             'System'
                           ) : (
-                            <Button variant="secondary" onClick={() => openAddressRecord(address)}>
-                              {address.reservation_id ? 'Edit record' : 'Record IP'}
-                            </Button>
+                            <div className="flex flex-wrap gap-1">
+                              <Button
+                                variant="secondary"
+                                onClick={() => openAddressRecord(address)}
+                              >
+                                {address.reservation_id ? 'Edit record' : 'Record IP'}
+                              </Button>
+                              {address.address ? (
+                                <>
+                                  <Link
+                                    to={`/tools?tool=ip_lookup&target=${encodeURIComponent(address.address)}`}
+                                    className="inline-flex h-9 items-center rounded-control border border-border px-2.5 text-label font-medium text-primary hover:bg-background"
+                                  >
+                                    IP lookup
+                                  </Link>
+                                  <Link
+                                    to={`/tools?tool=ping&target=${encodeURIComponent(address.address)}`}
+                                    className="inline-flex h-9 items-center rounded-control border border-border px-2.5 text-label font-medium text-primary hover:bg-background"
+                                  >
+                                    Ping
+                                  </Link>
+                                </>
+                              ) : null}
+                            </div>
                           )}
                         </TableCell>
                       </TableRow>

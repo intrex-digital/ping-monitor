@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2, Wrench } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 import { AppLayout } from '@/app/AppLayout'
 import { Badge, Button, Card, Dialog } from '@/components'
@@ -165,6 +166,14 @@ export function TargetsPage() {
                         >
                           <Pencil aria-hidden="true" className="size-3.5" />
                         </button>
+                        <Link
+                          to={`/tools?tool=${target.protocol === 'icmp' ? 'ping' : 'port_scan'}&target=${encodeURIComponent(target.host_or_ip)}${target.protocol === 'tcp' && target.port ? `&ports=${target.port}` : ''}`}
+                          className="rounded px-1.5 py-1 text-label text-muted hover:bg-background"
+                          aria-label={`Run diagnostics for ${target.name}`}
+                          title="Run diagnostics"
+                        >
+                          <Wrench aria-hidden="true" className="size-3.5" />
+                        </Link>
                         <button
                           type="button"
                           className="rounded px-1.5 py-1 text-label text-muted hover:bg-background"

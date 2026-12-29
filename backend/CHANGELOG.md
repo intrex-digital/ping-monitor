@@ -2,6 +2,16 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.9] - 2026-12-29
+
+### Added
+- Add context-aware links between monitoring hosts, targets, IPAM records, and network tools.
+- Prefill tool targets and ports from URL parameters so diagnostics start with the selected asset.
+- Add pivots from ping and path diagnostics results to IP lookup.
+
+### Improved
+- Connect IPAM address search and address records to IP lookup and ping workflows.
+
 ## [2.0.8] - 2026-12-29
 
 ### Added

@@ -10,6 +10,7 @@ import {
 } from 'recharts'
 
 import { Badge, Button, Card } from '@/components'
+import { Link } from 'react-router-dom'
 import { useHosts } from '@/features/hosts/useHosts'
 import { useLiveStatus } from '@/features/live/useLiveStatus'
 import { TargetDetailPanel } from '@/features/targets/TargetDetailPanel'
@@ -85,7 +86,15 @@ export function HostDetailPage({ hostId }: { hostId: number }) {
             <span className="text-label tabular-nums text-muted">{formatLatency(live.rtt_ms)}</span>
           ) : null}
         </div>
-        <div className="flex gap-1" role="group" aria-label="Time range">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Host actions">
+          {host ? (
+            <Link
+              to={`/tools?tool=${host.protocol === 'icmp' ? 'ping' : 'port_scan'}&target=${encodeURIComponent(host.address)}${host.protocol === 'tcp' && host.port ? `&ports=${host.port}` : ''}`}
+              className="inline-flex h-8 items-center rounded-control border border-border px-2.5 text-label font-medium text-primary hover:bg-background"
+            >
+              Run diagnostics
+            </Link>
+          ) : null}
           {RANGES.map((option) => (
             <Button
               key={option.value}

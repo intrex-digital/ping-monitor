@@ -145,7 +145,13 @@ function isIpLiteral(value: string): boolean {
   )
 }
 
-function PingTable({ events }: { events: readonly ToolEvent[] }) {
+function PingTable({
+  events,
+  onPivot,
+}: {
+  events: readonly ToolEvent[]
+  onPivot?: ToolPivotHandler
+}) {
   const rows = events.filter((event) => event.event === 'line')
   const rtts = rows
     .map((r) => r.rtt_ms)
@@ -197,7 +203,12 @@ function PingTable({ events }: { events: readonly ToolEvent[] }) {
                     ? 'Timeout'
                     : 'Error'}
               </Cell>
-              <Cell mono>{event.address ?? '-'}</Cell>
+              <Cell mono>
+                {event.address ?? '-'}
+                {onPivot && event.address && isIpLiteral(event.address) ? (
+                  <PivotButton label="IP" onClick={() => onPivot('ip_lookup', event.address!)} />
+                ) : null}
+              </Cell>
               <Cell>
                 <RttBar value={event.rtt_ms} max={maxRtt} />
               </Cell>
@@ -267,7 +278,13 @@ function TracerouteTable({
   )
 }
 
-function PathpingTable({ events }: { events: readonly ToolEvent[] }) {
+function PathpingTable({
+  events,
+  onPivot,
+}: {
+  events: readonly ToolEvent[]
+  onPivot?: ToolPivotHandler
+}) {
   const rows = events.filter((event) => event.event === 'hop')
   return (
     <TableShell
@@ -298,7 +315,12 @@ function PathpingTable({ events }: { events: readonly ToolEvent[] }) {
               className="transition-colors hover:bg-grid-hover"
             >
               <Cell>{event.hop}</Cell>
-              <Cell mono>{event.address ?? '*'}</Cell>
+              <Cell mono>
+                {event.address ?? '*'}
+                {onPivot && event.address && isIpLiteral(event.address) ? (
+                  <PivotButton label="IP" onClick={() => onPivot('ip_lookup', event.address!)} />
+                ) : null}
+              </Cell>
               <Cell>{`${String(event.received ?? 0)}/${String(event.sent ?? 0)}`}</Cell>
               <Cell>
                 <div className="flex min-w-20 items-center gap-1.5">
@@ -1381,9 +1403,9 @@ export function ToolResults({
   onSelectBgpAsn?: (asn: string) => void
   onPivot?: ToolPivotHandler
 }) {
-  if (tool === 'ping') return <PingTable events={events} />
+  if (tool === 'ping') return <PingTable events={events} onPivot={onPivot} />
   if (tool === 'traceroute') return <TracerouteTable events={events} onPivot={onPivot} />
-  if (tool === 'pathping') return <PathpingTable events={events} />
+  if (tool === 'pathping') return <PathpingTable events={events} onPivot={onPivot} />
   if (tool === 'nslookup') return <NslookupTable event={lookupResult} onPivot={onPivot} />
   if (tool === 'dns_lookup') return <DnsLookupTable event={dnsResult} onPivot={onPivot} />
   if (tool === 'mac_lookup') return <MacLookupTable event={macResult} />

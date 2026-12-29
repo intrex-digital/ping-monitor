@@ -21,7 +21,7 @@ export interface DocSection {
   readonly blocks: readonly DocBlock[]
 }
 
-export const DOC_VERSION = '2.0.8'
+export const DOC_VERSION = '2.0.9'
 
 export const EN_SECTIONS: readonly DocSection[] = [
   {
@@ -230,7 +230,8 @@ export const EN_SECTIONS: readonly DocSection[] = [
         kind: 'image',
         src: '/docs/screen-ipam-prefixes.png',
         alt: 'IPAM managed prefix inventory',
-        caption: 'Managed IPv4 and IPv6 blocks with their containment hierarchy and safe subnet allocation actions.',
+        caption:
+          'Managed IPv4 and IPv6 blocks with their containment hierarchy and safe subnet allocation actions.',
       },
       {
         kind: 'paragraph',
@@ -254,25 +255,29 @@ export const EN_SECTIONS: readonly DocSection[] = [
         kind: 'image',
         src: '/docs/screen-ipam-assignments.png',
         alt: 'Customer prefix assignment and history',
-        caption: 'Customer assignment details, linked gateway target, effective date and historical release records.',
+        caption:
+          'Customer assignment details, linked gateway target, effective date and historical release records.',
       },
       {
         kind: 'image',
         src: '/docs/screen-ipam-addresses.png',
         alt: 'Paginated address records',
-        caption: 'A generated address page with exact IP search and metadata editing for recorded addresses.',
+        caption:
+          'A generated address page with exact IP search and metadata editing for recorded addresses.',
       },
       {
         kind: 'image',
         src: '/docs/screen-ipam-import.png',
         alt: 'IPAM import validation preview',
-        caption: 'Staged import preview shows row-level validation before an operator commits valid records.',
+        caption:
+          'Staged import preview shows row-level validation before an operator commits valid records.',
       },
       {
         kind: 'image',
         src: '/docs/screen-ipam-monitoring.png',
         alt: 'IPAM capacity monitoring',
-        caption: 'Expiry and utilization alerts use configured thresholds and saved allocation metadata.',
+        caption:
+          'Expiry and utilization alerts use configured thresholds and saved allocation metadata.',
       },
       {
         kind: 'note',
