@@ -1,28 +1,117 @@
-import { Badge, Card } from '@/components'
-import type { TargetSummary } from '@/types/target'
+import { useState } from 'react'
+import type { ReactNode } from 'react'
 
-import type { GroupMembership, InventoryGroup, InventorySite } from '@/services/inventory'
+import { Badge, Button, Card } from '@/components'
+import type { PublicState } from '@/types/publicStatus'
+
+interface SiteViewSite {
+  id: number
+  name: string
+  parent_site_id?: number | null
+}
+
+interface SiteViewGroup {
+  id: number
+  name: string
+  parent_group_id?: number | null
+  site_id: number | null
+}
+
+interface SiteViewTarget {
+  id: number
+  name: string
+  status: PublicState
+  host_or_ip?: string | null
+}
+
+interface SiteViewMembership {
+  target_id: number
+  group_id: number
+}
 
 interface SiteGroupDiagramProps {
-  sites: InventorySite[]
-  groups: InventoryGroup[]
-  targets: TargetSummary[]
-  memberships: GroupMembership[]
+  sites: readonly SiteViewSite[]
+  groups: readonly SiteViewGroup[]
+  targets: readonly SiteViewTarget[]
+  memberships: readonly SiteViewMembership[]
   selectedSiteId: string
   onSiteChange: (siteId: string) => void
   targetsLoading: boolean
+  emptySitesMessage?: string
 }
 
-function targetStatus(target: TargetSummary): {
+function targetStatus(target: SiteViewTarget): {
   label: string
   tone: 'up' | 'down' | 'warning' | 'paused' | 'neutral'
 } {
-  if (!target.enabled) return { label: 'Paused', tone: 'paused' }
-  const state = target.state?.health_state
-  if (state === 'up') return { label: 'Up', tone: 'up' }
-  if (state === 'down') return { label: 'Down', tone: 'down' }
-  if (state === 'degraded') return { label: 'Degraded', tone: 'warning' }
+  if (target.status === 'up') return { label: 'Up', tone: 'up' }
+  if (target.status === 'down') return { label: 'Down', tone: 'down' }
+  if (target.status === 'degraded') return { label: 'Degraded', tone: 'warning' }
+  if (target.status === 'paused') return { label: 'Paused', tone: 'paused' }
   return { label: 'Unknown', tone: 'neutral' }
+}
+
+function TargetRow({ target }: { target: SiteViewTarget }) {
+  const status = targetStatus(target)
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 py-2">
+      <span className="min-w-0">
+        <span className="block truncate text-body">{target.name}</span>
+        {target.host_or_ip ? (
+          <span className="font-mono text-label text-muted">{target.host_or_ip}</span>
+        ) : null}
+      </span>
+      <Badge tone={status.tone}>{status.label}</Badge>
+    </li>
+  )
+}
+
+function SiteGroupTreeNode({
+  group,
+  childrenByParent,
+  targetsByGroup,
+}: {
+  group: SiteViewGroup
+  childrenByParent: Map<number, SiteViewGroup[]>
+  targetsByGroup: Map<number, SiteViewTarget[]>
+}): ReactNode {
+  const groupTargets = targetsByGroup.get(group.id) ?? []
+  const childGroups = childrenByParent.get(group.id) ?? []
+
+  return (
+    <li key={group.id} className="py-1">
+      <details open>
+        <summary className="flex cursor-pointer list-inside list-disc items-center justify-between gap-3 rounded-control px-2 py-2 text-body hover:bg-background">
+          <span className="font-medium">{group.name}</span>
+          <span className="text-label text-muted">
+            {groupTargets.length} {groupTargets.length === 1 ? 'device' : 'devices'}
+          </span>
+        </summary>
+        {groupTargets.length ? (
+          <ul className="ml-4 divide-y divide-border border-l border-border pl-3">
+            {groupTargets.map((target) => (
+              <TargetRow key={target.id} target={target} />
+            ))}
+          </ul>
+        ) : (
+          <p className="ml-6 py-2 text-label text-muted">No targets assigned to this group.</p>
+        )}
+        {childGroups.length ? (
+          <ul className="ml-4 border-l border-border pl-3">
+            {childGroups.map((child) => (
+              <SiteGroupTreeNode
+                key={child.id}
+                group={child}
+                childrenByParent={childrenByParent}
+                targetsByGroup={targetsByGroup}
+              />
+            ))}
+          </ul>
+        ) : null}
+      </details>
+    </li>
+  )
 }
 
 export function SiteGroupDiagram({
@@ -33,13 +122,15 @@ export function SiteGroupDiagram({
   selectedSiteId,
   onSiteChange,
   targetsLoading,
+  emptySitesMessage = 'Create a site to view its groups and devices here.',
 }: SiteGroupDiagramProps) {
+  const [view, setView] = useState<'diagram' | 'tree'>('diagram')
   const selectedSite = sites.find((site) => String(site.id) === selectedSiteId)
   const targetById = new Map(targets.map((target) => [target.id, target]))
   const groupsForSite = selectedSite
     ? groups.filter((group) => group.site_id === selectedSite.id)
     : []
-  const targetsByGroup = new Map<number, TargetSummary[]>()
+  const targetsByGroup = new Map<number, SiteViewTarget[]>()
 
   for (const membership of memberships) {
     const target = targetById.get(membership.target_id)
@@ -48,6 +139,18 @@ export function SiteGroupDiagram({
       ...(targetsByGroup.get(membership.group_id) ?? []),
       target,
     ])
+  }
+
+  const groupIds = new Set(groupsForSite.map((group) => group.id))
+  const childrenByParent = new Map<number, SiteViewGroup[]>()
+  const rootGroups: SiteViewGroup[] = []
+  for (const group of groupsForSite) {
+    const parentId = group.parent_group_id
+    if (parentId === null || parentId === undefined || !groupIds.has(parentId)) {
+      rootGroups.push(group)
+      continue
+    }
+    childrenByParent.set(parentId, [...(childrenByParent.get(parentId) ?? []), group])
   }
 
   const siteTargets = [
@@ -69,33 +172,54 @@ export function SiteGroupDiagram({
     <Card>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-subsection-title">Site diagram</h2>
+          <h2 className="text-subsection-title">Site view</h2>
           <p className="text-label text-muted">
             Sites contain groups; groups contain monitored targets.
           </p>
         </div>
-        <label className="flex min-w-56 flex-col gap-1 text-label font-medium">
-          Select site
-          <select
-            className="h-9 rounded-control border border-control-border bg-surface px-3 text-body"
-            aria-label="Select site for diagram"
-            value={selectedSiteId}
-            onChange={(event) => onSiteChange(event.target.value)}
-          >
-            <option value="">Choose a site</option>
-            {sites.map((site) => (
-              <option key={site.id} value={site.id}>
-                {site.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1">
+            <span className="text-label font-medium">View</span>
+            <div role="group" aria-label="Site view options" className="flex flex-wrap gap-2">
+              <Button
+                variant={view === 'diagram' ? 'primary' : 'secondary'}
+                aria-pressed={view === 'diagram'}
+                onClick={() => setView('diagram')}
+              >
+                View - 01: Site Diagram
+              </Button>
+              <Button
+                variant={view === 'tree' ? 'primary' : 'secondary'}
+                aria-pressed={view === 'tree'}
+                onClick={() => setView('tree')}
+              >
+                View - 02: Tree View
+              </Button>
+            </div>
+          </div>
+          <label className="flex min-w-56 flex-col gap-1 text-label font-medium">
+            Select site
+            <select
+              className="h-9 rounded-control border border-control-border bg-surface px-3 text-body"
+              aria-label="Select site to view"
+              value={selectedSiteId}
+              onChange={(event) => onSiteChange(event.target.value)}
+            >
+              <option value="">Choose a site</option>
+              {sites.map((site) => (
+                <option key={site.id} value={site.id}>
+                  {site.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
 
       {!selectedSite ? (
         <p className="mt-4 rounded-control border border-border p-4 text-body text-muted">
           {sites.length === 0
-            ? 'Create a site to view its groups and devices here.'
+            ? emptySitesMessage
             : 'Choose a site to view its groups and device status.'}
         </p>
       ) : targetsLoading ? (
@@ -114,7 +238,38 @@ export function SiteGroupDiagram({
             </div>
           </Card>
 
-          {groupsForSite.length ? (
+          {view === 'tree' ? (
+            groupsForSite.length ? (
+              <ul className="mt-4 rounded-card border border-border p-3">
+                <li>
+                  <details open>
+                    <summary className="flex cursor-pointer list-inside list-disc items-center justify-between gap-3 rounded-control px-2 py-2 text-body hover:bg-background">
+                      <span className="font-semibold">{selectedSite.name}</span>
+                      <span className="text-label text-muted">
+                        {groupsForSite.length} {groupsForSite.length === 1 ? 'group' : 'groups'} ·{' '}
+                        {siteTargets.length} {siteTargets.length === 1 ? 'device' : 'devices'}
+                      </span>
+                    </summary>
+                    <ul className="ml-4 border-l border-border pl-3">
+                      {rootGroups.map((group) => (
+                        <SiteGroupTreeNode
+                          key={group.id}
+                          group={group}
+                          childrenByParent={childrenByParent}
+                          targetsByGroup={targetsByGroup}
+                        />
+                      ))}
+                    </ul>
+                  </details>
+                </li>
+              </ul>
+            ) : (
+              <p className="mt-4 rounded-control border border-border p-4 text-body text-muted">
+                No groups are assigned to this site yet. Use <strong>Manage</strong> on a group to
+                attach it here.
+              </p>
+            )
+          ) : groupsForSite.length ? (
             <>
               <div aria-hidden="true" className="mx-auto h-5 w-px bg-border" />
               <div
@@ -145,23 +300,9 @@ export function SiteGroupDiagram({
                       </div>
                       {groupTargets.length ? (
                         <ul className="mt-2 divide-y divide-border">
-                          {groupTargets.map((target) => {
-                            const status = targetStatus(target)
-                            return (
-                              <li
-                                key={target.id}
-                                className="flex flex-wrap items-center justify-between gap-2 py-2"
-                              >
-                                <span className="min-w-0">
-                                  <span className="block truncate text-body">{target.name}</span>
-                                  <span className="font-mono text-label text-muted">
-                                    {target.host_or_ip}
-                                  </span>
-                                </span>
-                                <Badge tone={status.tone}>{status.label}</Badge>
-                              </li>
-                            )
-                          })}
+                          {groupTargets.map((target) => (
+                            <TargetRow key={target.id} target={target} />
+                          ))}
                         </ul>
                       ) : (
                         <p className="mt-2 text-label text-muted">

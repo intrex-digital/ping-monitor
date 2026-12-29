@@ -2,6 +2,16 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.12] - 2026-12-30
+
+### Added
+- Add a dedicated Network Utilities page for IPAM, subnet discovery, Wake-on-LAN, and mail health.
+- Add site diagram and tree views to Groups & sites and Public Status, including device states.
+- Expose public-safe site, group, and target status data without target addresses.
+
+### Improved
+- Keep Groups & sites focused on site and group management with consistent site selection.
+
 ## [2.0.11] - 2026-12-30
 
 ### Added

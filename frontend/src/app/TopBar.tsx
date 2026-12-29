@@ -93,6 +93,7 @@ const NAVIGATION_GROUPS: NavigationGroup[] = [
     icon: BookOpen,
     destinations: [
       { to: '/tools', label: 'Tools', icon: Wrench },
+      { to: '/network-utilities', label: 'Network utilities', icon: Network },
       { to: '/docs', label: 'Docs', icon: BookOpen },
     ],
   },

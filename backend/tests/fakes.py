@@ -1,5 +1,7 @@
 """Test doubles shared by the API tests."""
 
+from __future__ import annotations
+
 from datetime import UTC, datetime, timedelta
 
 from app.models import User
@@ -65,4 +67,25 @@ class FakeAuthenticator:
         return self._tokens.pop(token, None) is not None
 
 
-__all__ = ["PASSWORD", "FakeAuthenticator"]
+class EmptyResult:
+    def all(self) -> list[tuple[object, ...]]:
+        return []
+
+
+class EmptySession:
+    async def __aenter__(self) -> EmptySession:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+    async def execute(self, _statement: object) -> EmptyResult:
+        return EmptyResult()
+
+
+class EmptySessionFactory:
+    def __call__(self) -> EmptySession:
+        return EmptySession()
+
+
+__all__ = ["PASSWORD", "EmptySessionFactory", "FakeAuthenticator"]

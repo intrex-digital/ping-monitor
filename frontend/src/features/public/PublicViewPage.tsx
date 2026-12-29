@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { PublicTopBar } from '@/app/TopBar'
 import { Button } from '@/components'
+import { SiteGroupDiagram } from '@/features/inventory/SiteGroupDiagram'
 import { fetchPublicStatus } from '@/services/publicStatus'
 import type { PublicHost, PublicState } from '@/types/publicStatus'
 import { formatClock, formatLatency, formatPercent, formatStopwatch } from '@/utils/format'
@@ -48,6 +50,7 @@ function duration(host: PublicHost, at: string): number | null {
 
 /** A read-only page anyone on the network can open, with no navigation into the console. */
 export function PublicViewPage() {
+  const [selectedSiteId, setSelectedSiteId] = useState('')
   const status = useQuery({
     queryKey: ['public-status'],
     queryFn: fetchPublicStatus,
@@ -84,6 +87,25 @@ export function PublicViewPage() {
             <Button variant="secondary" onClick={() => void status.refetch()}>
               Retry
             </Button>
+          </div>
+        ) : null}
+
+        {status.isSuccess ? (
+          <div className="mb-4">
+            <SiteGroupDiagram
+              sites={status.data.sites ?? []}
+              groups={status.data.groups ?? []}
+              targets={(status.data.targets ?? []).map((target) => ({
+                id: target.id,
+                name: target.name,
+                status: target.status,
+              }))}
+              memberships={status.data.memberships ?? []}
+              selectedSiteId={selectedSiteId}
+              onSiteChange={setSelectedSiteId}
+              targetsLoading={false}
+              emptySitesMessage="No sites have been configured for public monitoring."
+            />
           </div>
         ) : null}
 

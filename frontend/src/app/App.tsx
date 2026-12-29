@@ -58,6 +58,11 @@ const ReportsPage = lazy(() =>
 const ToolsPage = lazy(() =>
   import('@/features/tools/ToolsPage').then((module) => ({ default: module.ToolsPage })),
 )
+const NetworkUtilitiesPage = lazy(() =>
+  import('@/features/tools/NetworkUtilitiesPage').then((module) => ({
+    default: module.NetworkUtilitiesPage,
+  })),
+)
 
 function RouteLoading() {
   return <div className="p-4 text-body text-muted">Loading…</div>
@@ -208,6 +213,14 @@ export function App() {
                     <AppLayout>
                       <ToolsPage />
                     </AppLayout>
+                  </Console>
+                }
+              />
+              <Route
+                path="/network-utilities"
+                element={
+                  <Console>
+                    <NetworkUtilitiesPage />
                   </Console>
                 }
               />

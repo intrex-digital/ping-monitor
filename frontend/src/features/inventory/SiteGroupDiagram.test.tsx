@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { GroupMembership, InventoryGroup, InventorySite } from '@/services/inventory'
-import type { HealthState, TargetSummary } from '@/types/target'
+import type { PublicState } from '@/types/publicStatus'
 
 import { SiteGroupDiagram } from './SiteGroupDiagram'
 
@@ -13,50 +14,22 @@ const sites: InventorySite[] = [
 
 const groups: InventoryGroup[] = [
   { id: 10, name: 'Core network', parent_group_id: null, site_id: 1, description: null },
+  { id: 12, name: 'Access layer', parent_group_id: 10, site_id: 1, description: null },
   { id: 11, name: 'Branch devices', parent_group_id: null, site_id: 2, description: null },
 ]
 
 const memberships: GroupMembership[] = [
   { group_id: 10, target_id: 100 },
+  { group_id: 12, target_id: 102 },
   { group_id: 11, target_id: 101 },
 ]
 
-function target(id: number, name: string, health: HealthState): TargetSummary {
-  const timestamp = '2026-12-30T00:00:00Z'
+function target(id: number, name: string, status: PublicState) {
   return {
     id,
     name,
     host_or_ip: `192.0.2.${id - 99}`,
-    site: null,
-    site_id: null,
-    notes: null,
-    subnet: null,
-    tags_json: {},
-    protocol: 'icmp',
-    port: null,
-    interval_ms: 5000,
-    timeout_ms: 1000,
-    payload_bytes: 56,
-    df_flag: false,
-    dscp: 0,
-    dns_check_enabled: false,
-    auto_trace_profile: 'default',
-    alert_overrides_json: {},
-    enabled: true,
-    created_at: timestamp,
-    updated_at: timestamp,
-    state: {
-      health_state: health,
-      state_since: timestamp,
-      last_rtt_us: null,
-      current_loss_streak: 0,
-      flap_count_1h: 0,
-      last_sample_at: timestamp,
-      updated_at: timestamp,
-    },
-    loss_10m: null,
-    firing_incidents: 0,
-    highest_severity: null,
+    status,
   }
 }
 
@@ -66,7 +39,11 @@ describe('SiteGroupDiagram', () => {
       <SiteGroupDiagram
         sites={sites}
         groups={groups}
-        targets={[target(100, 'Core router', 'up'), target(101, 'Branch switch', 'down')]}
+        targets={[
+          target(100, 'Core router', 'up'),
+          target(101, 'Branch switch', 'down'),
+          target(102, 'Access switch', 'degraded'),
+        ]}
         memberships={memberships}
         selectedSiteId="1"
         onSiteChange={vi.fn()}
@@ -79,7 +56,39 @@ describe('SiteGroupDiagram', () => {
     expect(screen.getByText('Core router')).toBeInTheDocument()
     expect(screen.getByText('Up')).toBeInTheDocument()
     expect(screen.queryByText('Branch switch')).not.toBeInTheDocument()
+    expect(screen.getByText('Access switch')).toBeInTheDocument()
     expect(screen.getByText('1 up')).toBeInTheDocument()
+  })
+
+  it('switches to a nested tree view and exposes the active view accessibly', async () => {
+    const user = userEvent.setup()
+    render(
+      <SiteGroupDiagram
+        sites={sites}
+        groups={groups}
+        targets={[
+          target(100, 'Core router', 'up'),
+          target(101, 'Branch switch', 'down'),
+          target(102, 'Access switch', 'degraded'),
+        ]}
+        memberships={memberships}
+        selectedSiteId="1"
+        onSiteChange={vi.fn()}
+        targetsLoading={false}
+      />,
+    )
+
+    const diagramButton = screen.getByRole('button', { name: 'View - 01: Site Diagram' })
+    const treeButton = screen.getByRole('button', { name: 'View - 02: Tree View' })
+    expect(diagramButton).toHaveAttribute('aria-pressed', 'true')
+    await user.click(treeButton)
+
+    expect(treeButton).toHaveAttribute('aria-pressed', 'true')
+    expect(diagramButton).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('Access layer')).toBeInTheDocument()
+    expect(screen.getByText('Access switch')).toBeInTheDocument()
+    expect(screen.getByText('Degraded')).toBeInTheDocument()
+    expect(screen.queryByText('Branch switch')).not.toBeInTheDocument()
   })
 
   it('reports site selection changes', () => {
@@ -96,7 +105,7 @@ describe('SiteGroupDiagram', () => {
       />,
     )
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Select site for diagram' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Select site to view' }), {
       target: { value: '2' },
     })
 

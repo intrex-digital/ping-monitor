@@ -21,6 +21,8 @@ from app.main import create_app
 from app.models import AlertIncident, ProbeRollup1m, ProbeSample, TargetState
 from app.services.alert_config import AlertConfigService
 from app.services.alerts import AlertQueryService
+from app.services.hosts import HostService
+from app.services.inventory import InventoryService
 from app.services.targets import TargetService
 from tests.fakes import PASSWORD, FakeAuthenticator
 
@@ -38,7 +40,10 @@ async def api(
         target_service=TargetService(factory),
         alert_service=AlertQueryService(factory),
         alert_config_service=AlertConfigService(factory),
+        host_service=HostService(factory),
+        inventory_service=InventoryService(factory),
     )
+    app.state.session_factory = factory
     client = TestClient(app)
     client.post("/api/auth/login", json={"password": PASSWORD})
     try:
@@ -149,6 +154,92 @@ async def test_target_crud_state_series_samples_and_public_view(
     assert updated.json()["interval_ms"] == 7000
     assert updated.json()["port"] == 8443
     assert updated.json()["payload_bytes"] == 32
+
+
+async def test_public_snapshot_includes_a_sanitized_site_hierarchy(
+    api: tuple[TestClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    client, factory = api
+    suffix = uuid4().hex
+    site_name = f"public-test-site-{suffix}"
+    group_name = f"public-test-group-{suffix}"
+
+    try:
+        site_response = client.post("/api/inventory/sites", json={"name": site_name})
+        assert site_response.status_code == 201
+        site_id = site_response.json()["id"]
+
+        group_response = client.post("/api/inventory/groups", json={"name": group_name})
+        assert group_response.status_code == 201
+        group_id = group_response.json()["id"]
+
+        target_response = client.post("/api/targets", json=_target_input("10.99.255.254"))
+        assert target_response.status_code == 201
+        target_id = target_response.json()["id"]
+
+        membership_response = client.put(
+            f"/api/inventory/groups/{group_id}/targets",
+            json={"target_ids": [target_id]},
+        )
+        assert membership_response.status_code == 204
+        site_groups_response = client.put(
+            f"/api/inventory/sites/{site_id}/groups",
+            json={"group_ids": [group_id]},
+        )
+        assert site_groups_response.status_code == 204
+
+        now = datetime.now(UTC)
+        async with session_scope(factory) as session:
+            session.add(
+                TargetState(
+                    target_id=target_id,
+                    worker_id=1,
+                    health_state="degraded",
+                    state_since=now,
+                    current_loss_streak=1,
+                    flap_count_1h=0,
+                    last_sample_at=now,
+                )
+            )
+
+        response = client.get("/api/view")
+        assert response.status_code == 200
+        snapshot = response.json()
+
+        public_site = next(row for row in snapshot["sites"] if row["id"] == site_id)
+        assert public_site == {
+            "id": site_id,
+            "name": site_name,
+            "parent_site_id": None,
+        }
+        public_group = next(row for row in snapshot["groups"] if row["id"] == group_id)
+        assert public_group == {
+            "id": group_id,
+            "name": group_name,
+            "parent_group_id": None,
+            "site_id": site_id,
+        }
+        public_target = next(row for row in snapshot["targets"] if row["id"] == target_id)
+        assert public_target == {
+            "id": target_id,
+            "name": "api-target",
+            "status": "degraded",
+        }
+        assert snapshot["memberships"] == [{"target_id": target_id, "group_id": group_id}]
+        assert "10.99.255.254" not in response.text
+        assert "host_or_ip" not in public_target
+        assert "description" not in public_site
+        assert "description" not in public_group
+    finally:
+        async with session_scope(factory) as session:
+            await session.execute(
+                text("DELETE FROM device_groups WHERE name = :name"),
+                {"name": group_name},
+            )
+            await session.execute(
+                text("DELETE FROM sites WHERE name = :name"),
+                {"name": site_name},
+            )
 
 
 async def test_a_firing_incident_is_listed_and_target_delete_cleans_it(

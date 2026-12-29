@@ -138,6 +138,23 @@ describe('AdminTopBar', () => {
     expect(screen.getByRole('link', { name: 'Observability' })).toBeInTheDocument()
   })
 
+  it('offers network utilities as a separate destination from the site manager', async () => {
+    fetchMonitoringStatusMock.mockResolvedValue({
+      running: true,
+      state: 'running',
+      hosts: 1,
+      last_error: null,
+    })
+
+    renderTopBar()
+    await userEvent.click(screen.getByRole('button', { name: 'Tools & help' }))
+
+    expect(screen.getByRole('link', { name: 'Network utilities' })).toHaveAttribute(
+      'href',
+      '/network-utilities',
+    )
+  })
+
   it('closes the open group with Escape and keeps keyboard focus on its trigger', async () => {
     fetchMonitoringStatusMock.mockResolvedValue({
       running: true,

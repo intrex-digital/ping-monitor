@@ -23,7 +23,7 @@ Setup creates the private PostgreSQL 17 database, generates a self-signed TLS ce
 Enter the administrator username and password. If that account has two-factor authentication enabled, the next screen asks for its authenticator code; accounts without two-factor authentication go directly to the console. Sessions last 12 hours, and repeated failed sign-ins are rate-limited.
 
 The top navigation bar provides:
-- **Sections:** `Public`, `Console`, `Targets`, `Groups & sites`, `IP Address Management`, `Alerts`, `Reports`, `Logs`, `Observability`, `Docs`, `Settings`, and `Tools`
+- **Sections:** `Public`, `Console`, `Targets`, `Groups & sites`, `IP Address Management`, `Alerts`, `Reports`, `Logs`, `Observability`, `Docs`, `Settings`, `Tools`, and `Network utilities`
 - **Theme toggle:** Light / Dark mode
 - **Monitoring Service Toggle:** Live status badge (`Live` / `Service Off` / `Starting` / `Offline`) that lets you start or stop background monitoring without stopping the web UI.
 - **Sign out:** Ends the active session.
@@ -55,7 +55,8 @@ create a group and use **Manage** to add or remove target devices. Create a site
 dialog to assign groups. A group can be unassigned or belong to one site; selecting it for another
 site moves it. Use **Edit** to update names, descriptions, or a site's parent.
 
-Select a site to view its groups and their target devices in the diagram. Device status is refreshed from
+Select a site to view its groups and their target devices. Switch between **View - 01: Site Diagram**
+and **View - 02: Tree View**; the tree view shows nested groups. Device status is refreshed from
 monitoring data about every 10 seconds. Before deleting a site, remove or move its groups. Targets may
 be managed from more than one group.
 
@@ -149,13 +150,23 @@ validated; a failed refresh preserves the previous snapshot.
 
 This registry is reference data—not a list of organization-owned prefixes or complete RIR
 allocations—and its entries are not automatically added to Managed prefixes. IPAM never probes
-every address in a prefix and never materializes every address into the database. The legacy
-reservation panel in **Groups & sites** remains available for compatibility.
+every address in a prefix and never materializes every address into the database. Quick subnet
+calculations and legacy reservations are available on the separate **Network utilities** page.
 
-## Logs (`/logs`) & Public View (`/`)
+## Logs (`/logs`) & Public Status (`/`)
 
 - **Logs (`/logs`):** Lists outage history (`Open` / `Closed`) with Host and State filters, timestamps, and durations.
-- **Public View (`/` or `/view`):** Read-only status page requiring no login, showing host description, address, status, latency, loss, and duration.
+- **Public Status (`/` or `/view`):** Read-only status page requiring no login, showing host description, address, status, latency, loss, and duration. Select a site to view its groups and device states; switch between **View - 01: Site Diagram** and **View - 02: Tree View**.
+
+## Network utilities (`/network-utilities`)
+
+This page keeps quick operational utilities separate from **Groups & sites**, which is dedicated to
+site and group management:
+
+- **IPAM quick tools:** Calculate subnet ranges, inspect allocations, and import/export or manage legacy reservations. Use **IP Address Management** for managed prefixes and address inventory.
+- **Subnet discovery:** Run a bounded ICMP or TCP sweep, review responsive devices, and add discovered devices as targets.
+- **Wake-on-LAN:** Send a magic packet to a MAC address on an authorized subnet.
+- **Mail health:** Check SPF, DKIM, DMARC, and optional source-IP blocklists for a domain.
 
 ## Network Tools (`/tools`)
 

@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, status
 from fastapi.testclient import TestClient
 
 from app.main import API_PREFIX, create_app
-from tests.fakes import PASSWORD, FakeAuthenticator
+from tests.fakes import PASSWORD, EmptySessionFactory, FakeAuthenticator
 
 # Signing in is the way to get a session, and signing out with no session is harmless.
 PUBLIC_PATHS = {
@@ -505,7 +505,7 @@ def make_app() -> FastAPI:
     The host and import services are stubbed as well as history and settings: without that, the
     suite needed a running PostgreSQL even though the test is about the session guard.
     """
-    return create_app(
+    app = create_app(
         FakeAuthenticator(),
         history_service=StubHistory(),  # type: ignore[arg-type]
         settings_service=StubSettings(),  # type: ignore[arg-type]
@@ -529,6 +529,8 @@ def make_app() -> FastAPI:
         phase12_service=StubPhase12(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
+    app.state.session_factory = EmptySessionFactory()
+    return app
 
 
 def protected_operations() -> list[tuple[str, str]]:

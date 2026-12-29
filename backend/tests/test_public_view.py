@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.main import API_PREFIX, create_app
 from app.monitor.live import HostStatus
+from tests.fakes import EmptySessionFactory
 
 
 @dataclass
@@ -44,6 +45,7 @@ class Runner:
 
 def test_public_view_returns_only_status_fields() -> None:
     app = create_app(host_service=Hosts(), runner=Runner())  # type: ignore[arg-type]
+    app.state.session_factory = EmptySessionFactory()
     response = TestClient(app).get(f"{API_PREFIX}/view")
 
     assert response.status_code == 200
