@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { AppLayout } from '@/app/AppLayout'
-import { Button, Card, QueryErrors } from '@/components'
+import { Button, Card, Dialog, QueryErrors } from '@/components'
 import { useCreateTarget, useTargets } from '@/features/targets/useTargets'
-import type { TargetInput } from '@/types/target'
+import { SiteGroupDiagram } from '@/features/inventory/SiteGroupDiagram'
 import {
   calculateIpam,
   createReservation,
@@ -21,43 +21,21 @@ import {
 import type { IpamRange } from '@/services/phase6'
 
 import {
-  bulkCreateTargets,
-  bulkTargets,
   createGroup,
   createSite,
   deleteGroup,
   deleteSite,
-  downloadTargetExport,
   fetchGroups,
   fetchMemberships,
   fetchSites,
+  replaceGroupTargets,
+  replaceSiteGroups,
+  updateGroup,
+  updateSite,
 } from '@/services/inventory'
+import type { InventoryGroup, InventorySite } from '@/services/inventory'
 
 const INPUT = 'h-9 rounded-control border border-control-border bg-surface px-3 text-body'
-
-function isTargetInputArray(value: unknown): value is TargetInput[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (target: unknown) =>
-        typeof target === 'object' &&
-        target !== null &&
-        'name' in target &&
-        typeof target.name === 'string' &&
-        'host_or_ip' in target &&
-        typeof target.host_or_ip === 'string',
-    )
-  )
-}
-
-function saveDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
-}
 
 export function InventoryPage() {
   const queryClient = useQueryClient()
@@ -69,14 +47,23 @@ export function InventoryPage() {
     queryKey: ['inventory-memberships'],
     queryFn: fetchMemberships,
   })
-  const [selected, setSelected] = useState<number[]>([])
   const [groupName, setGroupName] = useState('')
   const [groupParent, setGroupParent] = useState('')
   const [siteName, setSiteName] = useState('')
   const [siteParent, setSiteParent] = useState('')
-  const [selectedGroup, setSelectedGroup] = useState('')
-  const [selectedSite, setSelectedSite] = useState('')
-  const [bulkJson, setBulkJson] = useState('')
+  const [diagramSiteId, setDiagramSiteId] = useState('')
+  const [editingGroup, setEditingGroup] = useState<InventoryGroup | null>(null)
+  const [editingSite, setEditingSite] = useState<InventorySite | null>(null)
+  const [managingGroup, setManagingGroup] = useState<InventoryGroup | null>(null)
+  const [managingSite, setManagingSite] = useState<InventorySite | null>(null)
+  const [groupEditName, setGroupEditName] = useState('')
+  const [groupEditParent, setGroupEditParent] = useState('')
+  const [groupEditDescription, setGroupEditDescription] = useState('')
+  const [siteEditName, setSiteEditName] = useState('')
+  const [siteEditParent, setSiteEditParent] = useState('')
+  const [siteEditDescription, setSiteEditDescription] = useState('')
+  const [managedTargetIds, setManagedTargetIds] = useState<number[]>([])
+  const [managedGroupIds, setManagedGroupIds] = useState<number[]>([])
   const [error, setError] = useState<string | null>(null)
   const [ipamCidr, setIpamCidr] = useState('192.168.1.0/24')
   const [ipamRange, setIpamRange] = useState<IpamRange | null>(null)
@@ -111,24 +98,59 @@ export function InventoryPage() {
   }
   const createGroupMutation = useMutation({ mutationFn: createGroup, ...mutationOptions })
   const createSiteMutation = useMutation({ mutationFn: createSite, ...mutationOptions })
-  const deleteGroupMutation = useMutation({ mutationFn: deleteGroup, ...mutationOptions })
-  const deleteSiteMutation = useMutation({ mutationFn: deleteSite, ...mutationOptions })
-  const bulkMutation = useMutation({
-    mutationFn: bulkTargets,
+  const updateGroupMutation = useMutation({
+    mutationFn: ({
+      id,
+      input,
+    }: {
+      id: number
+      input: { name: string; parent_group_id: number | null; description: string | null }
+    }) => updateGroup(id, input),
     ...mutationOptions,
-    onSuccess: (result) => {
+    onSuccess: () => {
       mutationOptions.onSuccess()
-      setSelected([])
-      setError(`${result.affected} target${result.affected === 1 ? '' : 's'} updated.`)
+      setEditingGroup(null)
     },
   })
-  const createBulkMutation = useMutation({
-    mutationFn: bulkCreateTargets,
+  const updateSiteMutation = useMutation({
+    mutationFn: ({
+      id,
+      input,
+    }: {
+      id: number
+      input: { name: string; parent_site_id: number | null; description: string | null }
+    }) => updateSite(id, input),
     ...mutationOptions,
-    onSuccess: (result) => {
+    onSuccess: () => {
       mutationOptions.onSuccess()
-      setBulkJson('')
-      setError(`${result.affected} targets created.`)
+      setEditingSite(null)
+    },
+  })
+  const deleteGroupMutation = useMutation({ mutationFn: deleteGroup, ...mutationOptions })
+  const deleteSiteMutation = useMutation({
+    mutationFn: deleteSite,
+    ...mutationOptions,
+    onSuccess: (_result, siteId) => {
+      mutationOptions.onSuccess()
+      setDiagramSiteId((current) => (current === String(siteId) ? '' : current))
+    },
+  })
+  const replaceGroupTargetsMutation = useMutation({
+    mutationFn: ({ id, target_ids }: { id: number; target_ids: number[] }) =>
+      replaceGroupTargets(id, target_ids),
+    ...mutationOptions,
+    onSuccess: () => {
+      mutationOptions.onSuccess()
+      setManagingGroup(null)
+    },
+  })
+  const replaceSiteGroupsMutation = useMutation({
+    mutationFn: ({ id, group_ids }: { id: number; group_ids: number[] }) =>
+      replaceSiteGroups(id, group_ids),
+    ...mutationOptions,
+    onSuccess: () => {
+      mutationOptions.onSuccess()
+      setManagingSite(null)
     },
   })
   const ipamMutation = useMutation({
@@ -184,28 +206,6 @@ export function InventoryPage() {
   })
 
   const targetRows = targets.data ?? []
-  const selectedSet = useMemo(() => new Set(selected), [selected])
-  const membershipsByTarget = useMemo(() => {
-    const names = new Map((groups.data ?? []).map((group) => [group.id, group.name]))
-    const result = new Map<number, string[]>()
-    for (const membership of memberships.data ?? []) {
-      const name = names.get(membership.group_id)
-      if (name !== undefined) {
-        result.set(membership.target_id, [...(result.get(membership.target_id) ?? []), name])
-      }
-    }
-    return result
-  }, [groups.data, memberships.data])
-
-  function toggleTarget(id: number) {
-    setSelected((previous) =>
-      previous.includes(id) ? previous.filter((value) => value !== id) : [...previous, id],
-    )
-  }
-
-  function runBulk(operation: 'pause' | 'resume' | 'delete') {
-    if (selected.length > 0) bulkMutation.mutate({ operation, target_ids: selected })
-  }
 
   return (
     <AppLayout>
@@ -213,11 +213,17 @@ export function InventoryPage() {
         <div>
           <h1 className="text-section-title">Groups and sites</h1>
           <p className="text-label text-muted">
-            Organize targets, apply bulk operations, and export the inventory.
+            Manage sites, groups and the monitored devices they contain.
           </p>
         </div>
         <QueryErrors
           items={[
+            {
+              resource: 'targets',
+              isError: targets.isError,
+              error: targets.error,
+              onRetry: () => void targets.refetch(),
+            },
             {
               resource: 'device groups',
               isError: groups.isError,
@@ -293,7 +299,7 @@ export function InventoryPage() {
               {(groups.data ?? []).map((group) => (
                 <li
                   key={group.id}
-                  className="flex items-center justify-between gap-2 py-2 text-body"
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-body"
                 >
                   <span>
                     {group.name}
@@ -303,10 +309,52 @@ export function InventoryPage() {
                         {groups.data?.find((parent) => parent.id === group.parent_group_id)?.name}
                       </span>
                     ) : null}
+                    {group.site_id !== null ? (
+                      <span className="ml-2 text-label text-muted">
+                        · {sites.data?.find((site) => site.id === group.site_id)?.name ?? 'Site'}
+                      </span>
+                    ) : null}
                   </span>
-                  <Button variant="secondary" onClick={() => deleteGroupMutation.mutate(group.id)}>
-                    Delete
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setEditingGroup(group)
+                        setGroupEditName(group.name)
+                        setGroupEditParent(
+                          group.parent_group_id === null ? '' : String(group.parent_group_id),
+                        )
+                        setGroupEditDescription(group.description ?? '')
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={
+                        targets.isPending ||
+                        targets.isError ||
+                        memberships.isPending ||
+                        memberships.isError
+                      }
+                      onClick={() => {
+                        setManagingGroup(group)
+                        setManagedTargetIds(
+                          (memberships.data ?? [])
+                            .filter((membership) => membership.group_id === group.id)
+                            .map((membership) => membership.target_id),
+                        )
+                      }}
+                    >
+                      Manage
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      onClick={() => deleteGroupMutation.mutate(group.id)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -354,7 +402,7 @@ export function InventoryPage() {
               {(sites.data ?? []).map((site) => (
                 <li
                   key={site.id}
-                  className="flex items-center justify-between gap-2 py-2 text-body"
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-body"
                 >
                   <span>
                     {site.name}
@@ -364,140 +412,58 @@ export function InventoryPage() {
                         {sites.data?.find((parent) => parent.id === site.parent_site_id)?.name}
                       </span>
                     ) : null}
+                    <span className="ml-2 text-label text-muted">
+                      · {(groups.data ?? []).filter((group) => group.site_id === site.id).length}{' '}
+                      groups
+                    </span>
                   </span>
-                  <Button variant="secondary" onClick={() => deleteSiteMutation.mutate(site.id)}>
-                    Delete
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setEditingSite(site)
+                        setSiteEditName(site.name)
+                        setSiteEditParent(
+                          site.parent_site_id === null ? '' : String(site.parent_site_id),
+                        )
+                        setSiteEditDescription(site.description ?? '')
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={groups.isPending || groups.isError}
+                      onClick={() => {
+                        setManagingSite(site)
+                        setManagedGroupIds(
+                          (groups.data ?? [])
+                            .filter((group) => group.site_id === site.id)
+                            .map((group) => group.id),
+                        )
+                      }}
+                    >
+                      Manage
+                    </Button>
+                    <Button variant="secondary" onClick={() => deleteSiteMutation.mutate(site.id)}>
+                      Delete
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
           </Card>
         </div>
 
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-subsection-title">Bulk target actions</h2>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                disabled={!selected.length}
-                onClick={() => runBulk('pause')}
-              >
-                Pause
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={!selected.length}
-                onClick={() => runBulk('resume')}
-              >
-                Resume
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={!selected.length || !selectedGroup}
-                onClick={() =>
-                  bulkMutation.mutate({
-                    operation: 'add_group',
-                    target_ids: selected,
-                    group_id: Number(selectedGroup),
-                  })
-                }
-              >
-                Add to group
-              </Button>
-              <select
-                className={INPUT}
-                value={selectedGroup}
-                onChange={(event) => setSelectedGroup(event.target.value)}
-                aria-label="Bulk group"
-              >
-                <option value="">Choose group</option>
-                {(groups.data ?? []).map((group) => (
-                  <option key={group.id} value={group.id}>
-                    {group.name}
-                  </option>
-                ))}
-              </select>
-              <Button
-                variant="secondary"
-                disabled={!selected.length}
-                onClick={() =>
-                  bulkMutation.mutate({
-                    operation: 'assign_site',
-                    target_ids: selected,
-                    site_id: selectedSite ? Number(selectedSite) : null,
-                  })
-                }
-              >
-                Assign site
-              </Button>
-              <select
-                className={INPUT}
-                value={selectedSite}
-                onChange={(event) => setSelectedSite(event.target.value)}
-                aria-label="Bulk site"
-              >
-                <option value="">No site</option>
-                {(sites.data ?? []).map((site) => (
-                  <option key={site.id} value={site.id}>
-                    {site.name}
-                  </option>
-                ))}
-              </select>
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  void downloadTargetExport()
-                    .then((blob) => saveDownload(blob, 'pingmonitor-targets.csv'))
-                    .catch((cause: Error) => setError(cause.message))
-                }
-              >
-                Export CSV
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={!selected.length}
-                onClick={() => {
-                  if (window.confirm(`Delete ${selected.length} selected targets?`))
-                    runBulk('delete')
-                }}
-              >
-                Delete
-              </Button>
-            </div>
-          </div>
-          <label className="mt-4 block text-label font-medium" htmlFor="bulk-target-json">
-            Bulk create targets (JSON array)
-          </label>
-          <div className="mt-1 flex flex-wrap gap-2">
-            <textarea
-              id="bulk-target-json"
-              className="min-h-20 min-w-64 flex-1 rounded-control border border-control-border bg-surface p-2 font-mono text-label"
-              value={bulkJson}
-              onChange={(event) => setBulkJson(event.target.value)}
-              placeholder={'[{"name":"Core router","host_or_ip":"192.0.2.1"}]'}
-            />
-            <Button
-              variant="secondary"
-              disabled={!bulkJson.trim() || createBulkMutation.isPending}
-              onClick={() => {
-                try {
-                  const value: unknown = JSON.parse(bulkJson)
-                  if (!isTargetInputArray(value)) {
-                    throw new Error(
-                      'Enter a JSON array with a name and host_or_ip for each target.',
-                    )
-                  }
-                  createBulkMutation.mutate(value)
-                } catch (cause) {
-                  setError(cause instanceof Error ? cause.message : 'The JSON is invalid.')
-                }
-              }}
-            >
-              Create targets
-            </Button>
-          </div>
-        </Card>
+        <SiteGroupDiagram
+          sites={sites.data ?? []}
+          groups={groups.data ?? []}
+          targets={targetRows}
+          memberships={memberships.data ?? []}
+          selectedSiteId={diagramSiteId}
+          onSiteChange={setDiagramSiteId}
+          targetsLoading={targets.isPending}
+        />
 
         <div className="grid gap-3 lg:grid-cols-2">
           <Card>
@@ -782,55 +748,335 @@ export function InventoryPage() {
           ) : null}
         </Card>
 
-        <Card className="overflow-x-auto">
-          <h2 className="mb-2 text-subsection-title">Targets ({targetRows.length})</h2>
-          {targets.isError ? (
-            <p className="text-body text-status-down">Could not load targets.</p>
-          ) : null}
-          <table className="w-full min-w-[600px] text-body">
-            <thead>
-              <tr className="border-b border-border text-left text-label text-muted">
-                <th className="p-2">
-                  <input
-                    type="checkbox"
-                    aria-label="Select all targets"
-                    checked={targetRows.length > 0 && selected.length === targetRows.length}
-                    onChange={(event) =>
-                      setSelected(event.target.checked ? targetRows.map((row) => row.id) : [])
-                    }
-                  />
-                </th>
-                <th className="p-2">Target</th>
-                <th className="p-2">Site</th>
-                <th className="p-2">Groups</th>
-                <th className="p-2">State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {targetRows.map((target) => (
-                <tr key={target.id} className="border-b border-border last:border-0">
-                  <td className="p-2">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${target.name}`}
-                      checked={selectedSet.has(target.id)}
-                      onChange={() => toggleTarget(target.id)}
-                    />
-                  </td>
-                  <td className="p-2">
-                    {target.name}
-                    <span className="ml-2 text-label text-muted">{target.host_or_ip}</span>
-                  </td>
-                  <td className="p-2">{target.site ?? '—'}</td>
-                  <td className="p-2">{membershipsByTarget.get(target.id)?.join(', ') || '—'}</td>
-                  <td className="p-2">
-                    {target.enabled ? (target.state?.health_state ?? 'unknown') : 'paused'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
+        <Dialog
+          open={editingGroup !== null}
+          title={`Edit group${editingGroup ? `: ${editingGroup.name}` : ''}`}
+          onClose={() => setEditingGroup(null)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setEditingGroup(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="edit-group-form"
+                isLoading={updateGroupMutation.isPending}
+              >
+                Save group
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="edit-group-form"
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!editingGroup) return
+              updateGroupMutation.mutate({
+                id: editingGroup.id,
+                input: {
+                  name: groupEditName,
+                  parent_group_id: groupEditParent ? Number(groupEditParent) : null,
+                  description: groupEditDescription || null,
+                },
+              })
+            }}
+          >
+            {updateGroupMutation.error ? (
+              <p role="alert" className="text-label text-status-down">
+                {updateGroupMutation.error.message}
+              </p>
+            ) : null}
+            <label className="flex flex-col gap-1 text-label font-medium">
+              Group name
+              <input
+                className={INPUT}
+                value={groupEditName}
+                onChange={(event) => setGroupEditName(event.target.value)}
+                required
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-label font-medium">
+              Parent group
+              <select
+                className={INPUT}
+                value={groupEditParent}
+                onChange={(event) => setGroupEditParent(event.target.value)}
+              >
+                <option value="">Top-level group</option>
+                {(groups.data ?? [])
+                  .filter((group) => group.id !== editingGroup?.id)
+                  .map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-label font-medium">
+              Description
+              <textarea
+                className="min-h-20 rounded-control border border-control-border bg-surface p-2 text-body"
+                value={groupEditDescription}
+                onChange={(event) => setGroupEditDescription(event.target.value)}
+              />
+            </label>
+          </form>
+        </Dialog>
+
+        <Dialog
+          open={editingSite !== null}
+          title={`Edit site${editingSite ? `: ${editingSite.name}` : ''}`}
+          onClose={() => setEditingSite(null)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setEditingSite(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" form="edit-site-form" isLoading={updateSiteMutation.isPending}>
+                Save site
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="edit-site-form"
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!editingSite) return
+              updateSiteMutation.mutate({
+                id: editingSite.id,
+                input: {
+                  name: siteEditName,
+                  parent_site_id: siteEditParent ? Number(siteEditParent) : null,
+                  description: siteEditDescription || null,
+                },
+              })
+            }}
+          >
+            {updateSiteMutation.error ? (
+              <p role="alert" className="text-label text-status-down">
+                {updateSiteMutation.error.message}
+              </p>
+            ) : null}
+            <label className="flex flex-col gap-1 text-label font-medium">
+              Site name
+              <input
+                className={INPUT}
+                value={siteEditName}
+                onChange={(event) => setSiteEditName(event.target.value)}
+                required
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-label font-medium">
+              Parent site
+              <select
+                className={INPUT}
+                value={siteEditParent}
+                onChange={(event) => setSiteEditParent(event.target.value)}
+              >
+                <option value="">Top-level site</option>
+                {(sites.data ?? [])
+                  .filter((site) => site.id !== editingSite?.id)
+                  .map((site) => (
+                    <option key={site.id} value={site.id}>
+                      {site.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-label font-medium">
+              Description
+              <textarea
+                className="min-h-20 rounded-control border border-control-border bg-surface p-2 text-body"
+                value={siteEditDescription}
+                onChange={(event) => setSiteEditDescription(event.target.value)}
+              />
+            </label>
+          </form>
+        </Dialog>
+
+        <Dialog
+          open={managingGroup !== null}
+          title={`Manage devices${managingGroup ? `: ${managingGroup.name}` : ''}`}
+          onClose={() => setManagingGroup(null)}
+          size="lg"
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setManagingGroup(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="manage-group-form"
+                isLoading={replaceGroupTargetsMutation.isPending}
+                disabled={
+                  managedTargetIds.length > 500 ||
+                  targets.isPending ||
+                  targets.isError ||
+                  memberships.isPending ||
+                  memberships.isError
+                }
+              >
+                Save devices
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="manage-group-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!managingGroup) return
+              replaceGroupTargetsMutation.mutate({
+                id: managingGroup.id,
+                target_ids: managedTargetIds,
+              })
+            }}
+          >
+            <p className="mb-3 text-label text-muted">
+              Select targets for this group. {managedTargetIds.length} selected (up to 500 per
+              save).
+            </p>
+            {managedTargetIds.length > 500 ? (
+              <p role="alert" className="mb-3 text-label text-status-down">
+                Remove at least {managedTargetIds.length - 500} selection(s) to save.
+              </p>
+            ) : null}
+            {replaceGroupTargetsMutation.error ? (
+              <p role="alert" className="mb-3 text-label text-status-down">
+                {replaceGroupTargetsMutation.error.message}
+              </p>
+            ) : null}
+            {targets.isError || memberships.isError ? (
+              <p role="alert" className="mb-3 text-label text-status-down">
+                The device list or group assignments could not be loaded. Retry the failed query
+                before saving.
+              </p>
+            ) : null}
+            {targetRows.length ? (
+              <ul className="max-h-[55vh] divide-y divide-border overflow-y-auto rounded-control border border-border">
+                {targetRows.map((target) => (
+                  <li key={target.id} className="px-3 py-2">
+                    <label className="flex cursor-pointer items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={managedTargetIds.includes(target.id)}
+                        onChange={() =>
+                          setManagedTargetIds((current) =>
+                            current.includes(target.id)
+                              ? current.filter((id) => id !== target.id)
+                              : [...current, target.id],
+                          )
+                        }
+                      />
+                      <span className="min-w-0">
+                        <span className="block truncate text-body">{target.name}</span>
+                        <span className="font-mono text-label text-muted">{target.host_or_ip}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-control border border-border p-4 text-body text-muted">
+                Add devices to Targets first, then manage this group.
+              </p>
+            )}
+          </form>
+        </Dialog>
+
+        <Dialog
+          open={managingSite !== null}
+          title={`Manage groups${managingSite ? `: ${managingSite.name}` : ''}`}
+          onClose={() => setManagingSite(null)}
+          size="lg"
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setManagingSite(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="manage-site-form"
+                isLoading={replaceSiteGroupsMutation.isPending}
+                disabled={managedGroupIds.length > 500 || groups.isPending || groups.isError}
+              >
+                Save groups
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="manage-site-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!managingSite) return
+              replaceSiteGroupsMutation.mutate({
+                id: managingSite.id,
+                group_ids: managedGroupIds,
+              })
+            }}
+          >
+            <p className="mb-3 text-label text-muted">
+              A group belongs to one site. Selecting a group assigned elsewhere moves it here.
+              Select up to 500 groups.
+            </p>
+            {managedGroupIds.length > 500 ? (
+              <p role="alert" className="mb-3 text-label text-status-down">
+                Remove at least {managedGroupIds.length - 500} selection(s) to save.
+              </p>
+            ) : null}
+            {replaceSiteGroupsMutation.error ? (
+              <p role="alert" className="mb-3 text-label text-status-down">
+                {replaceSiteGroupsMutation.error.message}
+              </p>
+            ) : null}
+            {groups.isError ? (
+              <p role="alert" className="mb-3 text-label text-status-down">
+                The group list could not be loaded. Retry the failed query before saving.
+              </p>
+            ) : null}
+            {groups.data?.length ? (
+              <ul className="max-h-[55vh] divide-y divide-border overflow-y-auto rounded-control border border-border">
+                {groups.data.map((group) => {
+                  const currentSite = sites.data?.find((site) => site.id === group.site_id)
+                  return (
+                    <li key={group.id} className="px-3 py-2">
+                      <label className="flex cursor-pointer items-center justify-between gap-3">
+                        <span className="flex min-w-0 items-center gap-3">
+                          <input
+                            type="checkbox"
+                            checked={managedGroupIds.includes(group.id)}
+                            onChange={() =>
+                              setManagedGroupIds((current) =>
+                                current.includes(group.id)
+                                  ? current.filter((id) => id !== group.id)
+                                  : [...current, group.id],
+                              )
+                            }
+                          />
+                          <span className="truncate text-body">{group.name}</span>
+                        </span>
+                        {currentSite && currentSite.id !== managingSite?.id ? (
+                          <span className="shrink-0 text-label text-muted">
+                            Currently in {currentSite.name}
+                          </span>
+                        ) : null}
+                      </label>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : (
+              <p className="rounded-control border border-border p-4 text-body text-muted">
+                Create a device group first, then manage its site.
+              </p>
+            )}
+          </form>
+        </Dialog>
       </div>
     </AppLayout>
   )

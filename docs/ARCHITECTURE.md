@@ -243,10 +243,13 @@ in the design document.
 The version 2 API also includes target, inventory, IPAM, report, alert, observability, configuration,
 topology, automation and hardening routes. Service failures and expiry warnings create shared alert
 incidents and notification-outbox entries. `/api/hosts` remains a compatibility surface. Path
-diagnostics use `/api/diagnostics/*` and persisted target trace history. Inventory site hierarchy
-scopes ORM-backed reads and writes for operators and viewers: assigned sites include descendants,
-resources without a site remain visible, and no assignments means unrestricted access. Administrators
-are unrestricted. See `PROBE-TELEMETRY-AND-ALERTING.md` and `PATH-DIAGNOSTICS.md`.
+diagnostics use `/api/diagnostics/*` and persisted target trace history. Inventory groups belong to
+one site and can contain multiple targets; site/group and group/target membership is managed through
+transactional replacement endpoints. The site diagram combines these relationships with current target
+status. Inventory site hierarchy scopes ORM-backed reads and writes for operators and viewers: assigned
+sites include descendants, resources without a site remain visible, and no assignments means
+unrestricted access. Administrators are unrestricted. See `PROBE-TELEMETRY-AND-ALERTING.md` and
+`PATH-DIAGNOSTICS.md`.
 
 ## HTTP edge
 

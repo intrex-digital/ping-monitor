@@ -11,8 +11,10 @@ from app.models import DeviceGroup, Site, TargetGroupMembership
 from app.schemas.inventory import (
     GroupMembershipRead,
     GroupRead,
+    GroupTargetsUpdate,
     GroupUpdate,
     GroupWrite,
+    SiteGroupsUpdate,
     SiteRead,
     SiteUpdate,
     SiteWrite,
@@ -77,6 +79,19 @@ async def update_group(
         raise _problem(error) from error
 
 
+@router.put("/groups/{group_id}/targets", status_code=status.HTTP_204_NO_CONTENT)
+async def replace_group_targets(
+    group_id: int,
+    payload: GroupTargetsUpdate,
+    service: InventoryService = Depends(get_inventory_service),
+) -> Response:
+    try:
+        await service.replace_group_targets(group_id, payload.target_ids)
+    except InventoryError as error:
+        raise _problem(error) from error
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.delete("/groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_group(
     group_id: int,
@@ -117,6 +132,19 @@ async def update_site(
         return await service.update_site(site_id, payload)
     except InventoryError as error:
         raise _problem(error) from error
+
+
+@router.put("/sites/{site_id}/groups", status_code=status.HTTP_204_NO_CONTENT)
+async def replace_site_groups(
+    site_id: int,
+    payload: SiteGroupsUpdate,
+    service: InventoryService = Depends(get_inventory_service),
+) -> Response:
+    try:
+        await service.replace_site_groups(site_id, payload.group_ids)
+    except InventoryError as error:
+        raise _problem(error) from error
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("/sites/{site_id}", status_code=status.HTTP_204_NO_CONTENT)

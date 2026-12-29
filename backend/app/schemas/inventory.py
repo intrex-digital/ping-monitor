@@ -64,7 +64,32 @@ class GroupRead(BaseModel):
     id: int
     name: str
     parent_group_id: int | None
+    site_id: int | None
     description: str | None
+
+
+class GroupTargetsUpdate(BaseModel):
+    target_ids: list[int] = Field(default_factory=list, max_length=500)
+
+    @model_validator(mode="after")
+    def _validate_target_ids(self) -> GroupTargetsUpdate:
+        if any(target_id < 1 for target_id in self.target_ids):
+            raise ValueError("Target IDs must be positive")
+        if len(self.target_ids) != len(set(self.target_ids)):
+            raise ValueError("Target IDs must be unique")
+        return self
+
+
+class SiteGroupsUpdate(BaseModel):
+    group_ids: list[int] = Field(default_factory=list, max_length=500)
+
+    @model_validator(mode="after")
+    def _validate_group_ids(self) -> SiteGroupsUpdate:
+        if any(group_id < 1 for group_id in self.group_ids):
+            raise ValueError("Group IDs must be positive")
+        if len(self.group_ids) != len(set(self.group_ids)):
+            raise ValueError("Group IDs must be unique")
+        return self
 
 
 class GroupMembershipRead(BaseModel):
@@ -138,8 +163,10 @@ __all__ = [
     "BulkTargetsRead",
     "BulkTargetsWrite",
     "GroupRead",
+    "GroupTargetsUpdate",
     "GroupUpdate",
     "GroupWrite",
+    "SiteGroupsUpdate",
     "SiteRead",
     "SiteUpdate",
     "SiteWrite",

@@ -11,7 +11,7 @@ from app.core.site_access import (
     reset_site_access,
     set_site_access,
 )
-from app.models import Host, ServiceCheck, Site, Target
+from app.models import DeviceGroup, Host, ServiceCheck, Site, Target, TargetGroupMembership
 
 
 def test_site_scope_includes_descendants_and_stops_at_other_roots() -> None:
@@ -49,6 +49,16 @@ def test_orm_scope_filters_sites_targets_hosts_and_related_rows() -> None:
             )
         )
         connection.execute(
+            text(
+                "CREATE TABLE device_groups (id INTEGER PRIMARY KEY, name TEXT, "
+                "parent_group_id INTEGER, site_id INTEGER, description TEXT, "
+                "created_at DATETIME, updated_at DATETIME)"
+            )
+        )
+        connection.execute(
+            text("CREATE TABLE target_group_memberships (target_id INTEGER, group_id INTEGER)")
+        )
+        connection.execute(
             text("CREATE TABLE service_checks (id INTEGER PRIMARY KEY, target_id INTEGER)")
         )
         connection.execute(
@@ -72,6 +82,21 @@ def test_orm_scope_filters_sites_targets_hosts_and_related_rows() -> None:
         )
         connection.execute(
             text(
+                "INSERT INTO device_groups (id, name, site_id) VALUES "
+                "(30, 'allowed site group', 1), "
+                "(31, 'other site group', 3), "
+                "(32, 'unassigned group', NULL), "
+                "(33, 'group with hidden targets', NULL)"
+            )
+        )
+        connection.execute(
+            text("INSERT INTO target_group_memberships (target_id, group_id) VALUES (11, 33)")
+        )
+        connection.execute(
+            text("INSERT INTO target_group_memberships (target_id, group_id) VALUES (11, 30)")
+        )
+        connection.execute(
+            text(
                 "INSERT INTO service_checks (id, target_id) VALUES (100, 10), (101, 11), (102, 12)"
             )
         )
@@ -82,6 +107,11 @@ def test_orm_scope_filters_sites_targets_hosts_and_related_rows() -> None:
             assert session.scalars(select(Site.id).order_by(Site.id)).all() == [1, 2]
             assert session.scalars(select(Target.id).order_by(Target.id)).all() == [10, 12]
             assert session.scalars(select(Host.id).order_by(Host.id)).all() == [20, 22]
+            assert session.scalars(select(DeviceGroup.id).order_by(DeviceGroup.id)).all() == [
+                30,
+                32,
+            ]
+            assert session.scalars(select(TargetGroupMembership.group_id)).all() == []
             assert session.scalars(select(ServiceCheck.id).order_by(ServiceCheck.id)).all() == [
                 100,
                 102,

@@ -2,6 +2,16 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.11] - 2026-12-30
+
+### Added
+- Add group and site management workflows for assigning targets to groups and groups to sites.
+- Add a site hierarchy diagram showing group membership and current monitored device status.
+
+### Improved
+- Make group and site editing and membership management available directly from the inventory page.
+- Store the one-site-per-group relationship in the database and enforce site-scoped access.
+
 ## [2.0.10] - 2026-12-30
 
 ### Fixed

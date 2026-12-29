@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -70,9 +70,10 @@ class InventoryService:
 
     async def create_group(self, payload: GroupWrite) -> DeviceGroup:
         async with session_scope(self._session_factory) as session:
-            if payload.parent_group_id is not None and await session.get(
-                DeviceGroup, payload.parent_group_id
-            ) is None:
+            if (
+                payload.parent_group_id is not None
+                and await session.get(DeviceGroup, payload.parent_group_id) is None
+            ):
                 raise InventoryNotFoundError("parent group does not exist")
             row = DeviceGroup(**payload.model_dump())
             session.add(row)
@@ -95,9 +96,7 @@ class InventoryService:
                     raise InventoryNotFoundError("parent group does not exist")
                 parents = dict(
                     (
-                        await session.execute(
-                            select(DeviceGroup.id, DeviceGroup.parent_group_id)
-                        )
+                        await session.execute(select(DeviceGroup.id, DeviceGroup.parent_group_id))
                     ).all()
                 )
                 if row.id in ancestors(parent.id, parents):
@@ -113,6 +112,30 @@ class InventoryService:
             await session.refresh(row)
             return row
 
+    async def replace_group_targets(self, group_id: int, target_ids: list[int]) -> None:
+        async with session_scope(self._session_factory) as session:
+            group = await session.get(DeviceGroup, group_id)
+            if group is None:
+                raise InventoryNotFoundError("group does not exist")
+            targets = (
+                list(
+                    (
+                        await session.execute(select(Target.id).where(Target.id.in_(target_ids)))
+                    ).scalars()
+                )
+                if target_ids
+                else []
+            )
+            if len(targets) != len(target_ids):
+                raise InventoryNotFoundError("one or more targets do not exist")
+            await session.execute(
+                delete(TargetGroupMembership).where(TargetGroupMembership.group_id == group_id)
+            )
+            session.add_all(
+                TargetGroupMembership(target_id=target_id, group_id=group_id)
+                for target_id in target_ids
+            )
+
     async def delete_group(self, group_id: int) -> None:
         async with session_scope(self._session_factory) as session:
             row = await session.get(DeviceGroup, group_id)
@@ -124,9 +147,9 @@ class InventoryService:
                 .where(TargetGroupMembership.group_id == group_id)
             )
             child_count = await session.scalar(
-                select(func.count()).select_from(DeviceGroup).where(
-                    DeviceGroup.parent_group_id == group_id
-                )
+                select(func.count())
+                .select_from(DeviceGroup)
+                .where(DeviceGroup.parent_group_id == group_id)
             )
             rule_count = await session.scalar(
                 select(func.count()).select_from(AlertRule).where(AlertRule.group_id == group_id)
@@ -156,9 +179,10 @@ class InventoryService:
 
     async def create_site(self, payload: SiteWrite) -> Site:
         async with session_scope(self._session_factory) as session:
-            if payload.parent_site_id is not None and await session.get(
-                Site, payload.parent_site_id
-            ) is None:
+            if (
+                payload.parent_site_id is not None
+                and await session.get(Site, payload.parent_site_id) is None
+            ):
                 raise InventoryNotFoundError("parent site does not exist")
             row = Site(**payload.model_dump())
             session.add(row)
@@ -199,6 +223,41 @@ class InventoryService:
             await session.refresh(row)
             return row
 
+    async def replace_site_groups(self, site_id: int, group_ids: list[int]) -> None:
+        async with session_scope(self._session_factory) as session:
+            site = await session.get(Site, site_id)
+            if site is None:
+                raise InventoryNotFoundError("site does not exist")
+            groups = (
+                list(
+                    (
+                        await session.execute(
+                            select(DeviceGroup).where(DeviceGroup.id.in_(group_ids))
+                        )
+                    ).scalars()
+                )
+                if group_ids
+                else []
+            )
+            if len(groups) != len(group_ids):
+                raise InventoryNotFoundError("one or more groups do not exist")
+
+            selected_ids = set(group_ids)
+            now = datetime.now(UTC)
+            currently_assigned = list(
+                (
+                    await session.execute(select(DeviceGroup).where(DeviceGroup.site_id == site_id))
+                ).scalars()
+            )
+            for group in currently_assigned:
+                if group.id not in selected_ids:
+                    group.site_id = None
+                    group.updated_at = now
+            for group in groups:
+                if group.site_id != site_id:
+                    group.site_id = site_id
+                    group.updated_at = now
+
     async def delete_site(self, site_id: int) -> None:
         async with session_scope(self._session_factory) as session:
             row = await session.get(Site, site_id)
@@ -209,6 +268,11 @@ class InventoryService:
             )
             child_count = await session.scalar(
                 select(func.count()).select_from(Site).where(Site.parent_site_id == site_id)
+            )
+            group_count = await session.scalar(
+                select(func.count())
+                .select_from(DeviceGroup.__table__)
+                .where(DeviceGroup.__table__.c.site_id == site_id)
             )
             rule_count = await session.scalar(
                 select(func.count()).select_from(AlertRule).where(AlertRule.site_id == site_id)
@@ -223,10 +287,17 @@ class InventoryService:
                 .select_from(ReportSchedule)
                 .where(ReportSchedule.scope_type == "site", ReportSchedule.scope_id == site_id)
             )
-            if target_count or child_count or rule_count or window_count or schedule_count:
+            if (
+                target_count
+                or child_count
+                or group_count
+                or rule_count
+                or window_count
+                or schedule_count
+            ):
                 raise InventoryConflictError(
-                    "Move targets and remove child sites, rules, maintenance windows "
-                    "and report schedules first"
+                    "Move targets and groups and remove child sites, rules, maintenance "
+                    "windows and report schedules first"
                 )
             await session.delete(row)
 

@@ -5,6 +5,7 @@ export interface InventoryGroup {
   id: number
   name: string
   parent_group_id: number | null
+  site_id: number | null
   description: string | null
 }
 
@@ -50,6 +51,23 @@ export function createGroup(input: {
   return request('/api/inventory/groups', { method: 'POST', body: JSON.stringify(input) })
 }
 
+export function updateGroup(
+  id: number,
+  input: { name: string; parent_group_id: number | null; description: string | null },
+): Promise<InventoryGroup> {
+  return request(`/api/inventory/groups/${String(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+export function replaceGroupTargets(id: number, target_ids: number[]): Promise<void> {
+  return request(`/api/inventory/groups/${String(id)}/targets`, {
+    method: 'PUT',
+    body: JSON.stringify({ target_ids }),
+  })
+}
+
 export function deleteGroup(id: number): Promise<void> {
   return request(`/api/inventory/groups/${String(id)}`, { method: 'DELETE' })
 }
@@ -59,6 +77,23 @@ export function createSite(input: {
   parent_site_id: number | null
 }): Promise<InventorySite> {
   return request('/api/inventory/sites', { method: 'POST', body: JSON.stringify(input) })
+}
+
+export function updateSite(
+  id: number,
+  input: { name: string; parent_site_id: number | null; description: string | null },
+): Promise<InventorySite> {
+  return request(`/api/inventory/sites/${String(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+export function replaceSiteGroups(id: number, group_ids: number[]): Promise<void> {
+  return request(`/api/inventory/sites/${String(id)}/groups`, {
+    method: 'PUT',
+    body: JSON.stringify({ group_ids }),
+  })
 }
 
 export function deleteSite(id: number): Promise<void> {

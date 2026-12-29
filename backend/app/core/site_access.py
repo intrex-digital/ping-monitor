@@ -142,9 +142,17 @@ def _visible_prefix_ids(site_ids: frozenset[int]) -> Any:
     )
 
 
-def _visible_group_ids(target_ids: Any) -> Any:
+def _visible_group_ids(target_ids: Any, site_ids: frozenset[int]) -> Any:
     membership = TargetGroupMembership.__table__
-    return select(membership.c.group_id).where(membership.c.target_id.in_(target_ids))
+    group = DeviceGroup.__table__
+    return (
+        select(membership.c.group_id)
+        .join(group, group.c.id == membership.c.group_id)
+        .where(
+            membership.c.target_id.in_(target_ids),
+            or_(group.c.site_id.is_(None), group.c.site_id.in_(site_ids)),
+        )
+    )
 
 
 def _visible_report_schedule_ids(site_ids: frozenset[int], target_ids: Any, group_ids: Any) -> Any:
@@ -169,7 +177,7 @@ def _add_scope_criteria(state: ORMExecuteState) -> None:
     host_ids = _visible_host_ids(site_ids)
     all_host_ids = _all_linked_host_ids()
     prefix_ids = _visible_prefix_ids(site_ids)
-    group_ids = _visible_group_ids(target_ids)
+    group_ids = _visible_group_ids(target_ids, site_ids)
     all_group_ids = select(TargetGroupMembership.__table__.c.group_id)
     options: list[Any] = []
 
@@ -200,9 +208,13 @@ def _add_scope_criteria(state: ORMExecuteState) -> None:
             options.append(
                 with_loader_criteria(
                     DeviceGroup,
-                    or_(
-                        DeviceGroup.id.notin_(all_group_ids),
-                        DeviceGroup.id.in_(group_ids),
+                    and_(
+                        or_(DeviceGroup.site_id.is_(None), DeviceGroup.site_id.in_(site_ids)),
+                        or_(
+                            DeviceGroup.site_id.in_(site_ids),
+                            DeviceGroup.id.notin_(all_group_ids),
+                            DeviceGroup.id.in_(group_ids),
+                        ),
                     ),
                     include_aliases=True,
                 )

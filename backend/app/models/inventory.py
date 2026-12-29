@@ -55,6 +55,7 @@ class DeviceGroup(Base):
         CheckConstraint("parent_group_id IS NULL OR parent_group_id <> id", name="parent"),
         UniqueConstraint("name", name="uq_device_groups_name"),
         Index("ix_device_groups_parent", "parent_group_id"),
+        Index("ix_device_groups_site_id", "site_id"),
         PrimaryKeyConstraint("id"),
     )
 
@@ -62,6 +63,9 @@ class DeviceGroup(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     parent_group_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("device_groups.id", ondelete="RESTRICT")
+    )
+    site_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("sites.id", ondelete="RESTRICT")
     )
     description: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(

@@ -48,6 +48,17 @@ The Console is the primary 1.x operator dashboard backed by the `hosts` table an
 
 **Alerts (`/alerts`)** lists deduplicated `AlertIncident` records with `State` (`Firing`, `Resolved`, `All`), `Severity` (`Critical`, `Warning`), suppression status, and an **Acknowledge** action that pauses automatic escalation.
 
+## Groups & sites
+
+Add devices to **Targets** first; Console hosts can be selected while creating a target. In **Groups & sites**,
+create a group and use **Manage** to add or remove target devices. Create a site and use its **Manage**
+dialog to assign groups. A group can be unassigned or belong to one site; selecting it for another
+site moves it. Use **Edit** to update names, descriptions, or a site's parent.
+
+Select a site to view its groups and their target devices in the diagram. Device status is refreshed from
+monitoring data about every 10 seconds. Before deleting a site, remove or move its groups. Targets may
+be managed from more than one group.
+
 ## IP Address Management (`/ipam`)
 
 IPAM is under **Manage → IP Address Management**. It has five workspaces: **Managed prefixes**,
