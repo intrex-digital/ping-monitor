@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.inventory_phase6 import IpReservation
 from app.models.ipam import IpamAssignment, IpamCustomer, IpamPrefix
+from app.services.ipam import _prefix_read
 
 
 async def _flush_in_savepoint(session: AsyncSession, record: object) -> None:
@@ -82,6 +83,25 @@ async def test_database_rejects_overlapping_siblings_and_out_of_parent_prefixes(
                 tags=[],
             ),
         )
+
+
+@pytest.mark.integration
+async def test_database_cidr_values_serialize_as_strings(session: AsyncSession) -> None:
+    suffix = uuid4().hex[:8]
+    prefix = IpamPrefix(
+        cidr="198.21.0.0/24",
+        name=f"CIDR serialization {suffix}",
+        status="active",
+        source="internal",
+        kind="pool",
+        vrf=f"ipam-cidr-{suffix}",
+        tags=[],
+    )
+    session.add(prefix)
+    await session.flush()
+    await session.refresh(prefix)
+
+    assert _prefix_read(prefix).cidr == "198.21.0.0/24"
 
 
 @pytest.mark.integration

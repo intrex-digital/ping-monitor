@@ -21,9 +21,19 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import CIDR, JSONB
+from sqlalchemy.engine.interfaces import Dialect
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 from app.models.base import Base
+
+
+class CidrAsString(TypeDecorator[str]):
+    impl = CIDR
+    cache_ok = True
+
+    def process_result_value(self, value: object | None, _: Dialect) -> str | None:
+        return str(value) if value is not None else None
 
 
 class IpamPrefix(Base):
@@ -57,7 +67,7 @@ class IpamPrefix(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
-    cidr: Mapped[str] = mapped_column(CIDR, nullable=False)
+    cidr: Mapped[str] = mapped_column(CidrAsString, nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
     source: Mapped[str] = mapped_column(String(16), nullable=False, server_default="internal")

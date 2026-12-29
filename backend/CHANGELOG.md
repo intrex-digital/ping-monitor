@@ -8,6 +8,8 @@ All notable changes to PulseMonitor will be documented in this file.
 - Enforce site-based access for operators and viewers across linked resources and live status.
 - Restrict tool-run snapshots and live output to the user who started each run.
 - Surface failed data loads with retry controls across application modules.
+- Normalize PostgreSQL CIDR results before IPAM prefix serialization to prevent managed-prefix
+  listing failures.
 
 ### Improved
 - Complete user update/delete and TOTP management workflows.

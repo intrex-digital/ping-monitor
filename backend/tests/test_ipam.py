@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 import pytest
 from pydantic import ValidationError
 
+from app.core.database import create_engine
 from app.models.inventory_phase6 import IpReservation
 from app.models.ipam import IpamPrefix
 from app.schemas.ipam import IpamMonitoringSettings, IpamPrefixWrite
@@ -16,6 +17,7 @@ from app.services.ipam import (
     _first_free_subnet,
     _largest_free_prefix,
     _parse_iana_csv,
+    _prefix_read,
     _reservation_snapshot,
     _system_address_state,
     _union_address_count,
@@ -182,6 +184,36 @@ def test_point_to_point_and_host_routes_have_no_network_or_broadcast(
     assert all(
         _system_address_state(network, offset) is None for offset in range(network.num_addresses)
     )
+
+
+async def test_prefix_cidr_from_asyncpg_is_normalized_before_serialization() -> None:
+    engine = create_engine("postgresql+asyncpg://pingmonitor:pingmonitor@127.0.0.1/pingmonitor")
+    try:
+        result_processor = IpamPrefix.__table__.c.cidr.type.result_processor(
+            engine.dialect,
+            None,
+        )
+        assert result_processor is not None
+        cidr = result_processor(ipaddress.ip_network("192.0.2.0/24"))
+        assert isinstance(cidr, str)
+
+        now = datetime.now(UTC)
+        row = IpamPrefix(
+            id=1,
+            cidr=cidr,
+            name="Managed test prefix",
+            status="active",
+            source="internal",
+            kind="pool",
+            vrf="default",
+            tags=[],
+            created_at=now,
+            updated_at=now,
+        )
+
+        assert _prefix_read(row).cidr == "192.0.2.0/24"
+    finally:
+        await engine.dispose()
 
 
 def test_iana_csv_parser_expands_blocks_and_preserves_flags() -> None:
