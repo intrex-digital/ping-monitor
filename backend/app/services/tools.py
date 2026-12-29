@@ -11,11 +11,14 @@ import logging
 import os
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from itertools import pairwise
-from typing import Any, Protocol
+from threading import RLock
+from typing import Any, Literal, Protocol
 
 from app.core.config import IPINFO_TOKEN_ENV, get_settings
 from app.core.config import Settings as AppSettings
@@ -74,8 +77,12 @@ PATHING_PROBES = 4
 #: SECURITY.md: limit how many tools run at once. Four is enough for a person and small enough that
 #: a handful of requests cannot exhaust the thread pool the monitor shares.
 MAX_CONCURRENT_RUNS = 4
+MAX_RETAINED_TOOL_RUNS = 250
+MAX_RETAINED_RUN_EVENTS = 256
+TOOL_RUN_RETENTION_SECONDS = 3600
 
 EmitEvent = Callable[[dict[str, Any]], None]
+ToolRunStatus = Literal["running", "finished", "failed"]
 
 
 class Hub(Protocol):
@@ -96,6 +103,106 @@ class InvalidTargetError(ToolError):
 
 class ToolBusyError(ToolError):
     """Too many tools are already running."""
+
+
+@dataclass(frozen=True, slots=True)
+class ToolRunSnapshot:
+    """A bounded copy of a tool run's events for reconnect and page-reload recovery."""
+
+    run_id: str
+    tool: str
+    status: ToolRunStatus
+    events: tuple[dict[str, Any], ...]
+
+
+@dataclass(slots=True)
+class _ToolRunRecord:
+    tool: str
+    status: ToolRunStatus
+    events: list[dict[str, Any]]
+    touched_at: float
+    owner_id: int | None
+
+
+class ToolRunHistory:
+    """Keep recent tool events in process memory so clients can recover after a socket gap."""
+
+    def __init__(
+        self,
+        *,
+        max_runs: int = MAX_RETAINED_TOOL_RUNS,
+        max_events_per_run: int = MAX_RETAINED_RUN_EVENTS,
+        retention_seconds: float = TOOL_RUN_RETENTION_SECONDS,
+    ) -> None:
+        if max_runs < 1 or max_events_per_run < 1 or retention_seconds <= 0:
+            raise ValueError("tool run history limits must be positive")
+        self._max_runs = max_runs
+        self._max_events_per_run = max_events_per_run
+        self._retention_seconds = retention_seconds
+        self._runs: OrderedDict[str, _ToolRunRecord] = OrderedDict()
+        self._lock = RLock()
+
+    def begin(self, run_id: str, tool: str, owner_id: int | None = None) -> None:
+        now = time.monotonic()
+        with self._lock:
+            self._expire(now)
+            self._runs[run_id] = _ToolRunRecord(tool, "running", [], now, owner_id)
+            self._runs.move_to_end(run_id)
+            while len(self._runs) > self._max_runs:
+                self._runs.popitem(last=False)
+
+    def record(self, event: dict[str, Any]) -> None:
+        run_id = event.get("run_id")
+        if not isinstance(run_id, str):
+            return
+
+        now = time.monotonic()
+        with self._lock:
+            self._expire(now)
+            record = self._runs.get(run_id)
+            if record is None:
+                return
+
+            record.events.append(deepcopy({"type": "tool", **event}))
+            if len(record.events) > self._max_events_per_run:
+                del record.events[: len(record.events) - self._max_events_per_run]
+            if event.get("event") == "finished":
+                record.status = "finished"
+            elif event.get("event") == "failed":
+                record.status = "failed"
+            record.touched_at = now
+            self._runs.move_to_end(run_id)
+
+    def get(self, run_id: str, owner_id: int | None = None) -> ToolRunSnapshot | None:
+        now = time.monotonic()
+        with self._lock:
+            self._expire(now)
+            record = self._runs.get(run_id)
+            if record is None or (owner_id is not None and record.owner_id != owner_id):
+                return None
+            record.touched_at = now
+            self._runs.move_to_end(run_id)
+            return ToolRunSnapshot(
+                run_id=run_id,
+                tool=record.tool,
+                status=record.status,
+                events=tuple(deepcopy(record.events)),
+            )
+
+    def owns(self, run_id: str, owner_id: int) -> bool:
+        with self._lock:
+            self._expire(time.monotonic())
+            record = self._runs.get(run_id)
+            return record is not None and record.owner_id == owner_id
+
+    def _expire(self, now: float) -> None:
+        expired = [
+            run_id
+            for run_id, record in self._runs.items()
+            if now - record.touched_at >= self._retention_seconds
+        ]
+        for run_id in expired:
+            del self._runs[run_id]
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,6 +367,7 @@ class ToolService:
         self._runtime_settings: AppSettings | None = None
         self._lookup_limiter = lookup_limiter
         self._lookup_cache: TtlCache[object] = TtlCache[object]()
+        self._run_history = ToolRunHistory()
         self._oui_registry = oui_registry
         self._geo_registry = geo_registry
         self._mac_lookup = mac_lookup
@@ -278,7 +386,15 @@ class ToolService:
         """How many tool runs are in flight."""
         return len(self._tasks)
 
-    async def start_ping(self, address: str, count: int) -> str:
+    def get_run(self, run_id: str, owner_id: int | None = None) -> ToolRunSnapshot | None:
+        """Return a recent run snapshot, or `None` after it expires or is evicted."""
+        return self._run_history.get(run_id, owner_id)
+
+    def owns_run(self, run_id: str, owner_id: int) -> bool:
+        """Whether a retained tool run belongs to the signed-in user."""
+        return self._run_history.owns(run_id, owner_id)
+
+    async def start_ping(self, address: str, count: int, *, owner_id: int | None = None) -> str:
         """Begin a ping and return the run id the browser watches for.
 
         A hostname is resolved before the run starts, in a worker thread, so the event loop keeps
@@ -288,24 +404,24 @@ class ToolService:
         target = validate_target(address)
         packets = validate_count(count)
         resolved = await self._resolve(target)
-        return self._start("ping", self.run_ping, resolved, packets)
+        return self._start("ping", self.run_ping, resolved, packets, owner_id=owner_id)
 
-    async def start_traceroute(self, address: str) -> str:
+    async def start_traceroute(self, address: str, *, owner_id: int | None = None) -> str:
         """Begin a traceroute and return the run id."""
         target = validate_target(address)
         resolved = await self._resolve(target)
-        return self._start("traceroute", self.run_traceroute, resolved)
+        return self._start("traceroute", self.run_traceroute, resolved, owner_id=owner_id)
 
-    async def start_pathping(self, address: str) -> str:
+    async def start_pathping(self, address: str, *, owner_id: int | None = None) -> str:
         """Begin a pathping and return the run id."""
         target = validate_target(address)
         resolved = await self._resolve(target)
-        return self._start("pathping", self.run_pathping, resolved)
+        return self._start("pathping", self.run_pathping, resolved, owner_id=owner_id)
 
-    async def start_nslookup(self, address: str) -> str:
+    async def start_nslookup(self, address: str, *, owner_id: int | None = None) -> str:
         """Begin a detailed DNS lookup and return the run id."""
         target = validate_target(address)
-        return self._start("nslookup", self.run_nslookup, target)
+        return self._start("nslookup", self.run_nslookup, target, owner_id=owner_id)
 
     def _settings(self) -> AppSettings:
         return self._runtime_settings if self._runtime_settings is not None else get_settings()
@@ -369,12 +485,14 @@ class ToolService:
             )
         return self._mac_lookup
 
-    async def start_mac_lookup(self, address: str, *, client: str = "unknown") -> str:
+    async def start_mac_lookup(
+        self, address: str, *, client: str = "unknown", owner_id: int | None = None
+    ) -> str:
         """Begin a MAC vendor lookup and return the run id the browser watches."""
         normalised = validate_mac(address)
         runner = self._lookup_runner()
         runner._policy.allow("oui", scope="local")
-        return self._start("mac_lookup", runner.run, normalised, client)
+        return self._start("mac_lookup", runner.run, normalised, client, owner_id=owner_id)
 
     def _mx_runner(self) -> MxLookupRunner:
         if self._mx_lookup is None:
@@ -388,12 +506,14 @@ class ToolService:
             )
         return self._mx_lookup
 
-    async def start_mx_lookup(self, address: str, *, client: str = "unknown") -> str:
+    async def start_mx_lookup(
+        self, address: str, *, client: str = "unknown", owner_id: int | None = None
+    ) -> str:
         """Begin an MX lookup and return the run id the browser watches."""
         target = validate_domain(address)
         runner = self._mx_runner()
         runner._policy.allow("mx", scope=runner._scope())
-        return self._start("mx_lookup", runner.run, target, client)
+        return self._start("mx_lookup", runner.run, target, client, owner_id=owner_id)
 
     def _dns_runner(self) -> DnsLookupRunner:
         if self._dns_lookup is None:
@@ -414,13 +534,16 @@ class ToolService:
         *,
         resolver: str | None = None,
         client: str = "unknown",
+        owner_id: int | None = None,
     ) -> str:
         """Begin a multi-record DNS lookup and return the run id the browser watches."""
         rtype = validate_dns_record_type(record_type)
         runner = self._dns_runner()
         target = runner._validate_target(address, rtype)
         runner.check_policy(resolver)
-        return self._start("dns_lookup", runner.run, target, rtype, resolver, client)
+        return self._start(
+            "dns_lookup", runner.run, target, rtype, resolver, client, owner_id=owner_id
+        )
 
     def _sntp_runner(self) -> SntpLookupRunner:
         if self._sntp_lookup is None:
@@ -443,14 +566,25 @@ class ToolService:
         await runner.run(run_id, client, emit, organization=organization)
 
     async def start_sntp_lookup(
-        self, *, organization: str | None = None, client: str = "unknown"
+        self,
+        *,
+        organization: str | None = None,
+        client: str = "unknown",
+        owner_id: int | None = None,
     ) -> str:
         """Begin a read-only time check against the configured server or an NTP pool org."""
         runner = self._sntp_runner()
         if organization and organization.strip().lower() != "configured":
             validate_ntp_organization(organization)
         runner.check_policy(organization)
-        return self._start("sntp_lookup", self._run_sntp_dispatch, runner, client, organization)
+        return self._start(
+            "sntp_lookup",
+            self._run_sntp_dispatch,
+            runner,
+            client,
+            organization,
+            owner_id=owner_id,
+        )
 
     def _ip_lookup_runner(self) -> IpLookupRunner:
         if self._ip_lookup is None:
@@ -466,12 +600,14 @@ class ToolService:
             )
         return self._ip_lookup
 
-    async def start_ip_lookup(self, address: str, *, client: str = "unknown") -> str:
+    async def start_ip_lookup(
+        self, address: str, *, client: str = "unknown", owner_id: int | None = None
+    ) -> str:
         """Begin an IP lookup and return the run id the browser watches."""
         normalised, _is_ip = validate_ip_or_domain(address)
         runner = self._ip_lookup_runner()
         runner.check_policy(normalised)
-        return self._start("ip_lookup", runner.run, normalised, client)
+        return self._start("ip_lookup", runner.run, normalised, client, owner_id=owner_id)
 
     def _whatismyip_runner(self) -> WhatIsMyIpRunner:
         if self._whatismyip is None:
@@ -481,11 +617,13 @@ class ToolService:
             )
         return self._whatismyip
 
-    async def start_whatismyip(self, *, client: str = "unknown") -> str:
+    async def start_whatismyip(
+        self, *, client: str = "unknown", owner_id: int | None = None
+    ) -> str:
         """Begin a public IPv4/IPv6 egress lookup for the PulseMonitor server."""
         runner = self._whatismyip_runner()
         runner.check_policy()
-        return self._start("whatismyip", runner.run, client)
+        return self._start("whatismyip", runner.run, client, owner_id=owner_id)
 
     def _ip_blacklist_runner(self) -> IpBlacklistRunner:
         if self._ip_blacklist is None:
@@ -498,11 +636,13 @@ class ToolService:
             )
         return self._ip_blacklist
 
-    async def start_ip_blacklist(self, address: str, *, client: str = "unknown") -> str:
+    async def start_ip_blacklist(
+        self, address: str, *, client: str = "unknown", owner_id: int | None = None
+    ) -> str:
         """Begin a DNSBL check for a public IPv4 or IPv6 address."""
         runner = self._ip_blacklist_runner()
         target = runner.check_policy(address)
-        return self._start("ip_blacklist", runner.run, target, client)
+        return self._start("ip_blacklist", runner.run, target, client, owner_id=owner_id)
 
     def _domain_whois_runner(self) -> DomainWhoisRunner:
         if self._domain_whois is None:
@@ -515,12 +655,14 @@ class ToolService:
             )
         return self._domain_whois
 
-    async def start_domain_whois(self, domain: str, *, client: str = "unknown") -> str:
+    async def start_domain_whois(
+        self, domain: str, *, client: str = "unknown", owner_id: int | None = None
+    ) -> str:
         """Begin a domain WHOIS lookup and return the run id the browser watches."""
         target = validate_domain(domain)
         runner = self._domain_whois_runner()
         runner.check_policy()
-        return self._start("domain_whois", runner.run, target, client)
+        return self._start("domain_whois", runner.run, target, client, owner_id=owner_id)
 
     def _bgp_info_runner(self) -> BgpInfoRunner:
         if self._bgp_info is None:
@@ -533,13 +675,22 @@ class ToolService:
             )
         return self._bgp_info
 
-    async def start_bgp_info(self, asn: str, view: str = "info", *, client: str = "unknown") -> str:
+    async def start_bgp_info(
+        self,
+        asn: str,
+        view: str = "info",
+        *,
+        client: str = "unknown",
+        owner_id: int | None = None,
+    ) -> str:
         """Begin a BGP information lookup and return the run id the browser watches."""
         parsed_asn = validate_asn(asn)
         parsed_view = validate_bgp_view(view)
         runner = self._bgp_info_runner()
         runner.check_policy(parsed_view)
-        return self._start("bgp_info", runner.run, f"AS{parsed_asn}", parsed_view, client)
+        return self._start(
+            "bgp_info", runner.run, f"AS{parsed_asn}", parsed_view, client, owner_id=owner_id
+        )
 
     def _port_scan_runner(self) -> PortScanRunner:
         if self._port_scan is None:
@@ -552,7 +703,12 @@ class ToolService:
         return self._port_scan
 
     async def start_port_scan(
-        self, target: str, ports: tuple[int, ...] | None = None, *, client: str = "unknown"
+        self,
+        target: str,
+        ports: tuple[int, ...] | None = None,
+        *,
+        client: str = "unknown",
+        owner_id: int | None = None,
     ) -> str:
         """Begin a bounded TCP connect-scan and return the run id the browser watches."""
         normalised = validate_scan_target(target)
@@ -565,7 +721,9 @@ class ToolService:
         if ip is not None:
             scope = "local" if is_local_scope(classify_address(ip)) else "external"
             runner._policy.allow("port-scan", scope=scope)
-        return self._start("port_scan", runner.run, normalised, chosen_ports, client)
+        return self._start(
+            "port_scan", runner.run, normalised, chosen_ports, client, owner_id=owner_id
+        )
 
     def lookup_status(self) -> dict[str, object]:
         """Return explicit enabled/disabled status and attribution for every lookup tool."""
@@ -912,13 +1070,20 @@ class ToolService:
             }
         )
 
-    def _start(self, tool: str, runner: Callable[..., Awaitable[None]], *args: object) -> str:
+    def _start(
+        self,
+        tool: str,
+        runner: Callable[..., Awaitable[None]],
+        *args: object,
+        owner_id: int | None = None,
+    ) -> str:
         if len(self._tasks) >= self._max_concurrent:
             raise ToolBusyError(
                 f"{self._max_concurrent} tools are already running; wait for one to finish"
             )
 
         run_id = uuid.uuid4().hex
+        self._run_history.begin(run_id, tool, owner_id)
 
         async def run() -> None:
             try:
@@ -942,6 +1107,7 @@ class ToolService:
         return run_id
 
     def _emit(self, event: dict[str, Any]) -> None:
+        self._run_history.record(event)
         if self._hub is not None:
             self._hub.publish_tool(event)
 

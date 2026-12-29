@@ -1,10 +1,13 @@
 """Tests for the on-demand ping and traceroute."""
 
 import asyncio
+import time
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import create_app
 from app.network.dns_lookup import NameLookup
 from app.network.ip_status import IP_SUCCESS, IP_TTL_EXPIRED_TRANSIT
 from app.network.results import PingResult
@@ -14,10 +17,12 @@ from app.services.tools import (
     PATHING_PROBES,
     InvalidTargetError,
     ToolBusyError,
+    ToolRunHistory,
     ToolService,
     validate_count,
     validate_target,
 )
+from tests.fakes import PASSWORD, FakeAuthenticator
 
 
 class ScriptedPinger:
@@ -255,7 +260,7 @@ def test_start_ping_returns_an_id_and_streams_to_the_hub() -> None:
     service = ToolService(ScriptedPinger(), hub=hub, interval_seconds=0)
 
     async def scenario() -> str:
-        run_id = await service.start_ping("10.0.0.1", 1)
+        run_id = await service.start_ping("10.0.0.1", 1, owner_id=7)
         for _ in range(200):
             if hub.events and hub.events[-1]["event"] == "finished":
                 break
@@ -267,6 +272,77 @@ def test_start_ping_returns_an_id_and_streams_to_the_hub() -> None:
     assert run_id
     assert hub.events[-1]["event"] == "finished"
     assert all(event["run_id"] == run_id for event in hub.events)
+    snapshot = service.get_run(run_id)
+    assert snapshot is not None
+    owner_snapshot = service.get_run(run_id, owner_id=7)
+    assert owner_snapshot is not None
+    assert owner_snapshot.run_id == run_id
+    assert service.get_run(run_id, owner_id=2) is None
+    assert snapshot.status == "finished"
+    assert snapshot.events[-1]["event"] == "finished"
+    assert all(event["type"] == "tool" for event in snapshot.events)
+
+
+def test_tool_run_history_is_bounded_and_returns_copies() -> None:
+    history = ToolRunHistory(max_runs=1, max_events_per_run=2)
+    history.begin("run-1", "ping", owner_id=7)
+    history.record({"run_id": "run-1", "tool": "ping", "event": "line", "sequence": 1})
+    history.record({"run_id": "run-1", "tool": "ping", "event": "finished", "ok": True})
+
+    snapshot = history.get("run-1")
+    assert snapshot is not None
+    assert history.get("run-1", owner_id=8) is None
+    assert history.owns("run-1", owner_id=7)
+    assert not history.owns("run-1", owner_id=8)
+    assert snapshot.status == "finished"
+    assert len(snapshot.events) == 2
+    snapshot.events[0]["event"] = "changed"
+    restored = history.get("run-1")
+    assert restored is not None
+    assert restored.events[0]["event"] == "line"
+
+    history.begin("run-2", "ping")
+    assert history.get("run-1") is None
+
+
+def test_run_snapshot_endpoint_requires_a_session_and_returns_events() -> None:
+    service = ToolService(ScriptedPinger(), interval_seconds=0)
+    app = create_app(authenticator=FakeAuthenticator(), tools=service)
+
+    with TestClient(app) as client:
+        assert client.get("/api/tools/runs/unknown").status_code == 401
+        assert client.post("/api/auth/login", json={"password": PASSWORD}).status_code == 200
+
+        started = client.post("/api/tools/ping", json={"address": "10.0.0.1", "count": 1})
+        assert started.status_code == 202
+        run_id = started.json()["run_id"]
+        assert service.owns_run(run_id, owner_id=1)
+
+        response = client.get(f"/api/tools/runs/{run_id}")
+        for _ in range(100):
+            assert response.status_code == 200
+            if response.json()["status"] == "finished":
+                break
+            time.sleep(0.01)
+            response = client.get(f"/api/tools/runs/{run_id}")
+
+        body = response.json()
+        assert body["status"] == "finished"
+        assert body["events"][-1]["event"] == "finished"
+        assert body["events"][-1]["type"] == "tool"
+
+
+def test_run_snapshot_endpoint_reports_an_expired_run() -> None:
+    app = create_app(
+        authenticator=FakeAuthenticator(),
+        tools=ToolService(ScriptedPinger(), interval_seconds=0),
+    )
+    with TestClient(app) as client:
+        client.post("/api/auth/login", json={"password": PASSWORD})
+        response = client.get("/api/tools/runs/not-retained")
+
+    assert response.status_code == 404
+    assert "start a new run" in response.json()["detail"]
 
 
 def test_an_invalid_target_is_refused_before_a_run_starts() -> None:

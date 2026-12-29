@@ -38,24 +38,35 @@ PulseMonitorDatabase service (PostgreSQL, 127.0.0.1 only, LocalService)
 The backend is one process that serves the API, the web UI and the monitoring engine. Node.js is
 needed only to build the UI, not on the installed machine.
 
-The UI is a single-page application with a shared top bar and no sidebar:
+The UI is a single-page application with a shared, grouped navigation menu:
 
 | Route | Session | Purpose |
 |---|---|---|
-| `/` | none | Public read-only status page (ADR-018); **Go to Console** |
-| `/console` | required | Console: search, Add/Import/Export/Reset All, live grid; Add/Edit, Import and host detail are dialogs |
-| `/logs` | required | Up/down history |
-| `/settings` | required | Monitoring settings and password |
-| `/tools` | required | Ping and traceroute |
-| `/view` | none | Alias of `/` |
-| `/login` | none | Sign in; returns to `/console` |
+| `/` | none | Public read-only status page; **Go to Console** |
+| `/console` | signed in | Legacy host grid and host/import workflows |
+| `/targets` | signed in | Canonical target configuration, state, history and service checks |
+| `/inventory` | signed in | Sites, groups, memberships and legacy subnet/reservation utilities |
+| `/alerts` | signed in | Alert rules, incidents, maintenance windows and target dependencies |
+| `/logs` | signed in | Host and target history |
+| `/reports` | signed in | Scheduled and on-demand reports |
+| `/observability` | signed in | SNMP, syslog and observability rules |
+| `/ipam` | signed in | Prefixes, address lookup, assignments, customers and IPAM operations |
+| `/configuration` | signed in | Configuration backups and managed agents |
+| `/topology` | signed in | Probe workers and topology |
+| `/automation` | signed in | API tokens, exports and IPv6-ready APIs |
+| `/users` | administrator | User lifecycle, site assignments, TOTP and directory configuration |
+| `/hardening` | signed in | Hardening status and backup workflows |
+| `/settings` | signed in | Monitoring, lookup, security and notification settings |
+| `/tools` | signed in | On-demand network tools and diagnostics |
+| `/docs` | signed in | In-app English and Bengali documentation |
+| `/view` | none | Redirect to `/` |
+| `/login` | none | Sign in |
 
-Every page shares one top bar. The signed-in variant links Public, Console, Logs, Settings and Tools
-and shows the live indicator, account and Sign out. The public variant shows only the brand and
-**Go to Console**.
-The session-protected pages use the live WebSocket; the public page polls `GET /api/view` instead, so
-an anonymous visitor never opens an authenticated socket. Add/Edit host, Import and host detail are
-dialogs on `/console`; Settings and Tools are pages, like Logs.
+The signed-in top bar groups these routes and shows the live indicator, account and sign-out action.
+The Users link is hidden for non-administrators, and its API is administrator-only. Session-protected
+pages use the authenticated live WebSocket; the public page polls `GET /api/view` and does not open
+that socket. The Console's legacy host workflows remain available alongside canonical target
+management; `targets.legacy_host_id` is the explicit bridge between them.
 
 ## Windows services
 
@@ -129,38 +140,19 @@ target to its host. IDs are not assumed to match. Backfill, history reads and pa
 mapping. Legacy telemetry tables may be archived after verified cutover; `hosts` itself is retained
 (ADR-052).
 
-## Network tools
+## Network tools and diagnostics
 
-- **Ping:** the monitor's ICMP module, 1 to 20 packets.
-- **Traceroute:** ICMP requests with TTL 1, 2, 3 and so on, up to 30 hops.
-- A hostname is resolved through the same DNS cache before a run starts, so the Tools screen works with
-  a name as well as an address.
-- At most four runs are in flight; a fifth request is refused with `429`.
-- Results stream to the browser over the live channel, where they can be searched and filtered.
-- Neither tool runs shell commands.
+The Tools page uses the authenticated `/api/tools/*` API. Available tools include ping, traceroute,
+pathping, DNS/NS/MX lookups, MAC vendor lookup, SNTP, bounded TCP port scan, IP lookup, server egress
+discovery, IP blacklist checks, domain RDAP/WHOIS and BGP views. Long-running calls return
+`202 {run_id}` and publish progress over the live channel; they do not invoke shell commands. The
+service caps concurrent runs at four and retains bounded, process-local snapshots for recovery after
+reconnects. A run snapshot and its live events are visible only to the user who started it.
 
-### Proposed network lookup tools
-
-`LOOKUP-TOOLS.md` and ADR-039…047 define seven additional on-demand tools; they are documentation-only
-and no runtime code, schema or installer data has changed yet. They extend the same `services/tools.py`
-run model (bounded concurrency, `202 {run_id}`, live `tool` events, audit) rather than adding a second
-asynchronous path:
-
-| Tool | Data source | Offline capable |
-|---|---|---|
-| IP Lookup (Whois + geolocation) | RDAP/port-43 + bundled geolocation file | Registration no; geolocation yes |
-| Port Scanner | TCP connect through `network/tcp.py` | Yes (local networks) |
-| MAC Lookup | Bundled IEEE OUI registry, longest-prefix match | Yes |
-| MX Lookup | Minimal DNS RR client against the system resolver | Only with a local resolver |
-| SNTP Lookup | One-shot UDP query to an operator-configured NTP server | Only with an internal server |
-| Domain Whois | RDAP via IANA bootstrap, port-43 fallback | No |
-| BGP Information | RouteViews JSON + RDAP; HE.net graphs by validated link-out | No (link needs internet) |
-
-All network code stays in `network/`, new flags are read only in `core/config.py`, and no tool writes to
-PostgreSQL. Outbound traffic is disabled by default (`PINGMONITOR_EXTERNAL_LOOKUPS=0`) so the documented
-offline install remains valid; the UI states which tools are enabled. Results are ephemeral, like the
-existing tools, and no migration is required. The installer will bundle pinned OUI and geolocation files
-when those tasks are implemented, with attribution.
+Lookup status reports which sources are enabled. Public outbound lookups are gated by configuration;
+local-network tools remain available subject to their per-tool policy. MTR, PMTUD and TCP path
+diagnostics use `/api/diagnostics/*` and persisted diagnostic history rather than the ephemeral tool
+run stream. Target and inventory pages link into Tools with target values prefilled.
 
 ## Database
 
@@ -236,25 +228,25 @@ in the design document.
 | `POST /api/hosts/import` | Import the valid rows |
 | `GET /api/hosts/{id}/statistics` | TX, RX, loss, latency and chart points for a range |
 | `GET /api/events` | Up/down log with host, state and date filters |
-| `POST /api/tools/ping`, `/traceroute` | Start a network tool (1 to 20 packets, 30 hops) |
-| `POST /api/tools/{ip-lookup,port-scan,mac-lookup,mx-lookup,sntp-lookup,domain-whois,bgp-info}` | Proposed lookup tools: `202 {run_id}`, results streamed on the live channel |
+| `POST /api/tools/*` | Start a network tool; `202 {run_id}` and retained snapshots from `/api/tools/runs/{run_id}` |
+| `GET /api/tools/status` | Lookup source enablement and availability |
 | `GET, PUT /api/settings` | Read and change the monitor settings (interval at least 1 s) |
 | `POST /api/settings/password` | Change the administrator password |
 | `GET /api/monitoring/status`, `POST /start`, `/stop` | Inspect and toggle the background monitor engine |
-| `WS /api/live` | Live status and tool output |
-| `GET /api/health` | Session-protected API liveness |
+| `WS /api/live` | Scoped live status and run-owner-only tool output |
+| `GET /api/health` | Session-protected API health |
 | `GET /api/operational` | Session-protected probe, ingestion, service-check and retention metrics |
 | `/api/service-checks` | Authenticated service-check configuration, execution, results and rollups |
+| `/api/phase11/*` | Administrator-only user, TOTP and directory management |
 | `GET /healthz` | Loopback-only readiness: database and engine |
 
-The version 2 API adds `/api/targets`, `/api/targets/{id}/samples`, `/api/targets/{id}/series`,
-alert rule CRUD/copy/test, maintenance-window CRUD and cycle-safe dependency operations under
-`/api/alerts`, plus `/api/alerts/incidents`. Service checks use `/api/service-checks` for
-configuration, history, hourly rollups and on-demand runs; scheduled checks run in a bounded worker.
-Service failures and expiry warnings create shared alert incidents and notification-outbox entries.
-`/api/hosts` remains a compatibility surface. Path diagnostics add `/api/diagnostics/*` and target
-trace history; the existing `/api/tools/*` endpoints remain the simple interactive tools. See
-`PROBE-TELEMETRY-AND-ALERTING.md` and `PATH-DIAGNOSTICS.md`.
+The version 2 API also includes target, inventory, IPAM, report, alert, observability, configuration,
+topology, automation and hardening routes. Service failures and expiry warnings create shared alert
+incidents and notification-outbox entries. `/api/hosts` remains a compatibility surface. Path
+diagnostics use `/api/diagnostics/*` and persisted target trace history. Inventory site hierarchy
+scopes ORM-backed reads and writes for operators and viewers: assigned sites include descendants,
+resources without a site remain visible, and no assignments means unrestricted access. Administrators
+are unrestricted. See `PROBE-TELEMETRY-AND-ALERTING.md` and `PATH-DIAGNOSTICS.md`.
 
 ## HTTP edge
 
@@ -299,8 +291,11 @@ it.
 
 ## Security
 
-- All API and WebSocket calls require a valid session, except signing in and the loopback-only probe.
+- API and WebSocket calls require a valid session except signing in, public status (`/api/view`) and
+  the loopback-only readiness probe.
 - Cookies are `HttpOnly` and `SameSite=Strict`. The WebSocket also checks `Origin`.
+- Administrators manage users and directory configuration; viewers are read-only; operator/viewer
+  resource reads are filtered by assigned site scope. Tool-run snapshots and events are owner-only.
 - Repeated failed logins are slowed down and then blocked; every attempt is written to the audit log.
 - Login, logout, password changes, host changes, imports and tool runs are recorded with time and
   source address under the `pulsemonitor.audit` logger. Secrets are never recorded.
@@ -314,8 +309,9 @@ it.
 - SMTP checks establish the connection, issue EHLO, optionally negotiate STARTTLS/authenticate, and
   never send mail. TLS checks verify the certificate chain and hostname by default.
 - The service log rotates at 10 MB with five files kept.
-- The web UI uses plain HTTP in version 1, so use it only on a trusted network. HTTPS should follow
-  (ADR-010).
+- TLS is enabled by default and can use configured certificate/key files; local development and
+  explicit `PINGMONITOR_TLS=0` deployments can use plain HTTP. Protect plain-HTTP deployments to
+  trusted networks.
 
 ## Folder structure
 
@@ -338,7 +334,7 @@ pingmonitor/
 |  `- src/
 |     |- app/            # routing and providers
 |     |- components/     # reusable UI
-|     |- features/       # auth, dashboard, monitoring grid, import, logs, public view, settings, tools
+|     |- features/       # console, targets, inventory, alerts, reports, IPAM, and system modules
 |     |- services/       # API and WebSocket clients
 |     |- lib/
 |     |- types/
@@ -352,7 +348,8 @@ pingmonitor/
 
 - UI components do not call the API directly. They use `services/` through feature hooks.
 - API routes contain no business logic.
-- Only `repositories/` accesses the database.
+- Database access currently lives in service code and selected repositories; keep SQLAlchemy work out
+  of route handlers and use shared request dependencies for authentication and resource scope.
 - Only `network/` calls Windows networking APIs.
 - The monitor engine works without any browser open.
 - A slow or unavailable database must not stop pinging. Results are buffered up to a fixed limit, and
@@ -375,9 +372,9 @@ pingmonitor/
 
 ## Known limits
 
-- HTTP only (ADR-010), IPv4 only, one administrator account (ADR-009).
-- `ping_hourly` is written and pruned but not yet exposed by the API; the statistics windows stop at
-  7 days.
-- The UI bundle is a single 757 kB chunk because Recharts is imported eagerly. Route-level imports
-  would reduce it; the build warns, and it is tracked in `docs/MEMORY.md`.
-- Code signing is not configured; SmartScreen warns on first run.
+- Tool-run recovery is bounded and process-local: it does not survive a service restart and is not
+  shared across multiple application workers.
+- Site scopes are enforced for ORM-backed request operations. Any future raw SQL or background
+  workflow that returns user-visible site data must apply the same visibility policy explicitly.
+- Deployment-specific TLS certificates, outbound lookup availability and PostgreSQL-backed
+  integration tests depend on the local installation environment.

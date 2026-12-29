@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { AppLayout } from '@/app/AppLayout'
-import { Button, Card } from '@/components'
+import { Button, Card, QueryErrors } from '@/components'
 import { useTargets } from '@/features/targets/useTargets'
 import {
   createPatternRule,
@@ -101,6 +101,46 @@ export function ObservabilityPage() {
             Encrypted SNMP profiles, bounded trap/syslog evidence and pattern incidents.
           </p>
         </div>
+        <QueryErrors
+          items={[
+            {
+              resource: 'targets',
+              isError: targets.isError,
+              error: targets.error,
+              onRetry: () => void targets.refetch(),
+            },
+            {
+              resource: 'SNMP profiles',
+              isError: profiles.isError,
+              error: profiles.error,
+              onRetry: () => void profiles.refetch(),
+            },
+            {
+              resource: 'SNMP traps',
+              isError: traps.isError,
+              error: traps.error,
+              onRetry: () => void traps.refetch(),
+            },
+            {
+              resource: 'syslog events',
+              isError: syslog.isError,
+              error: syslog.error,
+              onRetry: () => void syslog.refetch(),
+            },
+            {
+              resource: 'pattern rules',
+              isError: patterns.isError,
+              error: patterns.error,
+              onRetry: () => void patterns.refetch(),
+            },
+            {
+              resource: 'SNMP samples',
+              isError: samples.isError,
+              error: samples.error,
+              onRetry: () => void samples.refetch(),
+            },
+          ]}
+        />
         {error ? (
           <p role="alert" className="text-body text-status-down">
             {error}

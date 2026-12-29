@@ -25,6 +25,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { useLiveConnected } from '@/features/live/useLiveStatus'
 import { ThemeToggle } from '@/features/theme/ThemeToggle'
+import { useSession } from '@/features/auth/useSession'
 import { logout } from '@/services/auth'
 import { fetchMonitoringStatus, startMonitoring, stopMonitoring } from '@/services/monitoring'
 
@@ -101,6 +102,7 @@ interface FrameProps {
   home: string
   right: ReactNode
   sections?: boolean
+  navigationGroups?: NavigationGroup[]
 }
 
 function isDestinationActive(pathname: string, destination: Destination) {
@@ -145,7 +147,12 @@ function DestinationLink({
  * The shared header keeps the section links in a small set of interactive groups. Narrow screens
  * use a single expandable navigation panel instead of wrapping every destination into more rows.
  */
-function TopBarFrame({ home, right, sections = false }: FrameProps) {
+function TopBarFrame({
+  home,
+  right,
+  sections = false,
+  navigationGroups = NAVIGATION_GROUPS,
+}: FrameProps) {
   const [openGroup, setOpenGroup] = useState<string | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
   const mobileButtonRef = useRef<HTMLButtonElement>(null)
@@ -198,7 +205,7 @@ function TopBarFrame({ home, right, sections = false }: FrameProps) {
             data-navigation-menu
             className="hidden min-w-0 flex-1 items-center gap-1 xl:flex"
           >
-            {NAVIGATION_GROUPS.map((group) => {
+            {navigationGroups.map((group) => {
               const GroupIcon = group.icon
               const isOpen = openGroup === group.id
               const isActive = group.destinations.some((destination) =>
@@ -298,7 +305,7 @@ function TopBarFrame({ home, right, sections = false }: FrameProps) {
             className="absolute left-3 right-3 top-full z-50 mt-2 rounded-control border border-border bg-surface p-3 sm:left-4 sm:right-4 xl:hidden"
           >
             <div className="grid max-h-[min(70vh,40rem)] grid-cols-1 gap-4 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
-              {NAVIGATION_GROUPS.map((group) => (
+              {navigationGroups.map((group) => (
                 <section key={group.id} aria-labelledby={`${navigationId}-${group.id}-heading`}>
                   <h2
                     id={`${navigationId}-${group.id}-heading`}
@@ -326,8 +333,16 @@ function TopBarFrame({ home, right, sections = false }: FrameProps) {
 /** The signed-in header: grouped navigation, service status, theme and sign out. */
 export function AdminTopBar() {
   const isConnected = useLiveConnected()
+  const session = useSession()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const navigationGroups =
+    session.data?.role && session.data.role !== 'admin'
+      ? NAVIGATION_GROUPS.map((group) => ({
+          ...group,
+          destinations: group.destinations.filter((destination) => destination.to !== '/users'),
+        })).filter((group) => group.destinations.length > 0)
+      : NAVIGATION_GROUPS
 
   const monitoringStatus = useQuery({
     queryKey: ['monitoring-status'],
@@ -343,28 +358,39 @@ export function AdminTopBar() {
   })
 
   const engineState = monitoringStatus.data?.state
-  const isServiceOn = engineState !== 'stopped'
-  const dotClass = !isServiceOn
-    ? 'bg-status-down'
-    : engineState === 'starting'
-      ? 'bg-status-warning'
-      : isConnected
-        ? 'bg-status-up'
-        : 'bg-status-down'
-  const label = !isServiceOn
-    ? 'Service Off'
-    : engineState === 'starting'
-      ? 'Starting'
-      : isConnected
-        ? 'Live'
-        : 'Offline'
-  const title = !isServiceOn
-    ? 'Monitoring service is off. Click to turn on.'
-    : engineState === 'starting'
-      ? 'Monitoring service is starting. Click to turn off.'
-      : isConnected
-        ? 'Monitoring service is live. Click to turn off.'
-        : 'Live channel reconnecting. Click to turn off monitoring service.'
+  const isServiceOn =
+    monitoringStatus.data?.state !== 'stopped' && monitoringStatus.data !== undefined
+  const dotClass = monitoringStatus.isError
+    ? 'bg-status-warning'
+    : !isServiceOn
+      ? 'bg-status-down'
+      : engineState === 'starting'
+        ? 'bg-status-warning'
+        : isConnected
+          ? 'bg-status-up'
+          : 'bg-status-down'
+  const label = monitoringStatus.isError
+    ? 'Status unavailable'
+    : monitoringStatus.isPending
+      ? 'Checking'
+      : !isServiceOn
+        ? 'Service Off'
+        : engineState === 'starting'
+          ? 'Starting'
+          : isConnected
+            ? 'Live'
+            : 'Offline'
+  const title = monitoringStatus.isError
+    ? 'Could not load monitoring service status.'
+    : !monitoringStatus.data
+      ? 'Loading monitoring service status.'
+      : !isServiceOn
+        ? 'Monitoring service is off. Click to turn on.'
+        : engineState === 'starting'
+          ? 'Monitoring service is starting. Click to turn off.'
+          : isConnected
+            ? 'Monitoring service is live. Click to turn off.'
+            : 'Live channel reconnecting. Click to turn off monitoring service.'
 
   async function handleSignOut() {
     await logout()
@@ -376,13 +402,30 @@ export function AdminTopBar() {
     <TopBarFrame
       home="/console"
       sections
+      navigationGroups={navigationGroups}
       right={
         <>
+          {monitoringStatus.isError ? (
+            <button
+              type="button"
+              className="text-label text-status-down underline"
+              onClick={() => void monitoringStatus.refetch()}
+            >
+              Retry status
+            </button>
+          ) : null}
+          {toggleService.isError ? (
+            <span role="alert" className="text-label text-status-down">
+              {toggleService.error instanceof Error
+                ? toggleService.error.message
+                : 'Could not change monitoring service state.'}
+            </span>
+          ) : null}
           <button
             type="button"
             className="inline-flex h-9 min-w-10 items-center justify-center gap-1.5 rounded-control border border-border px-2.5 text-label font-medium text-ink hover:bg-background disabled:opacity-60"
             onClick={() => toggleService.mutate(!isServiceOn)}
-            disabled={toggleService.isPending}
+            disabled={toggleService.isPending || monitoringStatus.isError || !monitoringStatus.data}
             aria-pressed={isServiceOn}
             aria-label={label}
             title={title}

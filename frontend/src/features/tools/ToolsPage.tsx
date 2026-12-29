@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, Copy, Download, History, Loader2, Search, Trash2 } from 'lucide-react'
@@ -20,6 +20,7 @@ import {
 } from '@/services/diagnostics'
 import {
   fetchLookupStatus,
+  fetchToolRun,
   startBgpInfo,
   startDnsLookup,
   startDomainWhois,
@@ -122,6 +123,49 @@ interface RecentRun {
   readonly runId: string
 }
 
+const RECENT_RUNS_SESSION_KEY = 'pulsemonitor.tools.recentRuns.v1'
+const MAX_RECENT_RUNS = 10
+
+function isToolName(value: string): value is ToolName {
+  return TOOL_ITEMS.some((item) => item.id === value && item.id !== 'path_diagnostics')
+}
+
+function isRecentRun(value: unknown): value is RecentRun {
+  if (typeof value !== 'object' || value === null) return false
+  if (
+    !('id' in value) ||
+    !('tool' in value) ||
+    !('toolLabel' in value) ||
+    !('target' in value) ||
+    !('runId' in value)
+  ) {
+    return false
+  }
+  return (
+    typeof value.id === 'string' &&
+    typeof value.tool === 'string' &&
+    isToolName(value.tool) &&
+    typeof value.toolLabel === 'string' &&
+    typeof value.target === 'string' &&
+    typeof value.runId === 'string'
+  )
+}
+
+function readRecentRuns(): readonly RecentRun[] {
+  try {
+    const stored = sessionStorage.getItem(RECENT_RUNS_SESSION_KEY)
+    if (stored === null) return []
+    const parsed: unknown = JSON.parse(stored)
+    if (!Array.isArray(parsed)) {
+      throw new TypeError('stored recent tool runs are not a list')
+    }
+    return parsed.filter(isRecentRun).slice(0, MAX_RECENT_RUNS)
+  } catch (error) {
+    console.warn('Could not restore recent tool runs from this browser session.', error)
+    return []
+  }
+}
+
 function eventSearchText(event: ToolEvent): string {
   return [
     event.tool,
@@ -219,9 +263,17 @@ function SourceStatusBadge({ state }: { state: LookupSourcePolicyState | undefin
 export function ToolsPage() {
   const { toolEvents, isConnected } = useLiveStatus()
   const [searchParams, setSearchParams] = useSearchParams()
+  const [recentRuns, setRecentRuns] = useState<readonly RecentRun[]>(readRecentRuns)
+  const [runsByTool, setRunsByTool] = useState<Partial<Record<ToolName, string>>>(() => {
+    const restored: Partial<Record<ToolName, string>> = {}
+    for (const run of [...recentRuns].reverse()) restored[run.tool] = run.runId
+    return restored
+  })
+  const recentRunsRef = useRef(recentRuns)
 
   const rawTool = searchParams.get('tool') as ActiveToolId | null
-  const activeId: ActiveToolId = rawTool && VALID_TOOL_IDS.has(rawTool) ? rawTool : 'ping'
+  const activeId: ActiveToolId =
+    rawTool && VALID_TOOL_IDS.has(rawTool) ? rawTool : (recentRuns[0]?.tool ?? 'ping')
   const targetParam = searchParams.get('target')?.trim() ?? ''
   const portsParam = searchParams.get('ports')?.trim() ?? ''
 
@@ -239,9 +291,21 @@ export function ToolsPage() {
   }
 
   const [toolFilter, setToolFilter] = useState('')
-  const [runsByTool, setRunsByTool] = useState<Partial<Record<ToolName, string>>>({})
-  const [recentRuns, setRecentRuns] = useState<readonly RecentRun[]>([])
+  const [recentRunHistoryError, setRecentRunHistoryError] = useState<string | null>(null)
   const [copiedJson, setCopiedJson] = useState(false)
+
+  const updateRecentRuns = (update: (previous: readonly RecentRun[]) => readonly RecentRun[]) => {
+    const next = update(recentRunsRef.current)
+    recentRunsRef.current = next
+    setRecentRuns(next)
+    try {
+      sessionStorage.setItem(RECENT_RUNS_SESSION_KEY, JSON.stringify(next))
+      setRecentRunHistoryError(null)
+    } catch (error) {
+      console.error('Could not save recent tool runs in this browser session.', error)
+      setRecentRunHistoryError('Recent runs could not be saved in this browser session.')
+    }
+  }
 
   useEffect(() => {
     if (!copiedJson) return
@@ -252,18 +316,22 @@ export function ToolsPage() {
   const recordRun = (tool: ToolName, target: string, runId: string) => {
     setRunsByTool((prev) => ({ ...prev, [tool]: runId }))
     const label = TOOL_ITEMS.find((item) => item.id === tool)?.label ?? tool
-    setRecentRuns((prev) => [
-      { id: runId, tool, toolLabel: label, target, runId },
-      ...prev.filter((item) => !(item.tool === tool && item.target === target)).slice(0, 5),
-    ])
+    updateRecentRuns((prev) =>
+      [
+        { id: runId, tool, toolLabel: label, target, runId },
+        ...prev.filter((item) => !(item.tool === tool && item.target === target)).slice(0, 5),
+      ].slice(0, MAX_RECENT_RUNS),
+    )
   }
 
   const clearCurrentResult = (tool: ToolName) => {
+    const runId = runsByTool[tool]
     setRunsByTool((prev) => {
       const next = { ...prev }
       delete next[tool]
       return next
     })
+    if (runId) updateRecentRuns((prev) => prev.filter((run) => run.runId !== runId))
   }
 
   const [search, setSearch] = useState('')
@@ -374,6 +442,19 @@ export function ToolsPage() {
     )
   }, [toolFilter])
 
+  const currentRunId = activeId === 'path_diagnostics' ? null : (runsByTool[activeId] ?? null)
+  const toolRun = useQuery({
+    queryKey: ['tool-run', currentRunId],
+    queryFn: () => {
+      if (currentRunId === null) throw new Error('No tool run is selected')
+      return fetchToolRun(currentRunId)
+    },
+    enabled: currentRunId !== null,
+    refetchInterval: (query) => (query.state.data?.status === 'running' ? 1000 : false),
+    retry: (failureCount, error) =>
+      !(error instanceof ApiError && error.status === 404) && failureCount < 2,
+  })
+
   const isToolRunning = (toolId: ActiveToolId): boolean => {
     if (toolId === 'path_diagnostics') {
       const st = pathJob.data?.status
@@ -381,17 +462,26 @@ export function ToolsPage() {
     }
     const id = runsByTool[toolId]
     if (!id) return false
+    if (toolRun.data?.run_id === id) return toolRun.data.status === 'running'
     const events = toolEvents.filter((event) => event.run_id === id)
-    if (events.length === 0) return true
+    if (events.length === 0) return false
     return !events.some((event) => event.event === 'finished' || event.event === 'failed')
   }
 
-  const currentRunId = activeId === 'path_diagnostics' ? null : (runsByTool[activeId] ?? null)
-  const runEvents = useMemo(
-    () =>
-      currentRunId === null ? [] : toolEvents.filter((event) => event.run_id === currentRunId),
-    [toolEvents, currentRunId],
-  )
+  const runEvents = useMemo(() => {
+    if (currentRunId === null) return []
+    const merged = [
+      ...(toolRun.data?.events ?? []),
+      ...toolEvents.filter((event) => event.run_id === currentRunId),
+    ]
+    const seen = new Set<string>()
+    return merged.filter((event) => {
+      const key = JSON.stringify(event)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  }, [toolEvents, currentRunId, toolRun.data])
   const finished = useMemo(
     () => [...runEvents].reverse().find((event) => event.event === 'finished'),
     [runEvents],
@@ -401,7 +491,20 @@ export function ToolsPage() {
     [runEvents],
   )
   const activeIsStreaming =
-    currentRunId !== null && finished === undefined && failedEvents.length === 0
+    currentRunId !== null &&
+    !toolRun.isError &&
+    finished === undefined &&
+    failedEvents.length === 0 &&
+    toolRun.data?.status !== 'finished' &&
+    toolRun.data?.status !== 'failed'
+  const toolRunNotFound = toolRun.error instanceof ApiError && toolRun.error.status === 404
+  const toolRunErrorMessage = toolRun.isError
+    ? toolRunNotFound
+      ? 'This tool run is no longer available on the server. Start a new run.'
+      : toolRun.error instanceof ApiError
+        ? `Could not recover this tool run: ${toolRun.error.message}`
+        : 'Could not recover this tool run. Check the connection and retry.'
+    : null
 
   const lookupResult = useMemo(
     () => runEvents.find((event) => event.tool === 'nslookup' && event.event === 'result'),
@@ -834,6 +937,11 @@ export function ToolsPage() {
             )
           })}
         </div>
+      ) : null}
+      {recentRunHistoryError ? (
+        <p role="status" className="text-label text-status-warning">
+          {recentRunHistoryError}
+        </p>
       ) : null}
 
       {/* Mobile horizontal tool switcher */}
@@ -1596,7 +1704,43 @@ export function ToolsPage() {
                     TCP timing
                   </Button>
                 </div>
-                {pathError ? <p className="text-label text-status-down">{pathError}</p> : null}
+                {pathError ? (
+                  <p role="alert" className="text-label text-status-down">
+                    {pathError}
+                  </p>
+                ) : null}
+                {pathJob.isError ? (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center gap-2 text-label text-status-down"
+                  >
+                    <span>
+                      Could not retrieve diagnostic job status:{' '}
+                      {pathJob.error instanceof ApiError
+                        ? pathJob.error.message
+                        : 'check the connection and retry.'}
+                    </span>
+                    <Button type="button" size="touch" onClick={() => void pathJob.refetch()}>
+                      Retry status
+                    </Button>
+                  </div>
+                ) : null}
+                {pathTrace.isError ? (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center gap-2 text-label text-status-down"
+                  >
+                    <span>
+                      Could not retrieve path trace:{' '}
+                      {pathTrace.error instanceof ApiError
+                        ? pathTrace.error.message
+                        : 'check the connection and retry.'}
+                    </span>
+                    <Button type="button" size="touch" onClick={() => void pathTrace.refetch()}>
+                      Retry trace
+                    </Button>
+                  </div>
+                ) : null}
 
                 {pathJob.data ? (
                   <div className="border-t border-border pt-3">
@@ -1812,6 +1956,25 @@ export function ToolsPage() {
                       ) : null}
                     </div>
 
+                    {toolRunErrorMessage ? (
+                      <div
+                        role="alert"
+                        className="flex flex-wrap items-center gap-2 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-body text-danger"
+                      >
+                        <span>{toolRunErrorMessage}</span>
+                        {!toolRunNotFound ? (
+                          <Button
+                            type="button"
+                            size="touch"
+                            variant="secondary"
+                            onClick={() => void toolRun.refetch()}
+                          >
+                            Retry recovery
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
+
                     {STREAM_FILTER_TOOLS.has(activeId) ? (
                       <div className="flex flex-wrap items-end justify-between gap-3">
                         <div className="w-64">
@@ -1838,7 +2001,8 @@ export function ToolsPage() {
                       </div>
                     ) : null}
 
-                    {runEvents.length === 0 ? (
+                    {runEvents.length === 0 && toolRunErrorMessage ? null : runEvents.length ===
+                      0 ? (
                       <p className="text-body text-muted">Waiting for output…</p>
                     ) : visibleEvents.length === 0 ? (
                       <p className="text-body text-muted">Nothing matches.</p>

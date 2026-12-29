@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { Button, Card } from '@/components'
+import { Button, Card, QueryErrors } from '@/components'
 import {
   deleteAlertChannel,
   fetchAlertChannels,
@@ -137,6 +137,23 @@ export function AlertChannelSettings() {
         </p>
       </div>
 
+      <QueryErrors
+        items={[
+          {
+            resource: 'notification channels',
+            isError: channels.isError,
+            error: channels.error,
+            onRetry: () => void channels.refetch(),
+          },
+          {
+            resource: 'delivery health',
+            isError: health.isError,
+            error: health.error,
+            onRetry: () => void health.refetch(),
+          },
+        ]}
+      />
+
       <Card>
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-label">
           <span>Queued: {pendingCount}</span>
@@ -145,18 +162,8 @@ export function AlertChannelSettings() {
             Last sent:{' '}
             {health.data?.latest_sent_at ? formatShortTime(health.data.latest_sent_at) : 'Never'}
           </span>
-          {health.isError ? <span className="text-status-down">Health unavailable.</span> : null}
         </div>
       </Card>
-
-      {channels.isError ? (
-        <Card>
-          <p className="text-body text-status-down">Could not load notification channels.</p>
-          <Button variant="secondary" className="mt-2" onClick={() => void channels.refetch()}>
-            Retry
-          </Button>
-        </Card>
-      ) : null}
 
       {channels.data?.length ? (
         <div className="grid gap-2 md:grid-cols-2">

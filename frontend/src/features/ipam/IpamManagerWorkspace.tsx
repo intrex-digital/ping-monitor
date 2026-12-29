@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   Input,
+  QueryErrors,
   Table,
   TableBody,
   TableCell,
@@ -410,6 +411,52 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
 
   return (
     <div className="flex flex-col gap-3">
+      <QueryErrors
+        items={[
+          {
+            resource: 'targets',
+            isError: targetsQuery.isError,
+            error: targetsQuery.error,
+            onRetry: () => void targetsQuery.refetch(),
+          },
+          {
+            resource: 'customers',
+            isError: customersQuery.isError,
+            error: customersQuery.error,
+            onRetry: () => void customersQuery.refetch(),
+          },
+          {
+            resource: 'active customers',
+            isError: activeCustomersQuery.isError,
+            error: activeCustomersQuery.error,
+            onRetry: () => void activeCustomersQuery.refetch(),
+          },
+          {
+            resource: 'registry blocks',
+            isError: registryQuery.isError,
+            error: registryQuery.error,
+            onRetry: () => void registryQuery.refetch(),
+          },
+          {
+            resource: 'allocation reports',
+            isError: reportsQuery.isError,
+            error: reportsQuery.error,
+            onRetry: () => void reportsQuery.refetch(),
+          },
+          {
+            resource: 'import batches',
+            isError: importBatchesQuery.isError,
+            error: importBatchesQuery.error,
+            onRetry: () => void importBatchesQuery.refetch(),
+          },
+          {
+            resource: 'assignments',
+            isError: assignmentsQuery.isError,
+            error: assignmentsQuery.error,
+            onRetry: () => void assignmentsQuery.refetch(),
+          },
+        ]}
+      />
       <Card>
         <h2 className="text-subsection-title">ISP allocation manager</h2>
         <p className="mt-1 text-label text-muted">

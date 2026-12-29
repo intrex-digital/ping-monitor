@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { Button, Card } from '@/components'
+import { Button, Card, QueryErrors } from '@/components'
 import { useTargets } from '@/features/targets/useTargets'
 import {
   addTargetDependency,
@@ -180,6 +180,40 @@ export function AlertManagement() {
 
   return (
     <div className="flex flex-col gap-4">
+      <QueryErrors
+        items={[
+          {
+            resource: 'alert rules',
+            isError: rules.isError,
+            error: rules.error,
+            onRetry: () => void rules.refetch(),
+          },
+          {
+            resource: 'targets',
+            isError: targets.isError,
+            error: targets.error,
+            onRetry: () => void targets.refetch(),
+          },
+          {
+            resource: 'maintenance windows',
+            isError: maintenance.isError,
+            error: maintenance.error,
+            onRetry: () => void maintenance.refetch(),
+          },
+          {
+            resource: 'operational health',
+            isError: operational.isError,
+            error: operational.error,
+            onRetry: () => void operational.refetch(),
+          },
+          {
+            resource: 'target dependencies',
+            isError: dependencies.isError,
+            error: dependencies.error,
+            onRetry: () => void dependencies.refetch(),
+          },
+        ]}
+      />
       <Card>
         <h2 className="text-card-title">Alert rules</h2>
         <form className="mt-3 grid gap-3 md:grid-cols-4" onSubmit={submitRule}>
@@ -337,13 +371,7 @@ export function AlertManagement() {
         {message(saveRule.error) ? (
           <p className="mt-2 text-label text-status-down">{message(saveRule.error)}</p>
         ) : null}
-        {rules.isError ? (
-          <p className="mt-3 text-status-down">Could not load alert rules.</p>
-        ) : null}
         {rules.isPending ? <p className="mt-3 text-muted">Loading alert rules…</p> : null}
-        {targets.isError ? (
-          <p className="mt-2 text-label text-status-down">Could not load targets.</p>
-        ) : null}
         <div className="mt-3 divide-y divide-grid-border">
           {rules.data?.map((rule) => (
             <div key={rule.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -520,9 +548,6 @@ export function AlertManagement() {
         {saveWindow.error ? (
           <p className="mt-2 text-label text-status-down">{message(saveWindow.error)}</p>
         ) : null}
-        {maintenance.isError ? (
-          <p className="mt-2 text-label text-status-down">Could not load maintenance windows.</p>
-        ) : null}
         {maintenance.isPending ? (
           <p className="mt-2 text-label text-muted">Loading maintenance windows…</p>
         ) : null}
@@ -625,9 +650,6 @@ export function AlertManagement() {
             </div>
           ))}
         </div>
-        {dependencies.isError ? (
-          <p className="mt-2 text-label text-status-down">Could not load target dependencies.</p>
-        ) : null}
         {dependencies.isPending && dependencyTargetId !== '' ? (
           <p className="mt-2 text-label text-muted">Loading target dependencies…</p>
         ) : null}
@@ -638,9 +660,6 @@ export function AlertManagement() {
 
       <Card>
         <h2 className="text-card-title">Monitor and retention health</h2>
-        {operational.isError ? (
-          <p className="mt-2 text-status-down">Could not load engine health.</p>
-        ) : null}
         {operational.isPending ? <p className="mt-2 text-muted">Loading engine health…</p> : null}
         {probe ? (
           <div className="mt-2 grid gap-2 text-body text-ink sm:grid-cols-2 lg:grid-cols-4">

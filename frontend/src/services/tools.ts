@@ -1,6 +1,12 @@
 /** The on-demand network tools. The run streams back over the live channel. */
 
-import type { BgpView, DnsRecordType, LookupStatusResponse } from '@/types/tools'
+import type {
+  BgpView,
+  DnsRecordType,
+  LookupStatusResponse,
+  ToolEvent,
+  ToolName,
+} from '@/types/tools'
 
 import { request } from './api'
 
@@ -8,8 +14,19 @@ export interface RunStarted {
   readonly run_id: string
 }
 
+export interface ToolRunSnapshot {
+  readonly run_id: string
+  readonly tool: ToolName
+  readonly status: 'running' | 'finished' | 'failed'
+  readonly events: readonly ToolEvent[]
+}
+
 export function fetchLookupStatus(): Promise<LookupStatusResponse> {
   return request<LookupStatusResponse>('/api/tools/status')
+}
+
+export function fetchToolRun(runId: string): Promise<ToolRunSnapshot> {
+  return request<ToolRunSnapshot>(`/api/tools/runs/${encodeURIComponent(runId)}`)
 }
 
 export function startPing(address: string, count: number): Promise<RunStarted> {

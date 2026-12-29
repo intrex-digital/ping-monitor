@@ -6,7 +6,7 @@ from typing import cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from app.api.deps import get_current_user
+from app.api.deps import require_admin
 from app.models import User
 from app.schemas.phase11 import (
     DirectoryConfigRead,
@@ -28,7 +28,7 @@ from app.services.phase11 import (
 router = APIRouter(
     prefix="/phase11",
     tags=["users-enterprise-auth"],
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(require_admin)],
 )
 
 

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { Badge, Button, Card, Input } from '@/components'
+import { Badge, Button, Card, Input, QueryErrors } from '@/components'
 import {
   createServiceCheck,
   deleteServiceCheck,
@@ -128,6 +128,22 @@ function ServiceCheckRow({
       {latest?.error_detail ? (
         <p className="text-label text-status-down">{latest.error_detail}</p>
       ) : null}
+      <QueryErrors
+        items={[
+          {
+            resource: `${check.name} results`,
+            isError: result.isError,
+            error: result.error,
+            onRetry: () => void result.refetch(),
+          },
+          {
+            resource: `${check.name} rollups`,
+            isError: rollups.isError,
+            error: rollups.error,
+            onRetry: () => void rollups.refetch(),
+          },
+        ]}
+      />
       {run.isError || toggle.isError || remove.isError ? (
         <p role="alert" className="text-label text-status-down">
           Could not complete the service-check operation.
@@ -247,11 +263,16 @@ export function ServiceChecksPanel({ targetId, host }: { targetId: number; host:
             destinations require external lookups to be enabled.
           </p>
         </div>
-        {checks.isError ? (
-          <p role="alert" className="text-label text-status-down">
-            Could not load service checks.
-          </p>
-        ) : null}
+        <QueryErrors
+          items={[
+            {
+              resource: 'service checks',
+              isError: checks.isError,
+              error: checks.error,
+              onRetry: () => void checks.refetch(),
+            },
+          ]}
+        />
         {checks.data && checks.data.length > 0 ? (
           <ul className="flex flex-col gap-2">
             {checks.data.map((check) => (

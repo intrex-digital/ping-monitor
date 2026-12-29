@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { AppLayout } from '@/app/AppLayout'
-import { Button, Card } from '@/components'
+import { Button, Card, QueryErrors } from '@/components'
 import {
   createBackup,
   fetchBackups,
@@ -50,6 +50,22 @@ export function Phase12Page() {
             Public exposure, firewall policy, encrypted database backups and log rotation.
           </p>
         </div>
+        <QueryErrors
+          items={[
+            {
+              resource: 'hardening settings',
+              isError: hardening.isError,
+              error: hardening.error,
+              onRetry: () => void hardening.refetch(),
+            },
+            {
+              resource: 'backups',
+              isError: backups.isError,
+              error: backups.error,
+              onRetry: () => void backups.refetch(),
+            },
+          ]}
+        />
         {error ? (
           <p role="alert" className="text-body text-status-down">
             {error}

@@ -1,16 +1,17 @@
 """The on-demand ping, traceroute and network lookup routes."""
 
-from typing import cast
+from typing import Any, Literal, cast
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import client_key, get_current_user
 from app.core.audit import audit
+from app.models import User
 from app.network.lookup.errors import LookupDisabledError
 from app.network.lookup.validation import InvalidLookupInputError, validate_ports
 from app.services.lookups import audit_lookup
-from app.services.tools import InvalidTargetError, ToolBusyError, ToolService
+from app.services.tools import InvalidTargetError, ToolBusyError, ToolRunSnapshot, ToolService
 
 router = APIRouter(prefix="/tools", tags=["tools"], dependencies=[Depends(get_current_user)])
 
@@ -117,6 +118,15 @@ class RunStarted(BaseModel):
     run_id: str
 
 
+class ToolRunRead(BaseModel):
+    """A recent run and its retained live events."""
+
+    run_id: str
+    tool: str
+    status: Literal["running", "finished", "failed"]
+    events: list[dict[str, Any]]
+
+
 @router.get(
     "/status",
     summary="List which lookup sources are enabled and why disabled ones are off",
@@ -124,6 +134,31 @@ class RunStarted(BaseModel):
 async def lookup_status(service: ToolService = Depends(get_tools)) -> dict[str, object]:
     """Return explicit on/off states and attribution for the lookup tools."""
     return service.lookup_status()
+
+
+@router.get(
+    "/runs/{run_id}",
+    response_model=ToolRunRead,
+    summary="Read retained events for a recent tool run",
+)
+async def read_tool_run(
+    run_id: str,
+    user: User = Depends(get_current_user),
+    service: ToolService = Depends(get_tools),
+) -> ToolRunRead:
+    """Recover a run after reconnecting, or report when its bounded history has expired."""
+    snapshot: ToolRunSnapshot | None = service.get_run(run_id, owner_id=user.id)
+    if snapshot is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="tool run is no longer available; start a new run",
+        )
+    return ToolRunRead(
+        run_id=snapshot.run_id,
+        tool=snapshot.tool,
+        status=snapshot.status,
+        events=list(snapshot.events),
+    )
 
 
 @router.post(
@@ -135,11 +170,12 @@ async def lookup_status(service: ToolService = Depends(get_tools)) -> dict[str, 
 async def start_ping(
     payload: PingRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Begin a ping. The lines arrive on the live socket as they happen."""
     try:
-        run_id = await service.start_ping(payload.address, payload.count)
+        run_id = await service.start_ping(payload.address, payload.count, owner_id=user.id)
     except InvalidTargetError as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -170,11 +206,12 @@ async def start_ping(
 async def start_traceroute(
     payload: TracerouteRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Begin a traceroute, one hop at a time, up to thirty hops."""
     try:
-        run_id = await service.start_traceroute(payload.address)
+        run_id = await service.start_traceroute(payload.address, owner_id=user.id)
     except InvalidTargetError as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -199,11 +236,12 @@ async def start_traceroute(
 async def start_pathping(
     payload: PathpingRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Probe each hop several times and stream sent/received/loss/latency statistics."""
     try:
-        run_id = await service.start_pathping(payload.address)
+        run_id = await service.start_pathping(payload.address, owner_id=user.id)
     except InvalidTargetError as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -228,11 +266,12 @@ async def start_pathping(
 async def start_nslookup(
     payload: NslookupRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Resolve a name through the system resolver and stream every IPv4 address and timing."""
     try:
-        run_id = await service.start_nslookup(payload.address)
+        run_id = await service.start_nslookup(payload.address, owner_id=user.id)
     except InvalidTargetError as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -257,12 +296,13 @@ async def start_nslookup(
 async def start_mac_lookup(
     payload: MacLookupRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Begin a MAC lookup. The result arrives on the live socket as it is ready."""
     client = client_key(request)
     try:
-        run_id = await service.start_mac_lookup(payload.address, client=client)
+        run_id = await service.start_mac_lookup(payload.address, client=client, owner_id=user.id)
     except (InvalidLookupInputError, LookupDisabledError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -287,12 +327,13 @@ async def start_mac_lookup(
 async def start_mx_lookup(
     payload: MxLookupRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Begin an MX lookup. The records arrive on the live socket as they are ready."""
     client = client_key(request)
     try:
-        run_id = await service.start_mx_lookup(payload.domain, client=client)
+        run_id = await service.start_mx_lookup(payload.domain, client=client, owner_id=user.id)
     except (InvalidLookupInputError, LookupDisabledError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -317,6 +358,7 @@ async def start_mx_lookup(
 async def start_dns_lookup(
     payload: DnsLookupRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Begin a DNS lookup for A, AAAA, MX, NS, TXT, CNAME, SOA, PTR, SRV, CAA, or ALL."""
@@ -327,6 +369,7 @@ async def start_dns_lookup(
             payload.record_type,
             resolver=payload.resolver,
             client=client,
+            owner_id=user.id,
         )
     except (InvalidLookupInputError, LookupDisabledError) as error:
         raise HTTPException(
@@ -358,13 +401,16 @@ async def start_dns_lookup(
 async def start_sntp_lookup(
     request: Request,
     payload: SntpLookupRequest | None = Body(default=None),
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Begin a time check against the configured server or a curated NTP pool organisation."""
     client = client_key(request)
     organization = None if payload is None else payload.organization
     try:
-        run_id = await service.start_sntp_lookup(organization=organization, client=client)
+        run_id = await service.start_sntp_lookup(
+            organization=organization, client=client, owner_id=user.id
+        )
     except (InvalidLookupInputError, LookupDisabledError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -394,6 +440,7 @@ async def start_sntp_lookup(
 async def start_port_scan(
     payload: PortScanRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Begin a bounded TCP connect-scan. The caller chooses the target and the ports."""
@@ -410,7 +457,9 @@ async def start_port_scan(
             if payload.ports is not None and payload.ports.strip()
             else validate_ports(preset="common")
         )
-        run_id = await service.start_port_scan(chosen_target, ports, client=client)
+        run_id = await service.start_port_scan(
+            chosen_target, ports, client=client, owner_id=user.id
+        )
     except (InvalidLookupInputError, LookupDisabledError, InvalidTargetError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -435,12 +484,13 @@ async def start_port_scan(
 async def start_ip_lookup(
     payload: IpLookupRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Begin an IP lookup for an address or hostname."""
     client = client_key(request)
     try:
-        run_id = await service.start_ip_lookup(payload.address, client=client)
+        run_id = await service.start_ip_lookup(payload.address, client=client, owner_id=user.id)
     except (InvalidLookupInputError, LookupDisabledError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -464,12 +514,13 @@ async def start_ip_lookup(
 )
 async def start_whatismyip(
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Begin an on-demand egress lookup. The browser user's address is not queried."""
     client = client_key(request)
     try:
-        run_id = await service.start_whatismyip(client=client)
+        run_id = await service.start_whatismyip(client=client, owner_id=user.id)
     except LookupDisabledError as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -499,12 +550,13 @@ async def start_whatismyip(
 async def start_ip_blacklist(
     payload: IpBlacklistRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Begin a DNSBL check; non-public addresses are refused before any DNS query."""
     client = client_key(request)
     try:
-        run_id = await service.start_ip_blacklist(payload.address, client=client)
+        run_id = await service.start_ip_blacklist(payload.address, client=client, owner_id=user.id)
     except (InvalidLookupInputError, LookupDisabledError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -529,12 +581,13 @@ async def start_ip_blacklist(
 async def start_domain_whois(
     payload: DomainWhoisRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Begin a domain WHOIS lookup."""
     client = client_key(request)
     try:
-        run_id = await service.start_domain_whois(payload.domain, client=client)
+        run_id = await service.start_domain_whois(payload.domain, client=client, owner_id=user.id)
     except (InvalidLookupInputError, LookupDisabledError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
@@ -559,12 +612,15 @@ async def start_domain_whois(
 async def start_bgp_info(
     payload: BgpInfoRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     service: ToolService = Depends(get_tools),
 ) -> RunStarted:
     """Start a BGP lookup (info, graph4, graph6, prefix4, prefix6, peer4, peer6, whois)."""
     client = client_key(request)
     try:
-        run_id = await service.start_bgp_info(payload.asn, payload.view, client=client)
+        run_id = await service.start_bgp_info(
+            payload.asn, payload.view, client=client, owner_id=user.id
+        )
     except (InvalidLookupInputError, LookupDisabledError, ValueError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)

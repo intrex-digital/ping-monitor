@@ -8,6 +8,9 @@ export { Dialog } from './Dialog'
 export type { DialogProps } from './Dialog'
 export { Input } from './Input'
 export type { InputProps } from './Input'
+export { QueryError } from './QueryError'
+export { QueryErrors } from './QueryError'
+export type { QueryErrorItem, QueryErrorProps } from './QueryError'
 export {
   Table,
   TableBody,

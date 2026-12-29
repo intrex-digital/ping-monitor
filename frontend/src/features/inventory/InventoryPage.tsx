@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 
 import { AppLayout } from '@/app/AppLayout'
-import { Button, Card } from '@/components'
+import { Button, Card, QueryErrors } from '@/components'
 import { useCreateTarget, useTargets } from '@/features/targets/useTargets'
 import type { TargetInput } from '@/types/target'
 import {
@@ -215,6 +216,34 @@ export function InventoryPage() {
             Organize targets, apply bulk operations, and export the inventory.
           </p>
         </div>
+        <QueryErrors
+          items={[
+            {
+              resource: 'device groups',
+              isError: groups.isError,
+              error: groups.error,
+              onRetry: () => void groups.refetch(),
+            },
+            {
+              resource: 'sites',
+              isError: sites.isError,
+              error: sites.error,
+              onRetry: () => void sites.refetch(),
+            },
+            {
+              resource: 'group memberships',
+              isError: memberships.isError,
+              error: memberships.error,
+              onRetry: () => void memberships.refetch(),
+            },
+            {
+              resource: 'IP reservations',
+              isError: reservations.isError,
+              error: reservations.error,
+              onRetry: () => void reservations.refetch(),
+            },
+          ]}
+        />
         {error ? (
           <p role="status" className="text-body text-status-down">
             {error}
@@ -473,6 +502,13 @@ export function InventoryPage() {
         <div className="grid gap-3 lg:grid-cols-2">
           <Card>
             <h2 className="mb-2 text-subsection-title">IPAM</h2>
+            <p className="mb-3 text-label text-muted">
+              This panel provides quick subnet calculations and legacy reservations. Use{' '}
+              <Link className="text-primary underline" to="/ipam">
+                IP Address Management
+              </Link>{' '}
+              for managed prefixes, address records, assignments, and lease monitoring.
+            </p>
             <div className="flex flex-wrap gap-2">
               <input
                 className={`${INPUT} min-w-48`}

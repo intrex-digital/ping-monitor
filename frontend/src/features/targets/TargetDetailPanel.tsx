@@ -8,7 +8,7 @@ import {
   YAxis,
 } from 'recharts'
 
-import { Badge, Card } from '@/components'
+import { Badge, Card, QueryErrors } from '@/components'
 import { Link } from 'react-router-dom'
 import { useIncidents } from '@/features/alerts/useAlerts'
 import { ServiceChecksPanel } from '@/features/targets/ServiceChecksPanel'
@@ -78,6 +78,29 @@ export function TargetDetailPanel({
         </Link>
       </div>
 
+      <QueryErrors
+        items={[
+          {
+            resource: 'latency series',
+            isError: series.isError,
+            error: series.error,
+            onRetry: () => void series.refetch(),
+          },
+          {
+            resource: 'raw samples',
+            isError: samples.isError,
+            error: samples.error,
+            onRetry: () => void samples.refetch(),
+          },
+          {
+            resource: 'active incidents',
+            isError: incidents.isError,
+            error: incidents.error,
+            onRetry: () => void incidents.refetch(),
+          },
+        ]}
+      />
+
       <div className="flex gap-1" role="group" aria-label="Time range">
         {RANGES.map((option) => (
           <button
@@ -123,9 +146,6 @@ export function TargetDetailPanel({
       <Card>
         <p className="mb-2 text-section-title">Latency</p>
         {series.isPending ? <p className="text-body text-muted">Loading series...</p> : null}
-        {series.isError ? (
-          <p className="text-body text-status-down">Could not load the series.</p>
-        ) : null}
         {series.isSuccess && points.length === 0 ? (
           <p className="text-body text-muted">No rollups in this range yet.</p>
         ) : null}

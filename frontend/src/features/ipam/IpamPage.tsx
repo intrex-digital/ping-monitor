@@ -10,6 +10,7 @@ import {
   Button,
   Card,
   Input,
+  QueryErrors,
   Table,
   TableBody,
   TableCell,
@@ -428,12 +429,51 @@ export function IpamPage() {
               record.
             </p>
           </div>
-          <Badge tone="up">
-            <Network aria-hidden="true" className="mr-1 inline size-3.5" />
-            IPv4 + IPv6
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link className="text-label text-primary underline" to="/inventory">
+              Manage sites and groups
+            </Link>
+            <Badge tone="up">
+              <Network aria-hidden="true" className="mr-1 inline size-3.5" />
+              IPv4 + IPv6
+            </Badge>
+          </div>
         </div>
 
+        <QueryErrors
+          items={[
+            {
+              resource: 'managed prefixes',
+              isError: prefixesQuery.isError,
+              error: prefixesQuery.error,
+              onRetry: () => void prefixesQuery.refetch(),
+            },
+            {
+              resource: 'address records',
+              isError: addressQuery.isError,
+              error: addressQuery.error,
+              onRetry: () => void addressQuery.refetch(),
+            },
+            {
+              resource: 'IANA registry',
+              isError: ianaQuery.isError,
+              error: ianaQuery.error,
+              onRetry: () => void ianaQuery.refetch(),
+            },
+            {
+              resource: 'sites',
+              isError: sitesQuery.isError,
+              error: sitesQuery.error,
+              onRetry: () => void sitesQuery.refetch(),
+            },
+            {
+              resource: 'targets',
+              isError: targetsQuery.isError,
+              error: targetsQuery.error,
+              onRetry: () => void targetsQuery.refetch(),
+            },
+          ]}
+        />
         {error ? (
           <div
             role="status"

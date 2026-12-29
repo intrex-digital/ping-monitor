@@ -16,8 +16,8 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.alerts import router as alerts_router
@@ -52,6 +52,7 @@ from app.api.view import router as view_router
 from app.core.config import get_settings
 from app.core.database import get_session_factory
 from app.core.http_guard import install_middleware
+from app.core.site_access import SiteScopeDeniedError
 from app.monitor.live import LiveHub
 from app.monitor.runner import EngineRunner
 from app.monitor.target_runner import TargetProbeRunner
@@ -344,6 +345,13 @@ def create_app(
         lifespan=lifespan,
     )
     install_middleware(application)
+
+    @application.exception_handler(SiteScopeDeniedError)
+    async def site_scope_denied(_request: Request, error: SiteScopeDeniedError) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={"detail": str(error)},
+        )
 
     session_factory = get_session_factory()
     application.state.session_factory = session_factory

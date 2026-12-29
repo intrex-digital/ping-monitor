@@ -21,7 +21,7 @@ export interface DocSection {
   readonly blocks: readonly DocBlock[]
 }
 
-export const DOC_VERSION = '2.0.9'
+export const DOC_VERSION = '2.0.10'
 
 export const EN_SECTIONS: readonly DocSection[] = [
   {
@@ -39,7 +39,7 @@ export const EN_SECTIONS: readonly DocSection[] = [
           rows: [
             ['Tool name', 'PulseMonitor'],
             ['Current version', DOC_VERSION],
-            ['Release date', '29 December 2026'],
+            ['Release date', '30 December 2026'],
             ['Document status', 'Live'],
             ['Primary maintainer', 'PulseMonitor engineering team'],
           ],

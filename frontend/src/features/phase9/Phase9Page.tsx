@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { AppLayout } from '@/app/AppLayout'
-import { Button, Card } from '@/components'
+import { Button, Card, QueryErrors } from '@/components'
 import { useTargets } from '@/features/targets/useTargets'
 import {
   enrollRemoteProbe,
@@ -89,6 +89,28 @@ export function Phase9Page() {
             Enroll isolated probe workers, assign targets and map dependency impact.
           </p>
         </div>
+        <QueryErrors
+          items={[
+            {
+              resource: 'targets',
+              isError: targets.isError,
+              error: targets.error,
+              onRetry: () => void targets.refetch(),
+            },
+            {
+              resource: 'remote probes',
+              isError: probes.isError,
+              error: probes.error,
+              onRetry: () => void probes.refetch(),
+            },
+            {
+              resource: 'topology',
+              isError: topology.isError,
+              error: topology.error,
+              onRetry: () => void topology.refetch(),
+            },
+          ]}
+        />
         {error ? (
           <p role="alert" className="text-body text-status-down">
             {error}

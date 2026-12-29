@@ -17,10 +17,14 @@ class FakeAuthenticator:
         username: str = "admin",
         password: str = PASSWORD,
         totp_code: str | None = None,
+        role: str = "admin",
+        user_id: int = 1,
     ) -> None:
         self._username = username
         self._password = password
         self._totp_code = totp_code
+        self._role = role
+        self._user_id = user_id
         self._tokens: dict[str, User] = {}
         self.login_attempts: list[str] = []
 
@@ -43,7 +47,11 @@ class FakeAuthenticator:
                 raise InvalidCredentialsError("the two-factor code is not correct")
 
         token = f"token-{len(self._tokens) + 1}"
-        self._tokens[token] = User(username=self._username)
+        self._tokens[token] = User(
+            id=self._user_id,
+            username=self._username,
+            role=self._role,
+        )
         return SessionGrant(
             token=token,
             username=self._username,

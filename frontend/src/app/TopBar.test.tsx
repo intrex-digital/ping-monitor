@@ -97,6 +97,26 @@ describe('AdminTopBar', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('shows a retry and disables service toggling when status cannot be loaded', async () => {
+    fetchMonitoringStatusMock
+      .mockRejectedValueOnce(new Error('service unavailable'))
+      .mockResolvedValueOnce({
+        running: true,
+        state: 'running',
+        hosts: 2,
+        last_error: null,
+      })
+
+    renderTopBar()
+
+    const retry = await screen.findByRole('button', { name: 'Retry status' })
+    const statusButton = screen.getByRole('button', { name: 'Status unavailable' })
+    expect(statusButton).toBeDisabled()
+
+    await userEvent.click(retry)
+    expect(await screen.findByRole('button', { name: 'Live' })).toBeEnabled()
+  })
+
   it('organizes destinations into expandable groups and marks the current destination', async () => {
     fetchMonitoringStatusMock.mockResolvedValue({
       running: true,

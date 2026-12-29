@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { AppLayout } from '@/app/AppLayout'
-import { Button, Card } from '@/components'
+import { Button, Card, QueryErrors } from '@/components'
 import {
   createApiToken,
   fetchApiTokens,
@@ -61,6 +61,16 @@ export function Phase10Page() {
             Scoped automation tokens, Prometheus metrics and IPv6-ready target APIs.
           </p>
         </div>
+        <QueryErrors
+          items={[
+            {
+              resource: 'API tokens',
+              isError: tokens.isError,
+              error: tokens.error,
+              onRetry: () => void tokens.refetch(),
+            },
+          ]}
+        />
         {error ? (
           <p role="alert" className="text-body text-status-down">
             {error}

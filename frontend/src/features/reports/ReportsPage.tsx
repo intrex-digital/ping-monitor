@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { AppLayout } from '@/app/AppLayout'
-import { Button, Card } from '@/components'
+import { Button, Card, QueryErrors } from '@/components'
 import { useTargets } from '@/features/targets/useTargets'
 import { fetchGroups, fetchSites } from '@/services/inventory'
 import {
@@ -138,6 +138,34 @@ export function ReportsPage() {
             Availability uses probe rollups and excludes overlapping planned maintenance.
           </p>
         </div>
+        <QueryErrors
+          items={[
+            {
+              resource: 'targets',
+              isError: targets.isError,
+              error: targets.error,
+              onRetry: () => void targets.refetch(),
+            },
+            {
+              resource: 'groups',
+              isError: groups.isError,
+              error: groups.error,
+              onRetry: () => void groups.refetch(),
+            },
+            {
+              resource: 'sites',
+              isError: sites.isError,
+              error: sites.error,
+              onRetry: () => void sites.refetch(),
+            },
+            {
+              resource: 'report schedules',
+              isError: schedules.isError,
+              error: schedules.error,
+              onRetry: () => void schedules.refetch(),
+            },
+          ]}
+        />
         {error ? (
           <p role="alert" className="text-body text-status-down">
             {error}

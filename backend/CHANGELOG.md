@@ -2,6 +2,18 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.10] - 2026-12-30
+
+### Fixed
+- Enforce site-based access for operators and viewers across linked resources and live status.
+- Restrict tool-run snapshots and live output to the user who started each run.
+- Surface failed data loads with retry controls across application modules.
+
+### Improved
+- Complete user update/delete and TOTP management workflows.
+- Connect target diagnostics and inventory/IPAM workflows; refresh the architecture and module audit.
+- Upgrade AsyncSSH to 2.25.0 to address upstream SSH protocol vulnerabilities.
+
 ## [2.0.9] - 2026-12-29
 
 ### Added

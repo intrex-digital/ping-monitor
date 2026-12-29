@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { AppLayout } from '@/app/AppLayout'
-import { Button, Card } from '@/components'
+import { Button, Card, QueryErrors } from '@/components'
 import { useTargets } from '@/features/targets/useTargets'
 import {
   enrollAgent,
@@ -85,6 +85,34 @@ export function Phase8Page() {
             Encrypted SSH backups and authenticated server health agents.
           </p>
         </div>
+        <QueryErrors
+          items={[
+            {
+              resource: 'targets',
+              isError: targets.isError,
+              error: targets.error,
+              onRetry: () => void targets.refetch(),
+            },
+            {
+              resource: 'backup profiles',
+              isError: profiles.isError,
+              error: profiles.error,
+              onRetry: () => void profiles.refetch(),
+            },
+            {
+              resource: 'configuration snapshots',
+              isError: snapshots.isError,
+              error: snapshots.error,
+              onRetry: () => void snapshots.refetch(),
+            },
+            {
+              resource: 'server agents',
+              isError: agents.isError,
+              error: agents.error,
+              onRetry: () => void agents.refetch(),
+            },
+          ]}
+        />
         {error ? (
           <p role="alert" className="text-body text-status-down">
             {error}

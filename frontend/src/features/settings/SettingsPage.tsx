@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
-import { Badge, Button, Card, Input } from '@/components'
+import { Badge, Button, Card, Input, QueryErrors } from '@/components'
 import { AlertChannelSettings } from '@/features/alerts/AlertChannelSettings'
 import { ApiError } from '@/services/api'
 import { logout } from '@/services/auth'
@@ -483,6 +483,23 @@ export function SettingsPage() {
           ) : null}
         </div>
       </div>
+
+      <QueryErrors
+        items={[
+          {
+            resource: 'settings',
+            isError: settings.isError,
+            error: settings.error,
+            onRetry: () => void settings.refetch(),
+          },
+          {
+            resource: 'monitoring status',
+            isError: monitoringStatus.isError,
+            error: monitoringStatus.error,
+            onRetry: () => void monitoringStatus.refetch(),
+          },
+        ]}
+      />
 
       <div
         role="tablist"
