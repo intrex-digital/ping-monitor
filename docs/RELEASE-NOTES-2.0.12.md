@@ -27,4 +27,3 @@ Published: 2026-12-30
 - The build could not refresh the IEEE OUI registry because TLS certificate verification failed;
   it retained the bundled registry.
 - Installer SHA-256: `3550E36884E628746792FCFD4499057B8F2FF13A7DE0C281680C0FC4D778F778`.
-- A clean-VM install/upgrade check was not performed.
