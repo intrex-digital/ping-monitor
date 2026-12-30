@@ -8,6 +8,7 @@ import { TargetFormDialog } from './TargetFormDialog'
 const fetchHostsMock = vi.hoisted(() => vi.fn())
 const fetchTargetsMock = vi.hoisted(() => vi.fn())
 const createTargetMock = vi.hoisted(() => vi.fn())
+const updateTargetMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/services/hosts', () => ({
   fetchHosts: fetchHostsMock,
@@ -21,7 +22,7 @@ vi.mock('@/services/hosts', () => ({
 vi.mock('@/services/targets', () => ({
   fetchTargets: fetchTargetsMock,
   createTarget: createTargetMock,
-  updateTarget: vi.fn(),
+  updateTarget: updateTargetMock,
   deleteTarget: vi.fn(),
   fetchTargetSamples: vi.fn(),
   fetchTargetSeries: vi.fn(),
@@ -54,6 +55,40 @@ describe('TargetFormDialog', () => {
     ])
     fetchTargetsMock.mockResolvedValue([])
     createTargetMock.mockResolvedValue({ id: 99 })
+    updateTargetMock.mockResolvedValue({ id: 99 })
+  })
+
+  it('promotes a Console-linked target only after explicit selection', async () => {
+    fetchHostsMock.mockResolvedValue([
+      {
+        id: 1,
+        target_id: 77,
+        name: 'Core Router',
+        address: '10.0.0.1',
+        group_name: 'HQ',
+        notes: null,
+        enabled: true,
+      },
+    ])
+    fetchTargetsMock.mockResolvedValue([
+      { id: 77, host_or_ip: '10.0.0.1', show_in_target_list: false },
+    ])
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const onClose = vi.fn()
+
+    render(
+      <QueryClientProvider client={client}>
+        <TargetFormDialog target={null} onClose={onClose} />
+      </QueryClientProvider>,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /Pick from Console device list/i }))
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Core Router/i }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add target' }))
+
+    expect(updateTargetMock).toHaveBeenCalledWith(77, { show_in_target_list: true })
+    expect(createTargetMock).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalled()
   })
 
   it('fills description, host, and site when selecting a single Console host', async () => {
@@ -89,6 +124,23 @@ describe('TargetFormDialog', () => {
       }),
     )
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('shows errors from failed target saves', async () => {
+    createTargetMock.mockRejectedValueOnce(new Error('Target already exists.'))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={client}>
+        <TargetFormDialog target={null} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    )
+
+    await userEvent.type(screen.getByLabelText('Description'), 'Core Router')
+    await userEvent.type(screen.getByLabelText('Host or IP'), '10.0.0.1')
+    await userEvent.click(screen.getByRole('button', { name: 'Add target' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Target already exists.')
   })
 
   it('allows selecting multiple Console devices and creating targets for all of them', async () => {

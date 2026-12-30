@@ -84,6 +84,10 @@ async def test_target_crud_state_series_samples_and_public_view(
 
     now = datetime.now(UTC)
     async with session_scope(factory) as session:
+        await session.execute(
+            text("UPDATE targets SET show_in_target_list = false WHERE id = :id"),
+            {"id": target_id},
+        )
         session.add(
             TargetState(
                 target_id=target_id,
@@ -126,6 +130,7 @@ async def test_target_crud_state_series_samples_and_public_view(
     row = next(item for item in listing.json() if item["id"] == target_id)
     assert row["protocol"] == "tcp"
     assert row["port"] == 443
+    assert row["show_in_target_list"] is False
     assert row["state"]["health_state"] == "degraded"
     assert row["loss_10m"] == pytest.approx(8.333333, abs=0.01)
 
@@ -153,6 +158,13 @@ async def test_target_crud_state_series_samples_and_public_view(
     assert updated.status_code == 200
     assert updated.json()["interval_ms"] == 7000
     assert updated.json()["port"] == 8443
+
+    promoted = client.patch(
+        f"/api/targets/{target_id}",
+        json={"show_in_target_list": True},
+    )
+    assert promoted.status_code == 200
+    assert promoted.json()["show_in_target_list"] is True
     assert updated.json()["payload_bytes"] == 32
 
 

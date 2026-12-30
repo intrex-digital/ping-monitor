@@ -4,7 +4,6 @@ import { ChevronDown, Search } from 'lucide-react'
 
 import { Button, Dialog, Input } from '@/components'
 import { useHosts } from '@/features/hosts/useHosts'
-import { ApiError } from '@/services/api'
 import type { Host } from '@/types/host'
 import type { Target, TargetInput, TargetProtocol } from '@/types/target'
 
@@ -52,25 +51,31 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
   const updateTarget = useUpdateTarget()
   const saving = submittingBatch || createTarget.isPending || updateTarget.isPending
 
-  const existingTargetHosts = useMemo(
-    () => new Set((existingTargets.data ?? []).map((item) => item.host_or_ip.toLowerCase())),
-    [existingTargets.data],
-  )
-
   const allConsoleHosts = useMemo(() => consoleHosts.data ?? [], [consoleHosts.data])
+  const availableConsoleHosts = useMemo(
+    () =>
+      allConsoleHosts.filter((host) => {
+        const linkedTarget = existingTargets.data?.find((item) => item.id === host.target_id)
+        return linkedTarget === undefined || !linkedTarget.show_in_target_list
+      }),
+    [allConsoleHosts, existingTargets.data],
+  )
   const selectedHosts: readonly Host[] = useMemo(
     () => allConsoleHosts.filter((item) => selectedConsoleHostIds.includes(item.id)),
     [allConsoleHosts, selectedConsoleHostIds],
+  )
+  const hasLinkedConsoleTargets = selectedHosts.some((host) =>
+    existingTargets.data?.some((item) => item.id === host.target_id && !item.show_in_target_list),
   )
   const isMultiSelect = target === null && selectedHosts.length > 1
 
   const filteredConsoleHosts = useMemo(() => {
     const q = pickerSearch.trim().toLowerCase()
-    if (!q) return allConsoleHosts
-    return allConsoleHosts.filter((item) =>
+    if (!q) return availableConsoleHosts
+    return availableConsoleHosts.filter((item) =>
       [item.name, item.address, item.group_name ?? ''].join(' ').toLowerCase().includes(q),
     )
-  }, [allConsoleHosts, pickerSearch])
+  }, [availableConsoleHosts, pickerSearch])
 
   function applySelection(nextIds: readonly number[]) {
     setSelectedConsoleHostIds(nextIds)
@@ -104,10 +109,8 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
   }
 
   function selectAllAvailable() {
-    const available = allConsoleHosts
-      .filter((item) => !existingTargetHosts.has(item.address.toLowerCase()))
-      .map((item) => item.id)
-    applySelection(available.length > 0 ? available : allConsoleHosts.map((item) => item.id))
+    const available = availableConsoleHosts.map((item) => item.id)
+    applySelection(available)
   }
 
   function clearSelection() {
@@ -144,19 +147,31 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
       enabled,
     }
 
-    if (isMultiSelect) {
+    if (target === null && selectedHosts.length > 0) {
       setSubmittingBatch(true)
       let remainingIds = [...selectedConsoleHostIds]
       try {
         for (const chosen of selectedHosts) {
+          const singleHostSelection = selectedHosts.length === 1
           const input: TargetInput = {
             ...baseFields,
-            name: chosen.name.trim(),
-            host_or_ip: chosen.address.trim(),
+            name: singleHostSelection ? name.trim() : chosen.name.trim(),
+            host_or_ip: singleHostSelection ? host.trim() : chosen.address.trim(),
             site: site.trim() || chosen.group_name || null,
-            notes: chosen.notes,
+            notes: singleHostSelection ? notes.trim() || null : chosen.notes,
           }
-          await createTarget.mutateAsync(input)
+          const linkedTarget = existingTargets.data?.find((item) => item.id === chosen.target_id)
+          if (linkedTarget) {
+            if (linkedTarget.show_in_target_list) {
+              throw new Error(`${chosen.name} is already in Targets.`)
+            }
+            await updateTarget.mutateAsync({
+              id: linkedTarget.id,
+              input: { show_in_target_list: true },
+            })
+          } else {
+            await createTarget.mutateAsync(input)
+          }
           remainingIds = remainingIds.filter((id) => id !== chosen.id)
         }
         onClose()
@@ -165,7 +180,7 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
           setSelectedConsoleHostIds(remainingIds)
         }
         const failedHost = allConsoleHosts.find((item) => item.id === remainingIds[0])
-        const reason = caught instanceof ApiError ? caught.message : 'Could not save the target.'
+        const reason = caught instanceof Error ? caught.message : 'Could not save the target.'
         setError(failedHost ? `Failed on "${failedHost.name}": ${reason}` : reason)
       } finally {
         setSubmittingBatch(false)
@@ -189,11 +204,16 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
       }
       onClose()
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Could not save the target.')
+      setError(caught instanceof Error ? caught.message : 'Could not save the target.')
     }
   }
 
-  const canSubmit = isMultiSelect || (name.trim() !== '' && host.trim() !== '')
+  const canSubmit =
+    (target === null && selectedHosts.length > 0) || (name.trim() !== '' && host.trim() !== '')
+  const waitingForTargetLinks =
+    target === null &&
+    selectedHosts.length > 0 &&
+    (existingTargets.isPending || existingTargets.isError)
   const submitLabel =
     target !== null
       ? 'Save changes'
@@ -218,7 +238,12 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" form="target-form" isLoading={saving} disabled={!canSubmit}>
+          <Button
+            type="submit"
+            form="target-form"
+            isLoading={saving}
+            disabled={!canSubmit || waitingForTargetLinks}
+          >
             {submitLabel}
           </Button>
         </>
@@ -251,9 +276,22 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
                 }`}
               />
             </button>
+            {hasLinkedConsoleTargets ? (
+              <p className="text-label text-muted">
+                Existing Console monitoring settings will be preserved when you add this device.
+              </p>
+            ) : null}
 
             {pickerOpen ? (
               <div className="flex flex-col gap-2 rounded-control border border-border bg-background/60 p-2.5">
+                {existingTargets.isPending ? (
+                  <p className="text-label text-muted">Loading existing target links...</p>
+                ) : null}
+                {existingTargets.isError ? (
+                  <p role="alert" className="text-label text-status-down">
+                    Existing targets could not be loaded. Retry before adding a Console device.
+                  </p>
+                ) : null}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="relative flex flex-1 items-center">
                     <Search
@@ -293,13 +331,14 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
                   <p className="py-2 text-center text-label text-muted">
                     {allConsoleHosts.length === 0
                       ? 'No devices in Console yet.'
-                      : 'No Console devices match your filter.'}
+                      : availableConsoleHosts.length === 0
+                        ? 'All Console devices are already in Targets.'
+                        : 'No Console devices match your filter.'}
                   </p>
                 ) : (
                   <div className="flex max-h-44 flex-col gap-1 overflow-y-auto pr-1">
                     {filteredConsoleHosts.map((item) => {
                       const checked = selectedConsoleHostIds.includes(item.id)
-                      const alreadyAdded = existingTargetHosts.has(item.address.toLowerCase())
                       return (
                         <label
                           key={item.id}
@@ -321,11 +360,6 @@ export function TargetFormDialog({ target, onClose }: TargetFormDialogProps) {
                               </span>
                             ) : null}
                           </span>
-                          {alreadyAdded ? (
-                            <span className="shrink-0 text-[11px] text-status-warning">
-                              already in Targets
-                            </span>
-                          ) : null}
                         </label>
                       )
                     })}

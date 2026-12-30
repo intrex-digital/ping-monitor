@@ -108,7 +108,6 @@ function Actions({
         title="Run diagnostics"
       >
         <Wrench aria-hidden="true" className="size-3.5" />
-        Tools
       </Link>
       {onEdit ? (
         <button
@@ -119,7 +118,6 @@ function Actions({
           title="Edit"
         >
           <Pencil aria-hidden="true" className="size-3.5" />
-          Edit
         </button>
       ) : null}
       {onDelete ? (
@@ -131,7 +129,6 @@ function Actions({
           title="Delete"
         >
           <Trash2 aria-hidden="true" className="size-3.5" />
-          Delete
         </button>
       ) : null}
       {onReset ? (
@@ -144,7 +141,6 @@ function Actions({
           title="Reset"
         >
           <RotateCcw aria-hidden="true" className="size-3.5" />
-          Reset
         </button>
       ) : null}
     </div>

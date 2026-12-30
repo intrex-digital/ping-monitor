@@ -33,6 +33,7 @@ export interface Target {
   readonly auto_trace_profile: 'default' | 'clean' | 'noisy'
   readonly alert_overrides_json: Record<string, unknown>
   readonly enabled: boolean
+  readonly show_in_target_list: boolean
   readonly created_at: string
   readonly updated_at: string
 }
@@ -62,6 +63,7 @@ export interface TargetInput {
   auto_trace_profile?: 'default' | 'clean' | 'noisy'
   alert_overrides_json?: Record<string, unknown>
   enabled?: boolean
+  show_in_target_list?: boolean
 }
 
 export interface TargetSample {

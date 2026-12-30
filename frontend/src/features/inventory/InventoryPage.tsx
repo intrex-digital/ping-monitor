@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AppLayout } from '@/app/AppLayout'
 import { Button, Card, Dialog, QueryErrors } from '@/components'
 import { useTargets } from '@/features/targets/useTargets'
-import { SiteGroupDiagram } from '@/features/inventory/SiteGroupDiagram'
+import { InventoryPageSwitcher } from '@/features/inventory/InventoryPageSwitcher'
 
 import {
   createGroup,
@@ -20,7 +20,6 @@ import {
   updateSite,
 } from '@/services/inventory'
 import type { InventoryGroup, InventorySite } from '@/services/inventory'
-import type { PublicState } from '@/types/publicStatus'
 
 const INPUT = 'h-9 rounded-control border border-control-border bg-surface px-3 text-body'
 
@@ -37,7 +36,6 @@ export function InventoryPage() {
   const [groupParent, setGroupParent] = useState('')
   const [siteName, setSiteName] = useState('')
   const [siteParent, setSiteParent] = useState('')
-  const [diagramSiteId, setDiagramSiteId] = useState('')
   const [editingGroup, setEditingGroup] = useState<InventoryGroup | null>(null)
   const [editingSite, setEditingSite] = useState<InventorySite | null>(null)
   const [managingGroup, setManagingGroup] = useState<InventoryGroup | null>(null)
@@ -99,10 +97,7 @@ export function InventoryPage() {
   const deleteSiteMutation = useMutation({
     mutationFn: deleteSite,
     ...mutationOptions,
-    onSuccess: (_result, siteId) => {
-      mutationOptions.onSuccess()
-      setDiagramSiteId((current) => (current === String(siteId) ? '' : current))
-    },
+    onSuccess: () => mutationOptions.onSuccess(),
   })
   const replaceGroupTargetsMutation = useMutation({
     mutationFn: ({ id, target_ids }: { id: number; target_ids: number[] }) =>
@@ -123,28 +118,15 @@ export function InventoryPage() {
     },
   })
   const targetRows = targets.data ?? []
-  const diagramTargets = targetRows.map((target) => {
-    const status: PublicState = !target.enabled
-      ? 'paused'
-      : (target.state?.health_state ?? 'unknown')
-    const latencyUs = target.state?.last_rtt_us ?? null
-    return {
-      id: target.id,
-      name: target.name,
-      host_or_ip: target.host_or_ip,
-      status,
-      latency_ms: latencyUs === null ? null : latencyUs / 1000,
-    }
-  })
-
   return (
     <AppLayout>
       <div className="flex flex-col gap-4">
-        <div>
-          <h1 className="text-section-title">Groups and sites</h1>
-          <p className="text-label text-muted">
-            Manage sites, groups and the monitored devices they contain.
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-section-title">Groups and sites</h1>
+            <p className="text-label text-muted">Manage site and group structure.</p>
+          </div>
+          <InventoryPageSwitcher />
         </div>
         <QueryErrors
           items={[
@@ -378,16 +360,6 @@ export function InventoryPage() {
             </ul>
           </Card>
         </div>
-
-        <SiteGroupDiagram
-          sites={sites.data ?? []}
-          groups={groups.data ?? []}
-          targets={diagramTargets}
-          memberships={memberships.data ?? []}
-          selectedSiteId={diagramSiteId}
-          onSiteChange={setDiagramSiteId}
-          targetsLoading={targets.isPending}
-        />
 
         <Dialog
           open={editingGroup !== null}

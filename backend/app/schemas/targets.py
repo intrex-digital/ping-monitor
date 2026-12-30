@@ -35,6 +35,7 @@ class TargetRead(BaseModel):
     auto_trace_profile: Literal["default", "clean", "noisy"] = "default"
     alert_overrides_json: dict[str, object] = Field(default_factory=dict)
     enabled: bool
+    show_in_target_list: bool = True
     created_at: datetime
     updated_at: datetime
 
@@ -88,6 +89,7 @@ class TargetUpdate(BaseModel):
     auto_trace_profile: Literal["default", "clean", "noisy"] | None = None
     alert_overrides_json: dict[str, object] | None = None
     enabled: bool | None = None
+    show_in_target_list: bool | None = None
 
     @model_validator(mode="after")
     def _normalize_host(self) -> TargetUpdate:

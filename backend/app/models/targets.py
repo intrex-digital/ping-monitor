@@ -115,6 +115,9 @@ class Target(Base):
         JSONB, server_default=text("'{}'::jsonb"), nullable=False
     )
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False)
+    show_in_target_list: Mapped[bool] = mapped_column(
+        Boolean, server_default=text("true"), nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"), nullable=False
     )
@@ -140,9 +143,7 @@ class ProbeWorker(Base):
     source_ip: Mapped[str | None] = mapped_column(INET)
     remote_token_hash: Mapped[str | None] = mapped_column(String(64))
     transport: Mapped[str] = mapped_column(String(16), server_default="local", nullable=False)
-    stale_after_seconds: Mapped[int] = mapped_column(
-        Integer, server_default="300", nullable=False
-    )
+    stale_after_seconds: Mapped[int] = mapped_column(Integer, server_default="300", nullable=False)
     status: Mapped[str] = mapped_column(String(16), server_default="active", nullable=False)
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(

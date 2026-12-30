@@ -76,10 +76,7 @@ async def api(database_url: str) -> AsyncIterator[Api]:
     finally:
         async with session_scope(factory) as session:
             await session.execute(
-                text(
-                    "DELETE FROM targets WHERE legacy_host_id IN "
-                    "(SELECT id FROM hosts)"
-                )
+                text("DELETE FROM targets WHERE legacy_host_id IN (SELECT id FROM hosts)")
             )
             await session.execute(text("DELETE FROM hosts"))
         await engine.dispose()
@@ -136,12 +133,13 @@ async def test_host_crud_manages_one_linked_target(api: Api) -> None:
     async with session_scope(api.factory) as session:
         target = await session.execute(
             text(
-                "SELECT protocol, port, interval_ms, timeout_ms, legacy_host_id "
+                "SELECT protocol, port, interval_ms, timeout_ms, legacy_host_id, "
+                "show_in_target_list "
                 "FROM targets WHERE id = :target_id"
             ),
             {"target_id": host["target_id"]},
         )
-        assert tuple(target.one()) == ("tcp", 443, 7000, 900, host["id"])
+        assert tuple(target.one()) == ("tcp", 443, 7000, 900, host["id"], False)
 
     updated = api.client.patch(
         f"/api/hosts/{host['id']}",
@@ -313,6 +311,14 @@ async def test_an_import_adds_one_hundred_hosts(api: Api) -> None:
     assert response.status_code == 200
     assert response.json()["imported"] == 100
     assert len(api.client.get("/api/hosts").json()) == 100
+    async with session_scope(api.factory) as session:
+        visible_targets = await session.scalar(
+            text(
+                "SELECT count(*) FROM targets "
+                "WHERE show_in_target_list AND host_or_ip LIKE '10.1.%'"
+            )
+        )
+    assert visible_targets == 0
 
 
 async def test_an_import_skips_duplicates_and_invalid_rows(api: Api) -> None:

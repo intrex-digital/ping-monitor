@@ -175,6 +175,7 @@ class HostService:
                     auto_trace_profile=payload.auto_trace_profile,
                     alert_overrides_json=payload.alert_overrides_json,
                     enabled=payload.enabled,
+                    show_in_target_list=False,
                     legacy_host_id=host.id,
                 )
                 session.add(target)

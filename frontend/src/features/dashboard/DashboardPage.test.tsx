@@ -216,6 +216,12 @@ describe('DashboardPage', () => {
     expect(table.getByText('12 ms')).toBeInTheDocument()
     expect(table.getAllByText('14').length).toBeGreaterThan(0)
     expect(table.getByText('00:00:30')).toBeInTheDocument()
+    expect(table.getByRole('link', { name: 'Run diagnostics for Google DNS' })).toBeInTheDocument()
+    expect(table.getByRole('button', { name: 'Edit Google DNS' })).toBeInTheDocument()
+    expect(table.queryByText('Tools', { exact: true })).not.toBeInTheDocument()
+    expect(table.queryByText('Edit', { exact: true })).not.toBeInTheDocument()
+    expect(table.queryByText('Delete', { exact: true })).not.toBeInTheDocument()
+    expect(table.queryByText('Reset', { exact: true })).not.toBeInTheDocument()
   })
 
   it('marks a slow host with the warning state but keeps the UP word', async () => {

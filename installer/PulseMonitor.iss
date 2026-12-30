@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PulseMonitor"
-#define AppVersion "2.0.17"
+#define AppVersion "2.0.18"
 #define AppPublisher "PulseMonitor"
 #define ServiceName "PulseMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=2.0.17.0
+VersionInfoVersion=2.0.18.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}

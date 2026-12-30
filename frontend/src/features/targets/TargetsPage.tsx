@@ -36,7 +36,7 @@ export function TargetsPage() {
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase()
-    const rows = targets.data ?? []
+    const rows = (targets.data ?? []).filter((target) => target.show_in_target_list)
     if (!term) return rows
     return rows.filter((target) =>
       [target.name, target.host_or_ip, target.site ?? ''].join(' ').toLowerCase().includes(term),
@@ -50,7 +50,7 @@ export function TargetsPage() {
           <div>
             <h1 className="text-section-title">Targets</h1>
             <p className="text-label text-muted">
-              Protocol, interval, state and incidents for Console-linked and standalone targets.
+              Manage probe targets. Add Console devices here when you want them tracked as targets.
             </p>
           </div>
           <Button

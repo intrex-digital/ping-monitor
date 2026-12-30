@@ -224,9 +224,7 @@ class HostImportService:
             )
             existing.update(
                 (
-                    await session.execute(
-                        select(Host.address).where(~Host.id.in_(linked_host_ids))
-                    )
+                    await session.execute(select(Host.address).where(~Host.id.in_(linked_host_ids)))
                 ).scalars()
             )
 
@@ -286,6 +284,7 @@ class HostImportService:
                             host_or_ip=row.address,
                             site=row.group_name,
                             notes=row.notes,
+                            show_in_target_list=False,
                             legacy_host_id=host.id,
                         )
                         session.add(target)
