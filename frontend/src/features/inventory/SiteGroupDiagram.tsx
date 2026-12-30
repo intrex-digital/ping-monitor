@@ -67,7 +67,6 @@ function TargetRow({ target }: { target: SiteViewTarget }) {
         ) : null}
       </span>
       <span className="flex shrink-0 items-center gap-2">
-        <Badge tone={status.tone}>{status.label}</Badge>
         <span
           aria-label={`Latency ${latency}`}
           className="text-label tabular-nums text-muted"
@@ -75,6 +74,7 @@ function TargetRow({ target }: { target: SiteViewTarget }) {
         >
           {latency}
         </span>
+        <Badge tone={status.tone}>{status.label}</Badge>
       </span>
     </li>
   )
