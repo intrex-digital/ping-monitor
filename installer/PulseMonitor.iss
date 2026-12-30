@@ -15,7 +15,7 @@
 ;   5. On uninstall, removes the service and asks whether to keep the data.
 
 #define AppName "PulseMonitor"
-#define AppVersion "2.0.15"
+#define AppVersion "2.0.16"
 #define AppPublisher "PulseMonitor"
 #define ServiceName "PulseMonitor"
 
@@ -23,7 +23,7 @@
 AppId={{8F3C2B10-7D64-4E2A-9B71-5C6E1A0D4F22}
 AppName={#AppName}
 AppVersion={#AppVersion}
-VersionInfoVersion=2.0.15.0
+VersionInfoVersion=2.0.16.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
@@ -140,12 +140,15 @@ begin
 end;
 
 function HasExistingInstallation: Boolean;
+var
+  InstallDir: String;
 begin
+  InstallDir := WizardDirValue;
   Result :=
     FileExists(ExpandConstant('{commonappdata}\PulseMonitor\pgdata\PG_VERSION')) or
     FileExists(ExpandConstant('{commonappdata}\PingMonitor\pgdata\PG_VERSION')) or
-    FileExists(ExpandConstant('{app}\PulseMonitor\PulseMonitor.exe')) or
-    FileExists(ExpandConstant('{app}\PingMonitor\PingMonitor.exe'));
+    FileExists(InstallDir + '\PulseMonitor\PulseMonitor.exe') or
+    FileExists(InstallDir + '\PingMonitor\PingMonitor.exe');
 end;
 
 function IsValidUsername(Value: String): Boolean;
