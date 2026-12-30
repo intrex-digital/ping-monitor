@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class IpamCalculateRequest(BaseModel):
@@ -44,6 +44,8 @@ class IpReservationWrite(BaseModel):
 
 
 class IpReservationRead(IpReservationWrite):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     created_at: datetime
     updated_at: datetime

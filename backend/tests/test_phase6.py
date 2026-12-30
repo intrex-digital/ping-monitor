@@ -1,9 +1,31 @@
 """Hermetic Phase 6 IPAM, discovery and mail-health tests."""
 
+from datetime import UTC, datetime
+
 import pytest
 
-from app.schemas.phase6 import DiscoveryRequest
+from app.models import IpReservation
+from app.schemas.phase6 import DiscoveryRequest, IpReservationRead
 from app.services.phase6 import Phase6Service
+
+
+def test_ip_reservation_read_accepts_an_orm_row() -> None:
+    now = datetime.now(UTC)
+    reservation = IpReservation(
+        id=1,
+        subnet="192.168.10.0/24",
+        address="192.168.10.12",
+        vrf="default",
+        name="Printer",
+        kind="reserved",
+        created_at=now,
+        updated_at=now,
+    )
+
+    result = IpReservationRead.model_validate(reservation)
+
+    assert result.address == "192.168.10.12"
+    assert result.name == "Printer"
 
 
 def test_ipam_range_calculation() -> None:
@@ -28,4 +50,3 @@ def test_ipam_request_accepts_ipv6() -> None:
 
     assert result.network == "2001:db8::"
     assert result.broadcast == "2001:db8::ffff:ffff:ffff:ffff"
-
