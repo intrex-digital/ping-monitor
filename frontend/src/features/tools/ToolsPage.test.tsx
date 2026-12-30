@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -144,6 +144,28 @@ describe('ToolsPage', () => {
     expect(await screen.findByText('Scan complete')).toBeInTheDocument()
     expect(screen.getByText('open')).toBeInTheDocument()
     expect(mocks.fetchToolRun).toHaveBeenCalledWith('run-port-1')
+  })
+
+  it('filters the mobile tool switcher by category and search', async () => {
+    const user = userEvent.setup()
+    renderToolsPage()
+
+    expect(screen.getByRole('link', { name: 'Open network utilities' })).toHaveAttribute(
+      'href',
+      '/network-utilities',
+    )
+    const mobileTools = screen.getByRole('group', { name: 'Mobile network tools' })
+    expect(within(mobileTools).getByRole('button', { name: 'Ping' })).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Mobile tool category'), 'Time & Security')
+    expect(within(mobileTools).getByRole('button', { name: 'SNTP time check' })).toBeInTheDocument()
+    expect(within(mobileTools).queryByRole('button', { name: 'Ping' })).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Search network tools'), 'blacklist')
+    expect(within(mobileTools).getByRole('button', { name: 'IP blacklist' })).toBeInTheDocument()
+    expect(
+      within(mobileTools).queryByRole('button', { name: 'Port scanner' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shows an explicit message when a restored run has expired', async () => {

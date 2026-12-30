@@ -106,6 +106,7 @@ const BGP_VIEW_OPTIONS: readonly { value: BgpView; label: string }[] = [
 const PORT_PRESET_CHIPS = ['common', 'web', 'mail', '22,80,443'] as const
 
 type Filter = 'all' | 'replies' | 'failures'
+type MobileToolGroup = 'all' | (typeof TOOL_GROUPS)[number]
 
 const FILTERS: readonly { value: Filter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -291,6 +292,7 @@ export function ToolsPage() {
   }
 
   const [toolFilter, setToolFilter] = useState('')
+  const [mobileToolGroup, setMobileToolGroup] = useState<MobileToolGroup>('all')
   const [recentRunHistoryError, setRecentRunHistoryError] = useState<string | null>(null)
   const [copiedJson, setCopiedJson] = useState(false)
 
@@ -441,6 +443,13 @@ export function ToolsPage() {
         item.description.toLowerCase().includes(q),
     )
   }, [toolFilter])
+  const mobileToolItems = useMemo(
+    () =>
+      filteredToolItems.filter(
+        (item) => mobileToolGroup === 'all' || item.group === mobileToolGroup,
+      ),
+    [filteredToolItems, mobileToolGroup],
+  )
 
   const currentRunId = activeId === 'path_diagnostics' ? null : (runsByTool[activeId] ?? null)
   const toolRun = useQuery({
@@ -889,6 +898,12 @@ export function ToolsPage() {
             Interactive diagnostics workspace with live streaming, quick pivots, and per-tool
             results.
           </p>
+          <Link
+            to="/network-utilities"
+            className="mt-1 inline-flex text-label text-primary underline hover:no-underline"
+          >
+            Open network utilities
+          </Link>
         </div>
 
         {lookupStatus.data ? (
@@ -944,40 +959,85 @@ export function ToolsPage() {
         </p>
       ) : null}
 
-      {/* Mobile horizontal tool switcher */}
-      <div
-        role="tablist"
-        aria-label="Network tools"
-        className="flex gap-1.5 overflow-x-auto rounded-card border border-border bg-surface p-1.5 lg:hidden"
-      >
-        {TOOL_ITEMS.map((item) => {
-          const Icon = item.icon
-          const selected = activeId === item.id
-          const running = isToolRunning(item.id)
-          const hasResult = item.id !== 'path_diagnostics' && Boolean(runsByTool[item.id])
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => selectTool(item.id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-control px-3 py-1.5 text-label transition-colors ${
-                selected ? 'bg-primary font-medium text-on-primary' : 'text-ink hover:bg-background'
-              }`}
-            >
-              {running ? (
-                <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-              ) : (
-                <Icon aria-hidden="true" className="size-3.5" />
-              )}
-              {item.label}
-              {hasResult && !selected && !running ? (
-                <span className="size-1.5 rounded-full bg-primary" aria-label="has results" />
-              ) : null}
-            </button>
-          )
-        })}
+      {/* Mobile tool navigation keeps the same search and categories as the desktop sidebar. */}
+      <div className="flex flex-col gap-2 lg:hidden">
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <label className="relative flex items-center">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 size-3.5 text-muted"
+            />
+            <input
+              type="search"
+              aria-label="Search network tools"
+              placeholder="Search tools..."
+              value={toolFilter}
+              onChange={(event) => setToolFilter(event.target.value)}
+              className="h-9 w-full rounded-control border border-control-border bg-surface pl-8 pr-2.5 text-label text-ink placeholder:text-muted"
+            />
+          </label>
+          <select
+            aria-label="Mobile tool category"
+            value={mobileToolGroup}
+            onChange={(event) => {
+              const group = event.target.value as MobileToolGroup
+              setMobileToolGroup(group)
+              setToolFilter('')
+              if (group !== 'all') {
+                const firstToolInGroup = TOOL_ITEMS.find((item) => item.group === group)
+                if (firstToolInGroup) selectTool(firstToolInGroup.id)
+              }
+            }}
+            className="h-9 rounded-control border border-control-border bg-surface px-3 text-label text-ink"
+          >
+            <option value="all">All categories</option>
+            {TOOL_GROUPS.map((group) => (
+              <option key={group} value={group}>
+                {group}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div
+          role="group"
+          aria-label="Mobile network tools"
+          className="flex gap-1.5 overflow-x-auto rounded-card border border-border bg-surface p-1.5"
+        >
+          {mobileToolItems.map((item) => {
+            const Icon = item.icon
+            const selected = activeId === item.id
+            const running = isToolRunning(item.id)
+            const hasResult = item.id !== 'path_diagnostics' && Boolean(runsByTool[item.id])
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => selectTool(item.id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-control px-3 py-1.5 text-label transition-colors ${
+                  selected
+                    ? 'bg-primary font-medium text-on-primary'
+                    : 'text-ink hover:bg-background'
+                }`}
+              >
+                {running ? (
+                  <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                ) : (
+                  <Icon aria-hidden="true" className="size-3.5" />
+                )}
+                {item.label}
+                {hasResult && !selected && !running ? (
+                  <span className="size-1.5 rounded-full bg-primary" aria-label="has results" />
+                ) : null}
+              </button>
+            )
+          })}
+          {mobileToolItems.length === 0 ? (
+            <p className="px-2 py-2 text-label text-muted">
+              No tools match &ldquo;{toolFilter}&rdquo;.
+            </p>
+          ) : null}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[252px_minmax(0,1fr)]">

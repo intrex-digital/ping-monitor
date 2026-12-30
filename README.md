@@ -2,7 +2,7 @@
 
 **Self-hosted Windows network monitoring, path diagnostics, and lookup suite.**
 
-PulseMonitor runs continuous ICMP monitoring as a native Windows service, stores telemetry in a bundled PostgreSQL 17 database, and serves a real-time HTTPS web console with live WebSocket updates, outage history, incident tracking, and 13 built-in network diagnostic and lookup tools.
+PulseMonitor runs continuous ICMP monitoring as a native Windows service, stores telemetry in a bundled PostgreSQL 17 database, and serves a real-time HTTPS web console with live WebSocket updates, outage history, incident tracking, and 15 built-in network diagnostic and lookup tools.
 
 ---
 
@@ -15,15 +15,15 @@ PulseMonitor runs continuous ICMP monitoring as a native Windows service, stores
 - **Outage Logs (`/logs`):** Filterable open/closed outage timeline with exact timestamps and durations.
 - **Bilingual In-App Manual (`/docs`):** Built-in English and Bangla documentation with printable PDF support.
 
-### 13 Integrated Network & Lookup Tools (`/tools`)
+### 15 Integrated Network & Lookup Tools (`/tools`)
 Organized into a dynamic grouped tool switcher with live streaming output, KPI summary cards, recent runs strip, Copy JSON / Export CSV actions, and cross-tool pivots (`IP`, `Ping`, `DNS`, `Graph ASxxxx`):
 
 | Category | Tools | Highlights & Mechanisms |
 |---|---|---|
 | **Connectivity** | **Ping**, **Traceroute**, **Pathping**, **Path diagnostics** | Native Windows `IcmpSendEcho` via `ctypes` (no shell calls), per-hop loss & jitter bars, queued **MTR** (path hash, ASN, probable rate-limit detection), **PMTUD** (DF MTU discovery), and **TCP timing** (SYN-to-SYN-ACK). |
 | **DNS & Mail** | **DNS lookup**, **MX lookup**, **NSLookup** | Wire-format UDP/TCP DNS client supporting `ALL`, `A`, `AAAA`, `MX`, `NS`, `TXT`, `CNAME`, `SOA`, `PTR`, `SRV`, `CAA`; full-packet compression pointer resolution; TTL caching; primary → secondary resolver fallback. |
-| **Address & Routing** | **IP lookup**, **Domain Whois**, **BGP information**, **MAC vendor** | Local scope guard (private IPs never leave the host), **IPinfo.io** Lite & Free JSON, **RDAP / port-43 WHOIS**, offline **GeoIP** & **IEEE OUI** (`MA-L`/`MA-M`/`MA-S`), RouteViews + RIPEstat **Prefixes/Peers** with ASN descriptions, and an interactive **BGP Propagation Graph** (`Graph v4`/`v6`) with hover tooltips. |
-| **Time & Security** | **SNTP time check**, **Port scanner** | Read-only SNTPv4 client across 10 curated NTP pool organizations (`pool.ntp.org`, Google, Cloudflare, Apple, Microsoft, NIST, Meta, Ubuntu, Debian, AWS) or configured server; bounded TCP connect scanner (up to 100 ports). |
+| **Address & Routing** | **IP lookup**, **What is my IP**, **Domain Whois**, **BGP information**, **MAC vendor** | Local scope guard (private IPs never leave the host), **IPinfo.io** Lite & Free JSON, server egress discovery, **RDAP / port-43 WHOIS**, offline **GeoIP** & **IEEE OUI** (`MA-L`/`MA-M`/`MA-S`), RouteViews + RIPEstat **Prefixes/Peers** with ASN descriptions, and an interactive **BGP Propagation Graph** (`Graph v4`/`v6`) with hover tooltips. |
+| **Time & Security** | **SNTP time check**, **Port scanner**, **IP blacklist** | Read-only SNTPv4 client across 10 curated NTP pool organizations (`pool.ntp.org`, Google, Cloudflare, Apple, Microsoft, NIST, Meta, Ubuntu, Debian, AWS) or configured server; bounded TCP connect scanner (up to 100 ports); DNS blocklist lookup for public IPv4 addresses. |
 
 ### Security & Architecture
 - **HTTPS by Default:** Automatically generates and persists a 2048-bit RSA self-signed certificate in `%ProgramData%\PulseMonitor\certs` (or loads custom PEM files), with `Strict-Transport-Security` and `Secure` session cookies.

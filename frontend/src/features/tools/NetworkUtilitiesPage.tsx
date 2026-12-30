@@ -111,6 +111,12 @@ export function NetworkUtilitiesPage() {
           <p className="text-label text-muted">
             Run subnet discovery, quick IP calculations, Wake-on-LAN, and mail health checks.
           </p>
+          <Link
+            className="mt-1 inline-flex text-label text-primary underline hover:no-underline"
+            to="/tools"
+          >
+            Open network diagnostics
+          </Link>
         </div>
 
         <QueryErrors

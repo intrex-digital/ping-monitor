@@ -68,6 +68,10 @@ describe('NetworkUtilitiesPage', () => {
     expect(screen.getByRole('heading', { name: 'Subnet discovery' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Wake-on-LAN' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Mail health' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open network diagnostics' })).toHaveAttribute(
+      'href',
+      '/tools',
+    )
     expect(screen.getByRole('link', { name: 'IP Address Management' })).toHaveAttribute(
       'href',
       '/ipam',

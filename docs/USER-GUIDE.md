@@ -161,7 +161,7 @@ calculations and legacy reservations are available on the separate **Network uti
 ## Network utilities (`/network-utilities`)
 
 This page keeps quick operational utilities separate from **Groups & sites**, which is dedicated to
-site and group management:
+site and group management. Use **Open network diagnostics** to switch to the `/tools` workspace:
 
 - **IPAM quick tools:** Calculate subnet ranges, inspect allocations, and import/export or manage legacy reservations. Use **IP Address Management** for managed prefixes and address inventory.
 - **Subnet discovery:** Run a bounded ICMP or TCP sweep, review responsive devices, and add discovered devices as targets.
@@ -170,7 +170,10 @@ site and group management:
 
 ## Network Tools (`/tools`)
 
-The **Tools** workspace features a grouped tool switcher (sidebar on desktop, tabs on mobile), a **Recent** runs strip, KPI summary cards, **Copy JSON** / **Export CSV** / **Clear** actions, and cross-tool pivot buttons (`IP`, `Ping`, `DNS`, `Graph ASxxxx`).
+The **Tools** workspace features a grouped tool switcher (searchable sidebar on desktop; search and
+category filtering on mobile), a **Recent** runs strip, KPI summary cards, **Copy JSON** / **Export
+CSV** / **Clear** actions, and cross-tool pivot buttons (`IP`, `Ping`, `DNS`, `Graph ASxxxx`). Use
+**Open network utilities** to switch to the `/network-utilities` workspace.
 
 | Category | Tool | Mechanism & Capabilities |
 |---|---|---|
@@ -182,11 +185,13 @@ The **Tools** workspace features a grouped tool switcher (sidebar on desktop, ta
 | **DNS & Mail** | **MX lookup** | Direct MX query with full-packet compression pointer resolution, UDP/TCP fallback, TTL cache, and primary → secondary resolver fallback. |
 | **DNS & Mail** | **NSLookup** | Fast IPv4 system resolver lookup with IP and Ping pivots. |
 | **Address & Routing** | **IP lookup** | Local scope classification (private/loopback/link-local never leave the machine), concurrent **IPinfo.io** Lite & Free JSON, **RDAP / port-43 WHOIS**, and offline **GeoIP**. |
+| **Address & Routing** | **What is my IP** | Discover this PulseMonitor server's public IPv4 and IPv6 egress addresses. |
 | **Address & Routing** | **Domain Whois** | IANA `dns.json` RDAP bootstrap with bounded port-43 WHOIS fallback; masked registrant fields are labelled explicitly. |
 | **Address & Routing** | **BGP information** | **ASN Info** & **Whois** (RDAP); **Prefix v4/v6** & **Peer v4/v6** (RouteViews JSON + RIPEstat `asn-neighbours` fallback + batched `as-names` descriptions); **Graph v4/v6** interactive SVG adjacency graph (Upstreams, Target, Peers, Downstreams, hover tooltip with ASN + description, role filters, zoom, and `bgp.he.net` link). |
 | **Address & Routing** | **MAC vendor** | Offline IEEE OUI (`MA-L` / `MA-M` / `MA-S`) lookup from the bundled `oui.tsv` registry. |
 | **Time & Security** | **SNTP time check** | Strictly read-only SNTPv4 client. Queries 10 curated NTP pool organizations (`pool.ntp.org`, Google, Cloudflare, Apple, Microsoft, NIST, Meta, Ubuntu, Debian, AWS) in parallel or your configured server, showing `Server`, `Endpoint IP`, `Network Time`, `Local Start Time`, `Local End Time`, `Round Trip Delay`, `Offset`, and `Stratum` (`Fastest` badge). |
 | **Time & Security** | **Port scanner** | Bounded TCP connect scan (up to 100 ports; presets `common`, `web`, `mail`, or custom list) with Open/Closed/Filtered KPIs and filters. Local networks allowed by default; public targets require explicit opt-in. |
+| **Time & Security** | **IP blacklist** | Check a public IPv4 address against supported DNS blocklists. |
 
 > **Air-gapped default:** External lookups (`DNS`, `MX`, `SNTP pools`, `IPinfo`, `RDAP`, `BGP`, and `remote Port Scan`) are disabled by default. Enable them in **Settings → Lookup tools**.
 
