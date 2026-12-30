@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
+import { ListTree, Network } from 'lucide-react'
 
 import { Badge, Button, Card } from '@/components'
 import type { PublicState } from '@/types/publicStatus'
+import { formatLatency } from '@/utils/format'
 
 interface SiteViewSite {
   id: number
@@ -21,6 +23,7 @@ interface SiteViewTarget {
   id: number
   name: string
   status: PublicState
+  latency_ms: number | null
   host_or_ip?: string | null
 }
 
@@ -53,6 +56,7 @@ function targetStatus(target: SiteViewTarget): {
 
 function TargetRow({ target }: { target: SiteViewTarget }) {
   const status = targetStatus(target)
+  const latency = formatLatency(target.latency_ms)
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -62,7 +66,16 @@ function TargetRow({ target }: { target: SiteViewTarget }) {
           <span className="font-mono text-label text-muted">{target.host_or_ip}</span>
         ) : null}
       </span>
-      <Badge tone={status.tone}>{status.label}</Badge>
+      <span className="flex shrink-0 items-center gap-2">
+        <Badge tone={status.tone}>{status.label}</Badge>
+        <span
+          aria-label={`Latency ${latency}`}
+          className="text-label tabular-nums text-muted"
+          title="Latency"
+        >
+          {latency}
+        </span>
+      </span>
     </li>
   )
 }
@@ -178,24 +191,25 @@ export function SiteGroupDiagram({
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
-          <div className="flex flex-col gap-1">
-            <span className="text-label font-medium">View</span>
-            <div role="group" aria-label="Site view options" className="flex flex-wrap gap-2">
-              <Button
-                variant={view === 'diagram' ? 'primary' : 'secondary'}
-                aria-pressed={view === 'diagram'}
-                onClick={() => setView('diagram')}
-              >
-                View - 01: Site Diagram
-              </Button>
-              <Button
-                variant={view === 'tree' ? 'primary' : 'secondary'}
-                aria-pressed={view === 'tree'}
-                onClick={() => setView('tree')}
-              >
-                View - 02: Tree View
-              </Button>
-            </div>
+          <div role="group" aria-label="Site view options" className="flex gap-2">
+            <Button
+              variant={view === 'diagram' ? 'primary' : 'secondary'}
+              aria-label="Site Diagram view"
+              aria-pressed={view === 'diagram'}
+              title="Site Diagram"
+              onClick={() => setView('diagram')}
+            >
+              <Network aria-hidden="true" className="size-4" />
+            </Button>
+            <Button
+              variant={view === 'tree' ? 'primary' : 'secondary'}
+              aria-label="Tree view"
+              aria-pressed={view === 'tree'}
+              title="Tree View"
+              onClick={() => setView('tree')}
+            >
+              <ListTree aria-hidden="true" className="size-4" />
+            </Button>
           </div>
           <label className="flex min-w-56 flex-col gap-1 text-label font-medium">
             Select site

@@ -81,10 +81,10 @@ async def test_a_sample_is_idempotent_and_rollups_accept_the_bucket(
     target_id = await session.scalar(
         text(
             "INSERT INTO targets (name, host_or_ip) "
-            "VALUES ('schema-check', '127.0.0.1') RETURNING id"
+            "VALUES ('schema-check', '192.0.2.1') RETURNING id"
         )
     )
-    sent_at = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
+    sent_at = datetime.now(UTC).replace(second=0, microsecond=0)
     statement = text(
         "INSERT INTO probe_samples (target_id, worker_id, ts, status, rtt_us) "
         "VALUES (:target_id, 1, :ts, 0, 1500) ON CONFLICT DO NOTHING"

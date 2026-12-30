@@ -2,6 +2,16 @@
 
 All notable changes to PulseMonitor will be documented in this file.
 
+## [2.0.13] - 2026-12-30
+
+### Added
+- Show the latest probe latency beside each device's status in site diagram and tree views.
+- Include public-safe target latency in the public site hierarchy.
+
+### Improved
+- Replace text labels in the site view switcher with accessible diagram and tree icons.
+- Focus Public Status on the selected site hierarchy instead of the legacy hosts table.
+
 ## [2.0.12] - 2026-12-30
 
 ### Added

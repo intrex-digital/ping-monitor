@@ -24,12 +24,13 @@ const memberships: GroupMembership[] = [
   { group_id: 11, target_id: 101 },
 ]
 
-function target(id: number, name: string, status: PublicState) {
+function target(id: number, name: string, status: PublicState, latency_ms: number | null) {
   return {
     id,
     name,
     host_or_ip: `192.0.2.${id - 99}`,
     status,
+    latency_ms,
   }
 }
 
@@ -40,9 +41,9 @@ describe('SiteGroupDiagram', () => {
         sites={sites}
         groups={groups}
         targets={[
-          target(100, 'Core router', 'up'),
-          target(101, 'Branch switch', 'down'),
-          target(102, 'Access switch', 'degraded'),
+          target(100, 'Core router', 'up', 42),
+          target(101, 'Branch switch', 'down', 150),
+          target(102, 'Access switch', 'degraded', 27.4),
         ]}
         memberships={memberships}
         selectedSiteId="1"
@@ -55,9 +56,28 @@ describe('SiteGroupDiagram', () => {
     expect(screen.getByText('Core network')).toBeInTheDocument()
     expect(screen.getByText('Core router')).toBeInTheDocument()
     expect(screen.getByText('Up')).toBeInTheDocument()
+    expect(screen.getByText('42 ms')).toBeInTheDocument()
     expect(screen.queryByText('Branch switch')).not.toBeInTheDocument()
     expect(screen.getByText('Access switch')).toBeInTheDocument()
+    expect(screen.getByText('27 ms')).toBeInTheDocument()
     expect(screen.getByText('1 up')).toBeInTheDocument()
+  })
+
+  it('shows latency beside a down device state', () => {
+    render(
+      <SiteGroupDiagram
+        sites={sites}
+        groups={groups}
+        targets={[target(101, 'Branch switch', 'down', 150)]}
+        memberships={memberships}
+        selectedSiteId="2"
+        onSiteChange={vi.fn()}
+        targetsLoading={false}
+      />,
+    )
+
+    expect(screen.getByText('Down')).toBeInTheDocument()
+    expect(screen.getByText('150 ms')).toBeInTheDocument()
   })
 
   it('switches to a nested tree view and exposes the active view accessibly', async () => {
@@ -67,9 +87,9 @@ describe('SiteGroupDiagram', () => {
         sites={sites}
         groups={groups}
         targets={[
-          target(100, 'Core router', 'up'),
-          target(101, 'Branch switch', 'down'),
-          target(102, 'Access switch', 'degraded'),
+          target(100, 'Core router', 'up', 42),
+          target(101, 'Branch switch', 'down', 150),
+          target(102, 'Access switch', 'degraded', 27.4),
         ]}
         memberships={memberships}
         selectedSiteId="1"
@@ -78,8 +98,8 @@ describe('SiteGroupDiagram', () => {
       />,
     )
 
-    const diagramButton = screen.getByRole('button', { name: 'View - 01: Site Diagram' })
-    const treeButton = screen.getByRole('button', { name: 'View - 02: Tree View' })
+    const diagramButton = screen.getByRole('button', { name: 'Site Diagram view' })
+    const treeButton = screen.getByRole('button', { name: 'Tree view' })
     expect(diagramButton).toHaveAttribute('aria-pressed', 'true')
     await user.click(treeButton)
 
@@ -88,6 +108,7 @@ describe('SiteGroupDiagram', () => {
     expect(screen.getByText('Access layer')).toBeInTheDocument()
     expect(screen.getByText('Access switch')).toBeInTheDocument()
     expect(screen.getByText('Degraded')).toBeInTheDocument()
+    expect(screen.getByText('27 ms')).toBeInTheDocument()
     expect(screen.queryByText('Branch switch')).not.toBeInTheDocument()
   })
 

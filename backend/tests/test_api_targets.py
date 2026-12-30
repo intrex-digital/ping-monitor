@@ -196,6 +196,7 @@ async def test_public_snapshot_includes_a_sanitized_site_hierarchy(
                     worker_id=1,
                     health_state="degraded",
                     state_since=now,
+                    last_rtt_us=42400,
                     current_loss_streak=1,
                     flap_count_1h=0,
                     last_sample_at=now,
@@ -224,6 +225,7 @@ async def test_public_snapshot_includes_a_sanitized_site_hierarchy(
             "id": target_id,
             "name": "api-target",
             "status": "degraded",
+            "latency_ms": 42.4,
         }
         assert snapshot["memberships"] == [{"target_id": target_id, "group_id": group_id}]
         assert "10.99.255.254" not in response.text

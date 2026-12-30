@@ -1,7 +1,6 @@
 """Integration tests for the host repository."""
 
 import pytest
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories import HostRepository
@@ -22,14 +21,14 @@ async def test_add_stores_the_host_and_gives_it_an_id(session: AsyncSession) -> 
     assert stored.enabled is True
 
 
-async def test_two_hosts_cannot_share_an_address(session: AsyncSession) -> None:
+async def test_repository_leaves_duplicate_address_policy_to_service(
+    session: AsyncSession,
+) -> None:
     hosts = HostRepository(session)
-    await hosts.add(name="core-1", address="10.0.0.1")
+    first = await hosts.add(name="core-1", address="10.0.0.1")
+    second = await hosts.add(name="core-2", address="10.0.0.1")
 
-    # The savepoint keeps the outer transaction usable after the expected failure.
-    with pytest.raises(IntegrityError):
-        async with session.begin_nested():
-            await hosts.add(name="core-2", address="10.0.0.1")
+    assert first.id != second.id
 
 
 async def test_the_list_is_ordered_by_name(session: AsyncSession) -> None:

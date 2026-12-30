@@ -64,9 +64,7 @@ async def test_backfill_maps_rows_and_verifies(session: AsyncSession) -> None:
 
     target = (
         await session.execute(
-            text(
-                "SELECT id, name, host_or_ip, protocol FROM targets WHERE legacy_host_id = :id"
-            ),
+            text("SELECT id, name, host_or_ip, protocol FROM targets WHERE legacy_host_id = :id"),
             {"id": host_id},
         )
     ).one()
@@ -119,7 +117,7 @@ async def test_backfill_maps_rows_and_verifies(session: AsyncSession) -> None:
 
 
 async def test_backfill_is_idempotent_and_can_verify_only(session: AsyncSession) -> None:
-    await _seed_legacy(session)
+    host_id = await _seed_legacy(session)
 
     first = await BackfillService(session).run(freeze=False)
     second = await BackfillService(session).run(freeze=False)
@@ -128,9 +126,32 @@ async def test_backfill_is_idempotent_and_can_verify_only(session: AsyncSession)
     assert first["ok"] is True
     assert second["ok"] is True
     assert verified["ok"] is True
-    assert await session.scalar(text("SELECT count(*) FROM probe_samples")) == 3
-    assert await session.scalar(text("SELECT count(*) FROM target_health_events")) == 2
-    assert await session.scalar(text("SELECT count(*) FROM targets")) == 1
+    target_id = await session.scalar(
+        text("SELECT id FROM targets WHERE legacy_host_id = :host_id"),
+        {"host_id": host_id},
+    )
+    assert target_id is not None
+    assert (
+        await session.scalar(
+            text("SELECT count(*) FROM targets WHERE legacy_host_id = :host_id"),
+            {"host_id": host_id},
+        )
+        == 1
+    )
+    assert (
+        await session.scalar(
+            text("SELECT count(*) FROM probe_samples WHERE target_id = :target_id"),
+            {"target_id": target_id},
+        )
+        == 3
+    )
+    assert (
+        await session.scalar(
+            text("SELECT count(*) FROM target_health_events WHERE target_id = :target_id"),
+            {"target_id": target_id},
+        )
+        == 2
+    )
 
 
 async def test_target_id_collision_does_not_overwrite_existing_target(
@@ -139,8 +160,7 @@ async def test_target_id_collision_does_not_overwrite_existing_target(
     host_id = 9_000_000_000_000
     await session.execute(
         text(
-            "INSERT INTO hosts (id, name, address) "
-            "VALUES (:id, 'legacy-collision', '10.20.30.41')"
+            "INSERT INTO hosts (id, name, address) VALUES (:id, 'legacy-collision', '10.20.30.41')"
         ),
         {"id": host_id},
     )

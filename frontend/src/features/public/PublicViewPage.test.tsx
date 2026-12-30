@@ -35,7 +35,7 @@ describe('PublicViewPage', () => {
           site_id: 1,
         },
       ],
-      targets: [{ id: 100, name: 'Public router', status: 'up' }],
+      targets: [{ id: 100, name: 'Public router', status: 'up', latency_ms: 42 }],
       memberships: [{ target_id: 100, group_id: 10 }],
       hosts: [
         {
@@ -60,27 +60,29 @@ describe('PublicViewPage', () => {
     })
   })
 
-  it('shows the hosts read-only, with no management buttons', async () => {
+  it('shows the site hierarchy without the legacy hosts table', async () => {
     renderPage()
 
-    expect((await screen.findAllByText('Google DNS')).length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Edge router').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('UP').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('DOWN').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('12 ms').length).toBeGreaterThan(0)
-
-    expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Reset/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Add Host' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Go to Console' })).toBeInTheDocument()
+    expect(await screen.findByText('Public site')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByText('Google DNS')).not.toBeInTheDocument()
+    expect(screen.queryByText('Edge router')).not.toBeInTheDocument()
   })
 
-  it('says so when no hosts have been added', async () => {
-    fetchPublicStatusMock.mockResolvedValue({ at: '2026-12-12T10:30:00Z', hosts: [] })
+  it('shows an empty state when no sites are configured', async () => {
+    fetchPublicStatusMock.mockResolvedValue({
+      at: '2026-12-12T10:30:00Z',
+      hosts: [],
+      sites: [],
+      groups: [],
+      targets: [],
+      memberships: [],
+    })
     renderPage()
 
-    expect(await screen.findByText('No hosts have been added yet.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('No sites have been configured for public monitoring.'),
+    ).toBeInTheDocument()
   })
 
   it('shows a selectable public site tree without target addresses', async () => {
@@ -89,10 +91,11 @@ describe('PublicViewPage', () => {
 
     expect(await screen.findByText('Public site')).toBeInTheDocument()
     await user.selectOptions(screen.getByRole('combobox', { name: 'Select site to view' }), '1')
-    await user.click(screen.getByRole('button', { name: 'View - 02: Tree View' }))
+    await user.click(screen.getByRole('button', { name: 'Tree view' }))
 
     expect(screen.getByText('Public devices')).toBeInTheDocument()
     expect(screen.getByText('Public router')).toBeInTheDocument()
+    expect(screen.getByText('42 ms')).toBeInTheDocument()
     expect(screen.queryByText('192.0.2.100')).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Select site to view' })).toHaveValue('1')
   })

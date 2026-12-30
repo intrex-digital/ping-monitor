@@ -4,6 +4,6 @@ It lives outside `app.main` so a command such as `PulseMonitor.exe --version` do
 the application (which reads the protected configuration) before it can print a version.
 """
 
-APP_VERSION = "2.0.12"
+APP_VERSION = "2.0.13"
 
 __all__ = ["APP_VERSION"]

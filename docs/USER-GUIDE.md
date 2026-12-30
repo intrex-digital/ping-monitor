@@ -55,10 +55,10 @@ create a group and use **Manage** to add or remove target devices. Create a site
 dialog to assign groups. A group can be unassigned or belong to one site; selecting it for another
 site moves it. Use **Edit** to update names, descriptions, or a site's parent.
 
-Select a site to view its groups and their target devices. Switch between **View - 01: Site Diagram**
-and **View - 02: Tree View**; the tree view shows nested groups. Device status is refreshed from
-monitoring data about every 10 seconds. Before deleting a site, remove or move its groups. Targets may
-be managed from more than one group.
+Select a site to view its groups and their target devices, including device state and latest latency.
+Use the diagram and tree icons to switch views; the tree view shows nested groups. Device status is
+refreshed from monitoring data about every 10 seconds. Before deleting a site, remove or move its
+groups. Targets may be managed from more than one group.
 
 ## IP Address Management (`/ipam`)
 
@@ -156,7 +156,7 @@ calculations and legacy reservations are available on the separate **Network uti
 ## Logs (`/logs`) & Public Status (`/`)
 
 - **Logs (`/logs`):** Lists outage history (`Open` / `Closed`) with Host and State filters, timestamps, and durations.
-- **Public Status (`/` or `/view`):** Read-only status page requiring no login, showing host description, address, status, latency, loss, and duration. Select a site to view its groups and device states; switch between **View - 01: Site Diagram** and **View - 02: Tree View**.
+- **Public Status (`/` or `/view`):** Read-only page requiring no login. Select a site to view its groups, device states, and latest latencies; use the diagram and tree icons to switch views.
 
 ## Network utilities (`/network-utilities`)
 

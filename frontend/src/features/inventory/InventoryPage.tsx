@@ -127,11 +127,13 @@ export function InventoryPage() {
     const status: PublicState = !target.enabled
       ? 'paused'
       : (target.state?.health_state ?? 'unknown')
+    const latencyUs = target.state?.last_rtt_us ?? null
     return {
       id: target.id,
       name: target.name,
       host_or_ip: target.host_or_ip,
       status,
+      latency_ms: latencyUs === null ? null : latencyUs / 1000,
     }
   })
 

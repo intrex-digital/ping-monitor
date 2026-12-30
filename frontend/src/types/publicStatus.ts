@@ -29,6 +29,7 @@ export interface PublicTarget {
   readonly id: number
   readonly name: string
   readonly status: PublicState
+  readonly latency_ms: number | null
 }
 
 export interface PublicGroupMembership {

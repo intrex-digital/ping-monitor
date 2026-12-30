@@ -55,13 +55,14 @@ class PublicGroup(BaseModel):
 
 
 class PublicTarget(BaseModel):
-    """A monitored target's public name and current state, never its address."""
+    """A monitored target's public name, current state, and latency, never its address."""
 
     model_config = ConfigDict(frozen=True)
 
     id: int
     name: str
     status: PublicHealthState
+    latency_ms: float | None
 
 
 class PublicGroupMembership(BaseModel):
@@ -150,7 +151,13 @@ async def _public_site_hierarchy(
 
         target_rows = (
             await session.execute(
-                select(Target.id, Target.name, Target.enabled, TargetState.health_state)
+                select(
+                    Target.id,
+                    Target.name,
+                    Target.enabled,
+                    TargetState.health_state,
+                    TargetState.last_rtt_us,
+                )
                 .join(
                     TargetGroupMembership,
                     TargetGroupMembership.target_id == Target.id,
@@ -188,8 +195,9 @@ async def _public_site_hierarchy(
             id=target_id,
             name=name,
             status=_public_health_state(enabled, health_state),
+            latency_ms=last_rtt_us / 1000 if last_rtt_us is not None else None,
         )
-        for target_id, name, enabled, health_state in target_rows
+        for target_id, name, enabled, health_state, last_rtt_us in target_rows
     ]
     memberships = [
         PublicGroupMembership(target_id=target_id, group_id=group_id)
