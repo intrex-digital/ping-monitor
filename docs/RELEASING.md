@@ -54,7 +54,7 @@ git. `build-installer.ps1` fetches `vc_redist.x64.exe` when it is missing.
 ## Publish it on GitHub
 
 ```powershell
-$version = "2.0.18" # Set this to the version being released.
+$version = "2.0.19" # Set this to the version being released.
 git tag -a "v$version" -m "PulseMonitor $version"
 git push origin main --tags
 gh release create "v$version" installer/output/PulseMonitor-Setup.exe `
@@ -91,12 +91,13 @@ Without the GitHub CLI, create the release in the browser and attach the file.
 
 These are the checks the build machine cannot do:
 
-- [ ] The installer runs to completion and opens the dashboard at `http://localhost:59698/`.
+- [ ] The installer runs to completion and opens the dashboard at `https://localhost:59698/`.
 - [ ] The database step completes: `%ProgramData%\PulseMonitor\logs\initdb.log` ends with success and
       `Get-Content %ProgramData%\PulseMonitor\logs\PulseMonitorDatabase.*.log` shows "database system is
       ready to accept connections".
 - [ ] `sc qc PulseMonitor` and `sc qc PulseMonitorDatabase` show `LocalService` and `AUTO_START`.
-- [ ] `Invoke-RestMethod http://127.0.0.1:59698/healthz` reports `status: ready`.
+- [ ] For the default self-signed certificate, the local-only check
+      `curl.exe --insecure --fail https://127.0.0.1:59698/healthz` reports `status: ready`.
 - [ ] Sign in with the username and password chosen during setup; confirm that an account with
       two-factor authentication enabled is prompted for its code on a separate screen.
 - [ ] Add a host from another machine through the firewall (address `0.0.0.0`).
@@ -151,7 +152,9 @@ before the explicit ID mapping, backfill and shadow parity have been verified.
 - **The executable is unsigned.** Windows SmartScreen will warn on first run. A code-signing
   certificate removes that; until then the release notes mention it.
 - The installer is exercised only on Windows 10 and 11 x64; the script sets `MinVersion=10.0`.
-- The dashboard speaks plain HTTP (ADR-010).
+- The web listener uses HTTPS. Its default certificate is self-signed, so clients must trust the
+  approved certificate or install a deployment certificate; do not bypass unexpected certificate
+  or hostname errors.
 
 ## Dependencies bundled for the user
 

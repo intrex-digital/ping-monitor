@@ -151,8 +151,7 @@ async def watch_live(
             messages.append({"type": "run", "status": started[0], "run_id": run_id})
 
         deadline = asyncio.get_running_loop().time() + seconds
-        finished = not start_tool
-        while not finished and asyncio.get_running_loop().time() < deadline:
+        while asyncio.get_running_loop().time() < deadline:
             try:
                 raw = await asyncio.wait_for(
                     ws.recv(), timeout=deadline - asyncio.get_running_loop().time()
@@ -161,8 +160,12 @@ async def watch_live(
                 break
             message = json.loads(raw)
             messages.append(message)
-            if message.get("type") == "tool" and message.get("event") == "finished":
-                finished = True
+            if (
+                start_tool
+                and message.get("type") == "tool"
+                and message.get("event") == "finished"
+            ):
+                break
 
     return messages
 

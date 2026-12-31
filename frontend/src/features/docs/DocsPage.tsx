@@ -131,7 +131,7 @@ export function DocsPage() {
               <Badge tone="neutral">v{DOC_VERSION}</Badge>
             </div>
             <p className="mt-1 text-label text-muted">
-              Technical reference and day-to-day operating guide. English and easy Bangla.
+              Technical reference and day-to-day operating guide in English and Bangla.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -164,7 +164,7 @@ export function DocsPage() {
             <SectionNav sections={sections} active={active} onSelect={setActive} />
             <div className="mt-3 border-t border-border px-2.5 pt-3 text-label text-muted">
               <p>Version {DOC_VERSION}</p>
-              <p>Updated 29 December 2026</p>
+              <p>Updated 31 December 2026</p>
             </div>
           </aside>
 
