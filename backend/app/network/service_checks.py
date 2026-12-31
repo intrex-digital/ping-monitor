@@ -141,7 +141,7 @@ def _http_check(
     body = None if body_value is None else _config_str(config, "body", "").encode("utf-8")
     verify_tls = _config_bool(config, "verify_tls", True)
     max_redirects = _config_int(config, "max_redirects", 3)
-    max_bytes = _config_int(config, "max_response_bytes", 262144)
+    max_bytes = _config_int(config, "max_response_bytes", 1048576)
     timeout = _config_int(config, "timeout_seconds", 10)
     min_status = _config_int(config, "expected_status_min", 200)
     max_status = _config_int(config, "expected_status_max", 399)

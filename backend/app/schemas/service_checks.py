@@ -25,7 +25,7 @@ class HttpCheckConfig(BaseModel):
     keyword_absent: str | None = Field(default=None, max_length=512)
     verify_tls: bool = True
     max_redirects: int = Field(default=3, ge=0, le=5)
-    max_response_bytes: int = Field(default=262144, ge=1, le=1048576)
+    max_response_bytes: int = Field(default=1048576, ge=1, le=1048576)
     timeout_seconds: int = Field(default=10, ge=1, le=30)
 
     @field_validator("headers")

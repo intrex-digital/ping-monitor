@@ -34,6 +34,13 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if self.path == "/large":
+            body = b"x" * 300_000
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self.auth_headers.append(self.headers.get("Authorization"))
         body = b"service is ready"
         self.send_response(200)
@@ -175,6 +182,23 @@ def test_http_check_marks_a_capped_response_as_failed(
     assert result.details["truncated"] is True
     assert result.details["response_bytes"] == 4
     assert "private" not in str(result.details["final_url"])
+
+
+def test_http_check_default_response_limit_is_one_mebibyte(
+    http_server: tuple[ThreadingHTTPServer, threading.Thread],
+) -> None:
+    server, _thread = http_server
+    result = checks.run_service_check(
+        "http",
+        {"url": f"http://127.0.0.1:{server.server_port}/large"},
+        "127.0.0.1",
+        settings=Settings(external_lookups=False),
+    )
+
+    assert result.ok
+    assert result.details["status_code"] == 200
+    assert result.details["response_bytes"] == 300_000
+    assert result.details["truncated"] is False
 
 
 def test_http_check_reports_the_actual_status_outside_the_expected_range(

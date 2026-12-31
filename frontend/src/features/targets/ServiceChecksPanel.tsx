@@ -21,7 +21,12 @@ const SELECT =
 function initialConfig(kind: ServiceCheckKind, host: string): Record<string, unknown> {
   const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
   if (kind === 'http')
-    return { url: `https://${urlHost}/`, expected_status_min: 200, expected_status_max: 499 }
+    return {
+      url: `https://${urlHost}/`,
+      expected_status_min: 200,
+      expected_status_max: 499,
+      max_response_bytes: 1048576,
+    }
   if (kind === 'dns') return { query_name: host, record_type: 'A', expected_answers: [] }
   if (kind === 'smtp') return { port: 25, starttls: true }
   if (kind === 'tls') return { port: 443 }
@@ -135,6 +140,9 @@ function ServiceCheckRow({
           {String(latest.details_json.final_url ?? 'unknown')} · redirects{' '}
           {String(latest.details_json.redirects ?? 0)} · response bytes{' '}
           {String(latest.details_json.response_bytes ?? 0)}
+          {latest.details_json.truncated !== undefined
+            ? ` · truncated ${latest.details_json.truncated ? 'yes' : 'no'}`
+            : ''}
           {latest.details_json.keyword_present !== undefined
             ? ` · required keyword ${latest.details_json.keyword_present ? 'present' : 'missing'}`
             : ''}
