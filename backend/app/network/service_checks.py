@@ -244,23 +244,43 @@ def _http_check(
             "truncated": truncated,
             "tls_verified": parts.scheme != "https" or verify_tls,
         }
-        passed = min_status <= status_code <= max_status
+        expectation_errors: list[str] = []
+        status_in_range = min_status <= status_code <= max_status
+        if not status_in_range:
+            expectation_errors.append(
+                f"HTTP response status {status_code} was outside expected range "
+                f"{min_status}-{max_status}"
+            )
+        passed = status_in_range
         if truncated:
             checks["size_limit_exceeded"] = True
             passed = False
         if keyword_present is not None:
             present = keyword_present in body_text
             checks["keyword_present"] = present
+            if not present:
+                expectation_errors.append(
+                    f"HTTP response did not contain required keyword {keyword_present!r}"
+                )
             passed = passed and present
         if keyword_absent is not None:
             absent = keyword_absent not in body_text
             checks["keyword_absent"] = absent
+            if not absent:
+                expectation_errors.append(
+                    f"HTTP response contained forbidden keyword {keyword_absent!r}"
+                )
             passed = passed and absent
+        if truncated:
+            expectation_errors.append("HTTP response exceeded the configured size limit")
         return ServiceCheckOutcome(
             passed,
             "ok" if passed else "assertion_failed",
             checks,
-            None if passed else "one or more HTTP response expectations were not met",
+            None
+            if passed
+            else "; ".join(expectation_errors)
+            or "one or more HTTP response expectations were not met",
         )
 
 

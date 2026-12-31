@@ -29,6 +29,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Location", f"http://127.0.0.2:{self.server.server_port}/health")
             self.end_headers()
             return
+        if self.path == "/missing":
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         self.auth_headers.append(self.headers.get("Authorization"))
         body = b"service is ready"
         self.send_response(200)
@@ -170,6 +175,27 @@ def test_http_check_marks_a_capped_response_as_failed(
     assert result.details["truncated"] is True
     assert result.details["response_bytes"] == 4
     assert "private" not in str(result.details["final_url"])
+
+
+def test_http_check_reports_the_actual_status_outside_the_expected_range(
+    http_server: tuple[ThreadingHTTPServer, threading.Thread],
+) -> None:
+    server, _thread = http_server
+    result = checks.run_service_check(
+        "http",
+        {
+            "url": f"http://127.0.0.1:{server.server_port}/missing",
+            "expected_status_min": 200,
+            "expected_status_max": 399,
+        },
+        "127.0.0.1",
+        settings=Settings(external_lookups=False),
+    )
+
+    assert not result.ok
+    assert result.status == "assertion_failed"
+    assert result.details["status_code"] == 404
+    assert result.error == "HTTP response status 404 was outside expected range 200-399"
 
 
 def test_dns_check_compares_expected_answers_and_resolver(monkeypatch: pytest.MonkeyPatch) -> None:

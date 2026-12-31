@@ -21,7 +21,7 @@ const SELECT =
 function initialConfig(kind: ServiceCheckKind, host: string): Record<string, unknown> {
   const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
   if (kind === 'http')
-    return { url: `https://${urlHost}/`, expected_status_min: 200, expected_status_max: 399 }
+    return { url: `https://${urlHost}/`, expected_status_min: 200, expected_status_max: 499 }
   if (kind === 'dns') return { query_name: host, record_type: 'A', expected_answers: [] }
   if (kind === 'smtp') return { port: 25, starttls: true }
   if (kind === 'tls') return { port: 443 }
@@ -127,6 +127,21 @@ function ServiceCheckRow({
       </div>
       {latest?.error_detail ? (
         <p className="text-label text-status-down">{latest.error_detail}</p>
+      ) : null}
+      {latest?.details_json && check.kind === 'http' ? (
+        <div className="rounded-control border border-border bg-background p-2 text-label text-muted">
+          <span className="font-medium text-ink">HTTP response details:</span> status{' '}
+          {String(latest.details_json.status_code ?? 'unknown')} · final URL{' '}
+          {String(latest.details_json.final_url ?? 'unknown')} · redirects{' '}
+          {String(latest.details_json.redirects ?? 0)} · response bytes{' '}
+          {String(latest.details_json.response_bytes ?? 0)}
+          {latest.details_json.keyword_present !== undefined
+            ? ` · required keyword ${latest.details_json.keyword_present ? 'present' : 'missing'}`
+            : ''}
+          {latest.details_json.keyword_absent !== undefined
+            ? ` · forbidden keyword ${latest.details_json.keyword_absent ? 'absent' : 'present'}`
+            : ''}
+        </div>
       ) : null}
       <QueryErrors
         items={[
