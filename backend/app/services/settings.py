@@ -10,7 +10,16 @@ from typing import Any, Final, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.config import IPINFO_TOKEN_ENV, get_settings
+from app.core.config import (
+    DNS_RESOLVER_ENV,
+    DNS_RESOLVER_SECONDARY_ENV,
+    EXTERNAL_LOOKUPS_ENV,
+    IPINFO_TOKEN_ENV,
+    PORT_SCAN_REMOTE_ENV,
+    RDAP_LOOKUPS_ENV,
+    SNTP_SERVER_ENV,
+    get_settings,
+)
 from app.core.credentials import (
     CredentialError,
     clear_ipinfo_token,
@@ -127,14 +136,20 @@ class LookupSettingsApplier(Protocol):
 
 def _env_defaults() -> dict[str, Any]:
     env = get_settings()
-    return {
-        "external_lookups": env.external_lookups,
-        "rdap_lookups": env.rdap_lookups,
-        "port_scan_remote": env.port_scan_remote,
-        "sntp_server": env.sntp_server or "",
-        "dns_resolver": env.dns_resolver or "",
-        "dns_resolver_secondary": env.dns_resolver_secondary or "",
-    }
+    values: dict[str, Any] = {}
+    if EXTERNAL_LOOKUPS_ENV in os.environ:
+        values["external_lookups"] = env.external_lookups
+    if RDAP_LOOKUPS_ENV in os.environ:
+        values["rdap_lookups"] = env.rdap_lookups
+    if PORT_SCAN_REMOTE_ENV in os.environ:
+        values["port_scan_remote"] = env.port_scan_remote
+    if SNTP_SERVER_ENV in os.environ:
+        values["sntp_server"] = env.sntp_server or ""
+    if DNS_RESOLVER_ENV in os.environ:
+        values["dns_resolver"] = env.dns_resolver or ""
+    if DNS_RESOLVER_SECONDARY_ENV in os.environ:
+        values["dns_resolver_secondary"] = env.dns_resolver_secondary or ""
+    return values
 
 
 def _has_ipinfo_token() -> bool:
@@ -192,7 +207,7 @@ class SettingsService:
             stored = await SettingRepository(session).all()
 
         return replace(
-            _settings_from({**DEFAULTS, **_env_defaults(), **stored}),
+            _settings_from({**DEFAULTS, **stored, **_env_defaults()}),
             ipinfo_configured=_has_ipinfo_token(),
         )
 
@@ -223,17 +238,19 @@ class SettingsService:
                 failure_threshold=changes.failure_threshold,
             )
 
+        effective = replace(changes, **_env_defaults())
+
         if self._tools is not None:
             self._tools.apply_lookup_settings(
-                external_lookups=changes.external_lookups,
-                rdap_lookups=changes.rdap_lookups,
-                port_scan_remote=changes.port_scan_remote,
-                sntp_server=changes.sntp_server,
-                dns_resolver=changes.dns_resolver,
-                dns_resolver_secondary=changes.dns_resolver_secondary,
+                external_lookups=effective.external_lookups,
+                rdap_lookups=effective.rdap_lookups,
+                port_scan_remote=effective.port_scan_remote,
+                sntp_server=effective.sntp_server,
+                dns_resolver=effective.dns_resolver,
+                dns_resolver_secondary=effective.dns_resolver_secondary,
             )
 
-        return replace(changes, ipinfo_configured=_has_ipinfo_token())
+        return replace(effective, ipinfo_configured=_has_ipinfo_token())
 
 
 __all__ = ["DEFAULTS", "LookupSettingsApplier", "Settings", "SettingsApplier", "SettingsService"]

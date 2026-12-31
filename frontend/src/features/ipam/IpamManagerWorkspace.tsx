@@ -136,6 +136,8 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
   const [customerForm, setCustomerForm] = useState<IpamCustomerInput>(EMPTY_CUSTOMER)
   const [registryPrefixId, setRegistryPrefixId] = useState('')
   const [registryForm, setRegistryForm] = useState(EMPTY_REGISTRY)
+  const [assignmentRootId, setAssignmentRootId] = useState('')
+  const [assignmentSubnetId, setAssignmentSubnetId] = useState('')
   const [assignmentPrefixId, setAssignmentPrefixId] = useState('')
   const [assignmentForm, setAssignmentForm] = useState({
     customer_id: '',
@@ -402,8 +404,6 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
   const tabs: Array<{ id: ManagerTab; label: string }> = [
     { id: 'customers', label: 'Customers' },
     { id: 'assignments', label: 'Assignments' },
-    { id: 'registry', label: 'Source blocks' },
-    { id: 'imports', label: 'Bulk import' },
     { id: 'operations', label: 'Prefix operations' },
     { id: 'reports', label: 'Reports' },
     { id: 'search', label: 'IP search' },
@@ -679,17 +679,57 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
                 <select
                   className={INPUT}
                   required
-                  value={assignmentPrefixId}
-                  onChange={(event) => setAssignmentPrefixId(event.target.value)}
+                  value={assignmentRootId}
+                  onChange={(event) => {
+                    setAssignmentRootId(event.target.value)
+                    setAssignmentSubnetId('')
+                    setAssignmentPrefixId(event.target.value)
+                  }}
                 >
-                  <option value="">Select a managed prefix</option>
+                  <option value="">Select a root managed prefix</option>
                   {prefixes
-                    .filter((prefix) => prefix.status !== 'quarantine')
+                    .filter((prefix) => prefix.parent_id === null && prefix.status !== 'quarantine')
                     .map((prefix) => (
                       <option key={prefix.id} value={prefix.id}>
                         {prefix.cidr} · {prefix.name}
                       </option>
                     ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-label">
+                Subnet
+                <select
+                  className={INPUT}
+                  value={assignmentSubnetId}
+                  disabled={!assignmentRootId}
+                  onChange={(event) => {
+                    setAssignmentSubnetId(event.target.value)
+                    setAssignmentPrefixId(event.target.value || assignmentRootId)
+                  }}
+                >
+                  <option value="">Use the root prefix</option>
+                  {assignmentRootId
+                    ? prefixes
+                        .filter(
+                          (prefix) =>
+                            prefix.parent_id !== null &&
+                            prefix.status !== 'quarantine' &&
+                            (function isDescendant(prefix: IpamPrefix): boolean {
+                              let parentId = prefix.parent_id
+                              while (parentId !== null) {
+                                if (parentId === Number(assignmentRootId)) return true
+                                parentId =
+                                  prefixes.find((item) => item.id === parentId)?.parent_id ?? null
+                              }
+                              return false
+                            })(prefix),
+                        )
+                        .map((prefix) => (
+                          <option key={prefix.id} value={prefix.id}>
+                            {prefix.cidr} · {prefix.name}
+                          </option>
+                        ))
+                    : null}
                 </select>
               </label>
               <label className="flex flex-col gap-1 text-label">

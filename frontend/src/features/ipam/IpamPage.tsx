@@ -9,6 +9,7 @@ import {
   Badge,
   Button,
   Card,
+  Dialog,
   Input,
   QueryErrors,
   Table,
@@ -32,7 +33,9 @@ import {
   fetchIpamAddresses,
   fetchIpamMonitoring,
   fetchIpamPrefixes,
+  fetchIpamRegistryBlocks,
   saveIpamAddress,
+  saveIpamRegistryBlock,
   syncIanaSpecialPrefixes,
   updateIpamMonitoringSettings,
   updateIpamPrefix,
@@ -144,6 +147,13 @@ function emptyPrefixForm() {
     vlan: '',
     description: '',
     tags: '',
+    sourceType: 'apnic' as 'apnic' | 'upstream' | 'other',
+    provider: '',
+    contractReference: '',
+    netname: '',
+    dateReceived: '',
+    returnDate: '',
+    sourceNotes: '',
   }
 }
 
@@ -170,6 +180,22 @@ function suggestedSubnetLength(prefix: IpamPrefix): string {
   const minimum = Number(prefix.cidr.split('/')[1] ?? 0) + 1
   if (minimum > maximum) return ''
   return String(Math.min(maximum, Math.max(minimum, prefix.family === 4 ? 24 : 64)))
+}
+
+function descendantPrefixes(prefixes: IpamPrefix[], parentId: number): IpamPrefix[] {
+  const result: IpamPrefix[] = []
+  const queue = [parentId]
+  while (queue.length > 0) {
+    const id = queue.shift()
+    if (id === undefined) break
+    for (const prefix of prefixes) {
+      if (prefix.parent_id === id) {
+        result.push(prefix)
+        queue.push(prefix.id)
+      }
+    }
+  }
+  return result
 }
 
 export function IpamPage() {
@@ -202,7 +228,17 @@ export function IpamPage() {
     queryFn: () => fetchIpamPrefixes(prefixSearch),
   })
   const prefixes = useMemo(() => prefixesQuery.data ?? [], [prefixesQuery.data])
+  const rootPrefixes = useMemo(
+    () => prefixes.filter((prefix) => prefix.parent_id === null),
+    [prefixes],
+  )
+  const registryQuery = useQuery({
+    queryKey: ['ipam-registry-blocks'],
+    queryFn: fetchIpamRegistryBlocks,
+  })
+  const registryBlocks = registryQuery.data ?? []
   const selectedPrefix = prefixes.find((prefix) => prefix.id === selectedPrefixId) ?? null
+  const selectedSubnets = selectedPrefix ? descendantPrefixes(prefixes, selectedPrefix.id) : []
   const addressQuery = useQuery({
     queryKey: ['ipam-addresses', selectedPrefixId, addressCursor, submittedAddressSearch],
     queryFn: () =>
@@ -241,7 +277,28 @@ export function IpamPage() {
   const prefixMutation = useMutation({
     mutationFn: (input: IpamPrefixInput) =>
       editingPrefixId === null ? createIpamPrefix(input) : updateIpamPrefix(editingPrefixId, input),
-    onSuccess: (prefix) => {
+    onSuccess: async (prefix) => {
+      const hasSourceDetails =
+        prefixForm.sourceType !== 'apnic' ||
+        Boolean(
+          prefixForm.provider ||
+          prefixForm.contractReference ||
+          prefixForm.netname ||
+          prefixForm.dateReceived ||
+          prefixForm.returnDate ||
+          prefixForm.sourceNotes,
+        )
+      if (prefix.parent_id === null && hasSourceDetails) {
+        await saveIpamRegistryBlock(prefix.id, {
+          source_type: prefixForm.sourceType,
+          provider: prefixForm.provider.trim() || null,
+          contract_reference: prefixForm.contractReference.trim() || null,
+          netname: prefixForm.netname.trim() || null,
+          date_received: prefixForm.dateReceived || null,
+          return_date: prefixForm.returnDate || null,
+          notes: prefixForm.sourceNotes.trim() || null,
+        })
+      }
       setError(null)
       setEditingPrefixId(null)
       setPrefixForm(emptyPrefixForm())
@@ -347,6 +404,7 @@ export function IpamPage() {
   )
 
   function editPrefix(prefix: IpamPrefix) {
+    const block = registryBlocks.find((item) => item.prefix_id === prefix.id)
     setEditingPrefixId(prefix.id)
     setPrefixForm({
       cidr: prefix.cidr,
@@ -364,6 +422,13 @@ export function IpamPage() {
       vlan: prefix.vlan ?? '',
       description: prefix.description ?? '',
       tags: prefix.tags.join(', '),
+      sourceType: block?.source_type ?? 'apnic',
+      provider: block?.provider ?? '',
+      contractReference: block?.contract_reference ?? '',
+      netname: block?.netname ?? '',
+      dateReceived: block?.date_received ?? '',
+      returnDate: block?.return_date ?? '',
+      sourceNotes: block?.notes ?? '',
     })
   }
 
@@ -489,7 +554,7 @@ export function IpamPage() {
         <div className="grid gap-3 sm:grid-cols-3">
           <Card>
             <p className="text-label text-muted">Managed prefixes</p>
-            <p className="mt-1 text-subsection-title">{prefixes.length}</p>
+            <p className="mt-1 text-subsection-title">{rootPrefixes.length}</p>
           </Card>
           <Card>
             <p className="text-label text-muted">Active in current result</p>
@@ -645,6 +710,89 @@ export function IpamPage() {
                     }))
                   }
                 />
+                {prefixForm.parentId === null ? (
+                  <>
+                    <label className="flex flex-col gap-1 text-label">
+                      Source block type
+                      <select
+                        className={INPUT}
+                        value={prefixForm.sourceType}
+                        onChange={(event) =>
+                          setPrefixForm((current) => ({
+                            ...current,
+                            sourceType: event.target.value as 'apnic' | 'upstream' | 'other',
+                          }))
+                        }
+                      >
+                        <option value="apnic">RIR / APNIC</option>
+                        <option value="upstream">Upstream provider</option>
+                        <option value="other">Other source</option>
+                      </select>
+                    </label>
+                    <Input
+                      label="Provider / RIR"
+                      value={prefixForm.provider}
+                      onChange={(event) =>
+                        setPrefixForm((current) => ({
+                          ...current,
+                          provider: event.target.value,
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Contract reference"
+                      value={prefixForm.contractReference}
+                      onChange={(event) =>
+                        setPrefixForm((current) => ({
+                          ...current,
+                          contractReference: event.target.value,
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Registry netname"
+                      value={prefixForm.netname}
+                      onChange={(event) =>
+                        setPrefixForm((current) => ({
+                          ...current,
+                          netname: event.target.value,
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Date received"
+                      type="date"
+                      value={prefixForm.dateReceived}
+                      onChange={(event) =>
+                        setPrefixForm((current) => ({
+                          ...current,
+                          dateReceived: event.target.value,
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Mandatory return date"
+                      type="date"
+                      value={prefixForm.returnDate}
+                      onChange={(event) =>
+                        setPrefixForm((current) => ({
+                          ...current,
+                          returnDate: event.target.value,
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Source notes"
+                      value={prefixForm.sourceNotes}
+                      onChange={(event) =>
+                        setPrefixForm((current) => ({
+                          ...current,
+                          sourceNotes: event.target.value,
+                        }))
+                      }
+                    />
+                  </>
+                ) : null}
                 <Input
                   label="Customer / downstream account"
                   value={prefixForm.customerName}
@@ -734,67 +882,122 @@ export function IpamPage() {
               </form>
             </Card>
 
-            {subnetParent ? (
-              <Card>
-                <h2 className="mb-2 text-subsection-title">
-                  Allocate subnet from {subnetParent.cidr}
-                </h2>
-                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-                  <Input
-                    label="Subnet name"
-                    value={subnetName}
-                    onChange={(event) => setSubnetName(event.target.value)}
-                    required
-                  />
-                  <Input
-                    label="New prefix length"
-                    type="number"
-                    min={Number(subnetParent.cidr.split('/')[1] ?? 0) + 1}
-                    max={subnetParent.family === 4 ? 32 : 128}
-                    value={subnetLength}
-                    onChange={(event) => setSubnetLength(event.target.value)}
-                    placeholder={subnetParent.family === 4 ? '24' : '64'}
-                    required
-                  />
-                  <Input
-                    label="Allocation date"
-                    type="date"
-                    value={subnetAllocationDate}
-                    onChange={(event) => setSubnetAllocationDate(event.target.value)}
-                  />
-                  <Input
-                    label="Expiry date"
-                    type="date"
-                    value={subnetExpiryDate}
-                    onChange={(event) => setSubnetExpiryDate(event.target.value)}
-                  />
-                  <div className="flex items-end gap-2 xl:col-span-5">
-                    <Button
-                      onClick={() => subnetMutation.mutate()}
-                      disabled={
-                        !subnetName.trim() ||
-                        !subnetLength ||
-                        Number(subnetLength) <= Number(subnetParent.cidr.split('/')[1] ?? 0) ||
-                        Number(subnetLength) > (subnetParent.family === 4 ? 32 : 128)
-                      }
-                      isLoading={subnetMutation.isPending}
-                    >
-                      Allocate first free subnet
-                    </Button>
-                    <Button variant="secondary" onClick={() => setSubnetParent(null)}>
-                      Cancel
-                    </Button>
+            <Dialog
+              open={subnetParent !== null}
+              title={subnetParent ? `Subnets for ${subnetParent.cidr}` : 'Subnets'}
+              onClose={() => setSubnetParent(null)}
+              size="lg"
+            >
+              {subnetParent ? (
+                <>
+                  <h2 className="mb-2 text-subsection-title">
+                    Allocate subnet from {subnetParent.cidr}
+                  </h2>
+                  <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                    <Input
+                      label="Subnet name"
+                      value={subnetName}
+                      onChange={(event) => setSubnetName(event.target.value)}
+                      required
+                    />
+                    <Input
+                      label="New prefix length"
+                      type="number"
+                      min={Number(subnetParent.cidr.split('/')[1] ?? 0) + 1}
+                      max={subnetParent.family === 4 ? 32 : 128}
+                      value={subnetLength}
+                      onChange={(event) => setSubnetLength(event.target.value)}
+                      placeholder={subnetParent.family === 4 ? '24' : '64'}
+                      required
+                    />
+                    <Input
+                      label="Allocation date"
+                      type="date"
+                      value={subnetAllocationDate}
+                      onChange={(event) => setSubnetAllocationDate(event.target.value)}
+                    />
+                    <Input
+                      label="Expiry date"
+                      type="date"
+                      value={subnetExpiryDate}
+                      onChange={(event) => setSubnetExpiryDate(event.target.value)}
+                    />
+                    <div className="flex items-end gap-2 xl:col-span-5">
+                      <Button
+                        onClick={() => subnetMutation.mutate()}
+                        disabled={
+                          !subnetName.trim() ||
+                          !subnetLength ||
+                          Number(subnetLength) <= Number(subnetParent.cidr.split('/')[1] ?? 0) ||
+                          Number(subnetLength) > (subnetParent.family === 4 ? 32 : 128)
+                        }
+                        isLoading={subnetMutation.isPending}
+                      >
+                        Allocate first free subnet
+                      </Button>
+                      <Button variant="secondary" onClick={() => setSubnetParent(null)}>
+                        Cancel
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              </Card>
-            ) : null}
+                  <h2 className="mt-5 mb-2 text-subsection-title">Subnet list</h2>
+                  {descendantPrefixes(prefixes, subnetParent.id).length ? (
+                    <Table>
+                      <TableHead>
+                        <TableRow>
+                          <TableHeaderCell>CIDR / name</TableHeaderCell>
+                          <TableHeaderCell>Source</TableHeaderCell>
+                          <TableHeaderCell>Actions</TableHeaderCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {descendantPrefixes(prefixes, subnetParent.id).map((subnet) => (
+                          <TableRow key={subnet.id}>
+                            <TableCell>
+                              <div className="font-mono">{subnet.cidr}</div>
+                              <div className="text-label text-muted">{subnet.name}</div>
+                            </TableCell>
+                            <TableCell>{subnet.source.toUpperCase()}</TableCell>
+                            <TableCell>
+                              <div className="flex gap-2">
+                                <Button
+                                  variant="secondary"
+                                  onClick={() => {
+                                    editPrefix(subnet)
+                                    setSubnetParent(null)
+                                  }}
+                                >
+                                  Edit
+                                </Button>
+                                <Button
+                                  variant="destructive"
+                                  onClick={() => {
+                                    if (window.confirm(`Remove ${subnet.cidr}?`)) {
+                                      deletePrefixMutation.mutate(subnet.id)
+                                    }
+                                  }}
+                                >
+                                  Remove
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <p className="text-label text-muted">No subnets allocated yet.</p>
+                  )}
+                </>
+              ) : null}
+            </Dialog>
 
             <Card>
               <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
                 <div>
                   <h2 className="text-subsection-title">Managed prefixes</h2>
                   <p className="text-label text-muted">
-                    {prefixes.length} result(s), shown as a parent/child hierarchy.
+                    {rootPrefixes.length} root prefix(es); subnets are shown from the Subnet button.
                   </p>
                 </div>
                 <div className="flex gap-2">
@@ -827,7 +1030,7 @@ export function IpamPage() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {prefixes.map((prefix) => (
+                  {rootPrefixes.map((prefix) => (
                     <TableRow key={prefix.id}>
                       <TableCell>
                         <div className="font-mono">{prefix.cidr}</div>
@@ -899,7 +1102,7 @@ export function IpamPage() {
                       </TableCell>
                     </TableRow>
                   ))}
-                  {prefixes.length === 0 ? (
+                  {rootPrefixes.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={7}>
                         {prefixesQuery.isLoading
@@ -938,7 +1141,7 @@ export function IpamPage() {
                     }}
                   >
                     <option value="">Select a managed prefix</option>
-                    {prefixes.map((prefix) => (
+                    {rootPrefixes.map((prefix) => (
                       <option key={prefix.id} value={prefix.id}>
                         {prefix.cidr} · {prefix.name}
                       </option>
@@ -1015,6 +1218,21 @@ export function IpamPage() {
                   </span>
                   <span>Cursor offset: {addressQuery.data?.cursor ?? addressCursor}</span>
                 </div>
+                {selectedSubnets.length ? (
+                  <div className="mb-3 rounded-control border border-border bg-background p-3">
+                    <h3 className="text-label font-medium">Subnets in this prefix</h3>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {selectedSubnets.map((subnet) => (
+                        <span
+                          key={subnet.id}
+                          className="rounded-control border border-border bg-surface px-2 py-1 font-mono text-label"
+                        >
+                          {subnet.cidr} · {subnet.name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
                 <Table>
                   <TableHead>
                     <TableRow>

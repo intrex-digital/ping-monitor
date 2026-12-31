@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import json
 import logging
@@ -10,6 +12,7 @@ import smtplib
 import ssl
 import urllib.error
 import urllib.request
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -479,6 +482,19 @@ def _send_smtp(config: dict[str, Any], payload: dict[str, Any]) -> None:
     message["From"] = config["sender"]
     message["To"] = config["recipient"]
     message.set_content(_message(payload))
+    encoded_pdf = payload.get("report_pdf_base64")
+    if isinstance(encoded_pdf, str):
+        try:
+            pdf = base64.b64decode(encoded_pdf, validate=True)
+        except (binascii.Error, ValueError) as error:
+            raise AlertDeliveryError("scheduled report PDF is invalid") from error
+        filename = str(payload.get("report_filename") or "sla-report.pdf")
+        message.add_attachment(
+            pdf,
+            maintype="application",
+            subtype="pdf",
+            filename=filename,
+        )
     context = ssl.create_default_context()
     try:
         if config["ssl"]:
@@ -508,12 +524,28 @@ def _smtp_auth_and_send(
 
 
 def _send_telegram(config: dict[str, Any], payload: dict[str, Any]) -> None:
-    url = f"https://api.telegram.org/bot{config['bot_token']}/sendMessage"
-    body = json.dumps(
-        {"chat_id": config["chat_id"], "text": _message(payload)},
-        separators=(",", ":"),
-    ).encode("utf-8")
-    response = _post_json(url, body)
+    encoded_pdf = payload.get("report_pdf_base64")
+    if isinstance(encoded_pdf, str):
+        try:
+            pdf = base64.b64decode(encoded_pdf, validate=True)
+        except (binascii.Error, ValueError) as error:
+            raise AlertDeliveryError("scheduled report PDF is invalid") from error
+        url = f"https://api.telegram.org/bot{config['bot_token']}/sendDocument"
+        filename = str(payload.get("report_filename") or "sla-report.pdf")
+        response = _post_multipart(
+            url,
+            {"chat_id": config["chat_id"], "caption": _message(payload)},
+            "document",
+            filename,
+            pdf,
+        )
+    else:
+        url = f"https://api.telegram.org/bot{config['bot_token']}/sendMessage"
+        body = json.dumps(
+            {"chat_id": config["chat_id"], "text": _message(payload)},
+            separators=(",", ":"),
+        ).encode("utf-8")
+        response = _post_json(url, body)
     try:
         result = json.loads(response)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -523,6 +555,10 @@ def _send_telegram(config: dict[str, Any], payload: dict[str, Any]) -> None:
 
 
 def _send_webhook(provider: str, config: dict[str, Any], payload: dict[str, Any]) -> None:
+    if provider in {"teams", "slack", "sms_webhook"} and payload.get("report_pdf_base64"):
+        raise AlertDeliveryError(
+            f"{provider} cannot deliver a scheduled report as a PDF attachment"
+        )
     if provider == "teams":
         body: dict[str, Any] = {"text": _message(payload)}
     elif provider == "slack":
@@ -562,6 +598,49 @@ def _post_json(
             return body
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         raise AlertDeliveryError("webhook notification failed") from error
+
+
+def _post_multipart(
+    url: str,
+    fields: dict[str, str],
+    file_field: str,
+    filename: str,
+    file_data: bytes,
+) -> bytes:
+    boundary = f"PulseMonitor-{uuid.uuid4().hex}"
+    chunks = bytearray()
+    for key, value in fields.items():
+        chunks.extend(f"--{boundary}\r\n".encode())
+        chunks.extend(f'Content-Disposition: form-data; name="{key}"\r\n\r\n'.encode())
+        chunks.extend(value.encode("utf-8"))
+        chunks.extend(b"\r\n")
+    chunks.extend(f"--{boundary}\r\n".encode())
+    chunks.extend(
+        (
+            f'Content-Disposition: form-data; name="{file_field}"; '
+            f'filename="{filename}"\r\n'
+            "Content-Type: application/pdf\r\n\r\n"
+        ).encode()
+    )
+    chunks.extend(file_data)
+    chunks.extend(f"\r\n--{boundary}--\r\n".encode())
+    request = urllib.request.Request(
+        url,
+        data=bytes(chunks),
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "PulseMonitor",
+        },
+        method="POST",
+    )
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        with opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            if not 200 <= response.status < 300:
+                raise AlertDeliveryError("notification endpoint returned an unsuccessful status")
+            return response.read(65537)
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise AlertDeliveryError("Telegram PDF delivery failed") from error
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

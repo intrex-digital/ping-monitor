@@ -14,7 +14,7 @@ import {
   fetchReportSchedules,
   updateReportSchedule,
 } from '@/services/reports'
-import type { ReportFormat, ReportScope, ReportScheduleInput, SlaQuery } from '@/services/reports'
+import type { ReportScope, ReportScheduleInput, SlaQuery } from '@/services/reports'
 
 const INPUT = 'h-9 rounded-control border border-control-border bg-surface px-3 text-body'
 
@@ -49,6 +49,7 @@ export function ReportsPage() {
   const [deliveryTime, setDeliveryTime] = useState('08:00')
   const [channels, setChannels] = useState<ReportScheduleInput['channels']>(['email', 'chat'])
   const [error, setError] = useState<string | null>(null)
+  const [view, setView] = useState<'build' | 'scheduled'>('build')
 
   const startDate = new Date(startAt)
   const endDate = new Date(endAt)
@@ -96,11 +97,11 @@ export function ReportsPage() {
         : (targets.data ?? []).map((row) => ({ id: row.id, name: row.name }))
   const activeScopeValid = scopeType === 'all' || (scopeId !== '' && Number(scopeId) > 0)
 
-  async function exportReport(format: ReportFormat) {
+  async function exportPdfReport() {
     try {
       setError(null)
-      const blob = await exportSlaReport(query, format)
-      saveDownload(blob, `pingmonitor-sla.${format}`)
+      const blob = await exportSlaReport(query, 'pdf')
+      saveDownload(blob, 'pingmonitor-sla.pdf')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Report export failed.')
     }
@@ -172,108 +173,115 @@ export function ReportsPage() {
           </p>
         ) : null}
 
-        <Card>
-          <h2 className="mb-3 text-subsection-title">Build report</h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="flex flex-col gap-1 text-label">
-              Scope
-              <select
-                className={INPUT}
-                value={scopeType}
-                onChange={(event) => {
-                  setScopeType(event.target.value as ReportScope)
-                  setScopeId('')
-                }}
-              >
-                <option value="all">All targets</option>
-                <option value="group">Device group</option>
-                <option value="site">Site</option>
-                <option value="target">Target</option>
-              </select>
-            </label>
-            {scopeType !== 'all' ? (
+        <div className="flex gap-2" role="tablist" aria-label="SLA report pages">
+          <Button
+            role="tab"
+            aria-selected={view === 'build'}
+            variant={view === 'build' ? 'primary' : 'secondary'}
+            onClick={() => setView('build')}
+          >
+            Build report
+          </Button>
+          <Button
+            role="tab"
+            aria-selected={view === 'scheduled'}
+            variant={view === 'scheduled' ? 'primary' : 'secondary'}
+            onClick={() => setView('scheduled')}
+          >
+            Scheduled delivery
+          </Button>
+        </div>
+
+        {view === 'build' ? (
+          <Card>
+            <h2 className="mb-3 text-subsection-title">Build report</h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <label className="flex flex-col gap-1 text-label">
-                Select {scopeType}
+                Scope
                 <select
                   className={INPUT}
-                  value={scopeId}
-                  onChange={(event) => setScopeId(event.target.value)}
+                  value={scopeType}
+                  onChange={(event) => {
+                    setScopeType(event.target.value as ReportScope)
+                    setScopeId('')
+                  }}
                 >
-                  <option value="">Choose {scopeType}</option>
-                  {scopeOptions.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.name}
-                    </option>
-                  ))}
+                  <option value="all">All targets</option>
+                  <option value="group">Device group</option>
+                  <option value="site">Site</option>
+                  <option value="target">Target</option>
                 </select>
               </label>
-            ) : null}
-            <label className="flex flex-col gap-1 text-label">
-              Start
-              <input
-                className={INPUT}
-                type="datetime-local"
-                value={startAt}
-                onChange={(event) => setStartAt(event.target.value)}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-label">
-              End
-              <input
-                className={INPUT}
-                type="datetime-local"
-                value={endAt}
-                onChange={(event) => setEndAt(event.target.value)}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-label">
-              SLA target (%)
-              <input
-                className={INPUT}
-                type="number"
-                min="0.001"
-                max="100"
-                step="0.001"
-                value={slaTarget}
-                onChange={(event) => setSlaTarget(event.target.value)}
-              />
-            </label>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              disabled={!activeScopeValid || !validDates || !validSlaTarget || report.isPending}
-              onClick={() => {
-                setError(null)
-                report.mutate(query)
-              }}
-            >
-              {report.isPending ? 'Calculating…' : 'Generate report'}
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={!activeScopeValid || !validDates || !validSlaTarget}
-              onClick={() => void exportReport('csv')}
-            >
-              CSV
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={!activeScopeValid || !validDates || !validSlaTarget}
-              onClick={() => void exportReport('pdf')}
-            >
-              PDF
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={!activeScopeValid || !validDates || !validSlaTarget}
-              onClick={() => void exportReport('xlsx')}
-            >
-              Excel
-            </Button>
-          </div>
-        </Card>
+              {scopeType !== 'all' ? (
+                <label className="flex flex-col gap-1 text-label">
+                  Select {scopeType}
+                  <select
+                    className={INPUT}
+                    value={scopeId}
+                    onChange={(event) => setScopeId(event.target.value)}
+                  >
+                    <option value="">Choose {scopeType}</option>
+                    {scopeOptions.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              <label className="flex flex-col gap-1 text-label">
+                Start
+                <input
+                  className={INPUT}
+                  type="datetime-local"
+                  value={startAt}
+                  onChange={(event) => setStartAt(event.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-label">
+                End
+                <input
+                  className={INPUT}
+                  type="datetime-local"
+                  value={endAt}
+                  onChange={(event) => setEndAt(event.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-label">
+                SLA target (%)
+                <input
+                  className={INPUT}
+                  type="number"
+                  min="0.001"
+                  max="100"
+                  step="0.001"
+                  value={slaTarget}
+                  onChange={(event) => setSlaTarget(event.target.value)}
+                />
+              </label>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                disabled={!activeScopeValid || !validDates || !validSlaTarget || report.isPending}
+                onClick={() => {
+                  setError(null)
+                  report.mutate(query)
+                }}
+              >
+                {report.isPending ? 'Calculating…' : 'Generate report'}
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={!activeScopeValid || !validDates || !validSlaTarget}
+                onClick={() => void exportPdfReport()}
+              >
+                Download PDF
+              </Button>
+            </div>
+          </Card>
+        ) : null}
 
-        {report.data ? (
+        {view === 'build' && report.data ? (
           <Card className="overflow-x-auto">
             <h2 className="text-subsection-title">{report.data.scope_name}</h2>
             <p className="mb-3 text-label text-muted">
@@ -328,109 +336,113 @@ export function ReportsPage() {
           </Card>
         ) : null}
 
-        <Card>
-          <h2 className="mb-3 text-subsection-title">Scheduled delivery</h2>
-          <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" onSubmit={createSchedule}>
-            <input
-              className={INPUT}
-              value={scheduleName}
-              onChange={(event) => setScheduleName(event.target.value)}
-              placeholder="Schedule name"
-              aria-label="Schedule name"
-              required
-            />
-            <select
-              className={INPUT}
-              value={cadence}
-              onChange={(event) => setCadence(event.target.value as ReportScheduleInput['cadence'])}
-            >
-              <option value="daily">Daily</option>
-              <option value="weekly">Weekly (Monday)</option>
-              <option value="monthly">Monthly (1st)</option>
-            </select>
-            <select
-              className={INPUT}
-              value={period}
-              onChange={(event) => setPeriod(event.target.value as ReportScheduleInput['period'])}
-            >
-              <option value="24h">Previous 24 hours</option>
-              <option value="7d">Previous 7 days</option>
-              <option value="30d">Previous 30 days</option>
-              <option value="90d">Previous 90 days</option>
-              <option value="365d">Previous 365 days</option>
-              <option value="calendar_month">Previous calendar month</option>
-            </select>
-            <input
-              className={INPUT}
-              type="time"
-              value={deliveryTime}
-              onChange={(event) => setDeliveryTime(event.target.value)}
-              aria-label="Delivery time"
-            />
-            <fieldset className="flex flex-wrap gap-3 text-label">
-              <legend className="sr-only">Delivery channels</legend>
-              {(['email', 'chat', 'page'] as const).map((channel) => (
-                <label key={channel} className="flex items-center gap-1">
-                  <input
-                    type="checkbox"
-                    checked={channels.includes(channel)}
-                    onChange={(event) =>
-                      setChannels((current) =>
-                        event.target.checked
-                          ? [...current, channel]
-                          : current.filter((value) => value !== channel),
-                      )
-                    }
-                  />
-                  {channel}
-                </label>
-              ))}
-            </fieldset>
-            <Button
-              type="submit"
-              disabled={
-                !scheduleName.trim() ||
-                !activeScopeValid ||
-                !validSlaTarget ||
-                scheduleMutation.isPending
-              }
-            >
-              Create schedule
-            </Button>
-          </form>
-          <ul className="mt-3 divide-y divide-border">
-            {(schedules.data ?? []).map((schedule) => (
-              <li
-                key={schedule.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2 text-body"
+        {view === 'scheduled' ? (
+          <Card>
+            <h2 className="mb-3 text-subsection-title">Scheduled delivery</h2>
+            <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" onSubmit={createSchedule}>
+              <input
+                className={INPUT}
+                value={scheduleName}
+                onChange={(event) => setScheduleName(event.target.value)}
+                placeholder="Schedule name"
+                aria-label="Schedule name"
+                required
+              />
+              <select
+                className={INPUT}
+                value={cadence}
+                onChange={(event) =>
+                  setCadence(event.target.value as ReportScheduleInput['cadence'])
+                }
               >
-                <span>
-                  {schedule.name} · {schedule.cadence} · {schedule.period} ·{' '}
-                  {schedule.channels.join(', ')}
-                  <span className="ml-2 text-label text-muted">
-                    Next:{' '}
-                    {schedule.next_run_at
-                      ? new Date(schedule.next_run_at).toLocaleString()
-                      : 'disabled'}
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly (Monday)</option>
+                <option value="monthly">Monthly (1st)</option>
+              </select>
+              <select
+                className={INPUT}
+                value={period}
+                onChange={(event) => setPeriod(event.target.value as ReportScheduleInput['period'])}
+              >
+                <option value="24h">Previous 24 hours</option>
+                <option value="7d">Previous 7 days</option>
+                <option value="30d">Previous 30 days</option>
+                <option value="90d">Previous 90 days</option>
+                <option value="365d">Previous 365 days</option>
+                <option value="calendar_month">Previous calendar month</option>
+              </select>
+              <input
+                className={INPUT}
+                type="time"
+                value={deliveryTime}
+                onChange={(event) => setDeliveryTime(event.target.value)}
+                aria-label="Delivery time"
+              />
+              <fieldset className="flex flex-wrap gap-3 text-label">
+                <legend className="sr-only">Delivery channels</legend>
+                {(['email', 'chat', 'page'] as const).map((channel) => (
+                  <label key={channel} className="flex items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={channels.includes(channel)}
+                      onChange={(event) =>
+                        setChannels((current) =>
+                          event.target.checked
+                            ? [...current, channel]
+                            : current.filter((value) => value !== channel),
+                        )
+                      }
+                    />
+                    {channel}
+                  </label>
+                ))}
+              </fieldset>
+              <Button
+                type="submit"
+                disabled={
+                  !scheduleName.trim() ||
+                  !activeScopeValid ||
+                  !validSlaTarget ||
+                  scheduleMutation.isPending
+                }
+              >
+                Create schedule
+              </Button>
+            </form>
+            <ul className="mt-3 divide-y divide-border">
+              {(schedules.data ?? []).map((schedule) => (
+                <li
+                  key={schedule.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-body"
+                >
+                  <span>
+                    {schedule.name} · {schedule.cadence} · {schedule.period} ·{' '}
+                    {schedule.channels.join(', ')}
+                    <span className="ml-2 text-label text-muted">
+                      Next:{' '}
+                      {schedule.next_run_at
+                        ? new Date(schedule.next_run_at).toLocaleString()
+                        : 'disabled'}
+                    </span>
                   </span>
-                </span>
-                <span className="flex gap-2">
-                  <Button
-                    variant="secondary"
-                    onClick={() =>
-                      updateMutation.mutate({ id: schedule.id, enabled: !schedule.enabled })
-                    }
-                  >
-                    {schedule.enabled ? 'Disable' : 'Enable'}
-                  </Button>
-                  <Button variant="secondary" onClick={() => deleteMutation.mutate(schedule.id)}>
-                    Delete
-                  </Button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
+                  <span className="flex gap-2">
+                    <Button
+                      variant="secondary"
+                      onClick={() =>
+                        updateMutation.mutate({ id: schedule.id, enabled: !schedule.enabled })
+                      }
+                    >
+                      {schedule.enabled ? 'Disable' : 'Enable'}
+                    </Button>
+                    <Button variant="secondary" onClick={() => deleteMutation.mutate(schedule.id)}>
+                      Delete
+                    </Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
       </div>
     </AppLayout>
   )

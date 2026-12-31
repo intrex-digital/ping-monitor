@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import csv
 from datetime import UTC, date, datetime, time, timedelta
@@ -245,6 +246,7 @@ class ReportService:
                         sla_target_pct=schedule.sla_target_pct,
                     ),
                 )
+                period_key = start.isoformat()
                 payload = {
                     "title": f"SLA report: {schedule.name}",
                     "message": (
@@ -265,8 +267,9 @@ class ReportService:
                         "estimated_downtime_seconds": report.estimated_downtime_seconds,
                         "incident_count": report.incident_count,
                     },
+                    "report_pdf_base64": base64.b64encode(_pdf_report(report)).decode("ascii"),
+                    "report_filename": f"sla-report-{schedule.id}-{period_key[:10]}.pdf",
                 }
-                period_key = start.isoformat()
                 for channel in schedule.channels_json:
                     session.add(
                         NotificationOutbox(
