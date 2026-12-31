@@ -38,6 +38,7 @@ DEFAULTS: Final[dict[str, Any]] = {
     "warning_latency_ms": 150,
     "warning_loss_percent": 2.0,
     "external_lookups": False,
+    "external_http_checks": False,
     "rdap_lookups": False,
     "port_scan_remote": False,
     "sntp_server": "",
@@ -64,6 +65,7 @@ class Settings:
     warning_latency_ms: int
     warning_loss_percent: float
     external_lookups: bool = False
+    external_http_checks: bool = False
     rdap_lookups: bool = False
     port_scan_remote: bool = False
     sntp_server: str = ""
@@ -87,6 +89,7 @@ class Settings:
             "warning_latency_ms": self.warning_latency_ms,
             "warning_loss_percent": self.warning_loss_percent,
             "external_lookups": self.external_lookups,
+            "external_http_checks": self.external_http_checks,
             "rdap_lookups": self.rdap_lookups,
             "port_scan_remote": self.port_scan_remote,
             "sntp_server": self.sntp_server,
@@ -134,6 +137,14 @@ class LookupSettingsApplier(Protocol):
         ...
 
 
+class ServiceCheckSettingsApplier(Protocol):
+    """What the settings service needs from the service-check service."""
+
+    def apply_external_http_checks(self, enabled: bool) -> None:
+        """Take the external HTTP check policy effect without a restart."""
+        ...
+
+
 def _env_defaults() -> dict[str, Any]:
     env = get_settings()
     values: dict[str, Any] = {}
@@ -170,6 +181,7 @@ def _settings_from(values: dict[str, Any]) -> Settings:
         warning_latency_ms=int(values["warning_latency_ms"]),
         warning_loss_percent=float(values["warning_loss_percent"]),
         external_lookups=bool(values.get("external_lookups", False)),
+        external_http_checks=bool(values.get("external_http_checks", False)),
         rdap_lookups=bool(values.get("rdap_lookups", False)),
         port_scan_remote=bool(values.get("port_scan_remote", False)),
         sntp_server=str(values.get("sntp_server") or "").strip(),
@@ -196,18 +208,25 @@ class SettingsService:
         *,
         runner: SettingsApplier | None = None,
         tools: LookupSettingsApplier | None = None,
+        service_checks: ServiceCheckSettingsApplier | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._runner = runner
         self._tools = tools
+        self._service_checks = service_checks
 
     async def read(self) -> Settings:
         """The stored settings, with environment and product defaults filling any gap."""
         async with session_scope(self._session_factory) as session:
             stored = await SettingRepository(session).all()
 
+        base = _settings_from({**DEFAULTS, **stored, **_env_defaults()})
+        external_http_checks = base.external_http_checks
+        if EXTERNAL_LOOKUPS_ENV in os.environ:
+            external_http_checks = base.external_lookups
         return replace(
-            _settings_from({**DEFAULTS, **stored, **_env_defaults()}),
+            base,
+            external_http_checks=external_http_checks,
             ipinfo_configured=_has_ipinfo_token(),
         )
 
@@ -239,6 +258,10 @@ class SettingsService:
             )
 
         effective = replace(changes, **_env_defaults())
+        external_http_checks = effective.external_http_checks
+        if EXTERNAL_LOOKUPS_ENV in os.environ:
+            external_http_checks = effective.external_lookups
+        effective = replace(effective, external_http_checks=external_http_checks)
 
         if self._tools is not None:
             self._tools.apply_lookup_settings(
@@ -250,7 +273,17 @@ class SettingsService:
                 dns_resolver_secondary=effective.dns_resolver_secondary,
             )
 
+        if self._service_checks is not None:
+            self._service_checks.apply_external_http_checks(external_http_checks)
+
         return replace(effective, ipinfo_configured=_has_ipinfo_token())
 
 
-__all__ = ["DEFAULTS", "LookupSettingsApplier", "Settings", "SettingsApplier", "SettingsService"]
+__all__ = [
+    "DEFAULTS",
+    "LookupSettingsApplier",
+    "ServiceCheckSettingsApplier",
+    "Settings",
+    "SettingsApplier",
+    "SettingsService",
+]

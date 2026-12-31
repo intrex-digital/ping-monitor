@@ -15,6 +15,7 @@ const BASE_SETTINGS: Settings = {
   warning_latency_ms: 150,
   warning_loss_percent: 2,
   external_lookups: false,
+  external_http_checks: false,
   rdap_lookups: false,
   port_scan_remote: false,
   sntp_server: '',
@@ -136,6 +137,7 @@ describe('SettingsPage', () => {
 
     expect(masterToggle).not.toBeChecked()
     await user.click(masterToggle)
+    await user.click(screen.getByLabelText(/Allow external HTTP checks/i))
     await user.click(rdapToggle)
     await user.type(sntpInput, 'pool.ntp.org')
     await user.type(tokenInput, 'test-ipinfo-token')
@@ -148,6 +150,7 @@ describe('SettingsPage', () => {
     expect(putCall).toBeDefined()
     const sent = JSON.parse(String(putCall?.[1]?.body)) as Settings
     expect(sent.external_lookups).toBe(true)
+    expect(sent.external_http_checks).toBe(true)
     expect(sent.rdap_lookups).toBe(true)
     expect(sent.sntp_server).toBe('pool.ntp.org')
     expect(sent.ipinfo_token).toBe('test-ipinfo-token')

@@ -21,7 +21,7 @@ export interface DocSection {
   readonly blocks: readonly DocBlock[]
 }
 
-export const DOC_VERSION = '2.0.20'
+export const DOC_VERSION = '2.0.21'
 
 export const EN_SECTIONS: readonly DocSection[] = [
   {

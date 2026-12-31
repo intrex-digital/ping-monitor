@@ -46,6 +46,7 @@ def test_lookup_settings_accept_valid_servers_and_refuse_urls() -> None:
     model = SettingsUpdate.model_validate(
         settings_payload(
             external_lookups=True,
+            external_http_checks=True,
             rdap_lookups=True,
             port_scan_remote=True,
             sntp_server=" pool.ntp.org ",
@@ -54,6 +55,7 @@ def test_lookup_settings_accept_valid_servers_and_refuse_urls() -> None:
         )
     )
     assert model.external_lookups is True
+    assert model.external_http_checks is True
     assert model.rdap_lookups is True
     assert model.port_scan_remote is True
     assert model.sntp_server == "pool.ntp.org"

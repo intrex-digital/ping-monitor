@@ -64,6 +64,7 @@ export interface Settings {
   warning_latency_ms: number
   warning_loss_percent: number
   external_lookups?: boolean
+  external_http_checks?: boolean
   rdap_lookups?: boolean
   port_scan_remote?: boolean
   sntp_server?: string

@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -16,6 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import get_settings
 from app.core.database import session_scope
 from app.models import (
     AlertIncident,
@@ -75,6 +76,11 @@ class ServiceCheckService:
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
+        self._settings = get_settings()
+
+    def apply_external_http_checks(self, enabled: bool) -> None:
+        """Apply the external HTTP check policy to manual and scheduled checks."""
+        self._settings = replace(self._settings, external_lookups=enabled)
 
     async def list_checks(self, target_id: int | None = None) -> list[ServiceCheck]:
         async with session_scope(self._session_factory) as session:
@@ -190,6 +196,7 @@ class ServiceCheckService:
             snapshot.kind,
             snapshot.config,
             snapshot.target_host,
+            settings=self._settings,
         )
         elapsed_ms = max(0, round((time.perf_counter() - started) * 1000))
         return await self._record(snapshot, outcome, elapsed_ms)

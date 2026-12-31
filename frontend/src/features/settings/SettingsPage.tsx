@@ -231,6 +231,7 @@ function normalizeSettings(value: Settings): Settings {
     warning_latency_ms: value.warning_latency_ms,
     warning_loss_percent: value.warning_loss_percent,
     external_lookups: Boolean(value.external_lookups),
+    external_http_checks: Boolean(value.external_http_checks),
     rdap_lookups: Boolean(value.rdap_lookups),
     port_scan_remote: Boolean(value.port_scan_remote),
     sntp_server: (value.sntp_server ?? '').trim(),
@@ -250,6 +251,7 @@ function settingsEqual(a: Settings, b: Settings): boolean {
     left.warning_latency_ms === right.warning_latency_ms &&
     left.warning_loss_percent === right.warning_loss_percent &&
     left.external_lookups === right.external_lookups &&
+    left.external_http_checks === right.external_http_checks &&
     left.rdap_lookups === right.rdap_lookups &&
     left.port_scan_remote === right.port_scan_remote &&
     left.sntp_server === right.sntp_server &&
@@ -389,6 +391,7 @@ export function SettingsPage() {
       const payload: Settings = {
         ...effective,
         external_lookups: Boolean(effective.external_lookups),
+        external_http_checks: Boolean(effective.external_http_checks),
         rdap_lookups: Boolean(effective.rdap_lookups),
         port_scan_remote: Boolean(effective.port_scan_remote),
         sntp_server: effective.sntp_server ?? '',
@@ -726,6 +729,17 @@ export function SettingsPage() {
                         checked={Boolean(effective.external_lookups)}
                         onChange={(checked) => {
                           setDraft({ ...effective, external_lookups: checked })
+                          setSaved(false)
+                        }}
+                      />
+
+                      <SwitchRow
+                        id="setting-external-http-checks"
+                        title="Allow external HTTP checks"
+                        description="Allows Console host HTTP service checks to contact public internet targets. Local/private targets remain available."
+                        checked={Boolean(effective.external_http_checks)}
+                        onChange={(checked) => {
+                          setDraft({ ...effective, external_http_checks: checked })
                           setSaved(false)
                         }}
                       />

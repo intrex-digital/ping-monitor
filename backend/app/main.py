@@ -220,6 +220,14 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                         dns_resolver=stored.dns_resolver,
                         dns_resolver_secondary=stored.dns_resolver_secondary,
                     )
+                service_check_service: ServiceCheckService | None = getattr(
+                    application.state, "service_checks", None
+                )
+                if service_check_service is not None:
+                    external_http_checks = stored.external_http_checks
+                    if "PINGMONITOR_EXTERNAL_LOOKUPS" in os.environ:
+                        external_http_checks = stored.external_lookups
+                    service_check_service.apply_external_http_checks(external_http_checks)
         yield
     finally:
         background_stop.set()
@@ -426,7 +434,12 @@ def create_app(
     application.state.settings = (
         settings_service
         if settings_service is not None
-        else SettingsService(session_factory, runner=resolved_runner, tools=resolved_tools)
+        else SettingsService(
+            session_factory,
+            runner=resolved_runner,
+            tools=resolved_tools,
+            service_checks=resolved_service_checks,
+        )
     )
     application.state.targets = (
         target_service

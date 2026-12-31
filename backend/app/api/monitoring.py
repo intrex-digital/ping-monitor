@@ -106,6 +106,7 @@ class SettingsRead(BaseModel):
     warning_latency_ms: int
     warning_loss_percent: float
     external_lookups: bool = False
+    external_http_checks: bool = False
     rdap_lookups: bool = False
     port_scan_remote: bool = False
     sntp_server: str = ""
@@ -139,6 +140,7 @@ class SettingsUpdate(BaseModel):
     warning_latency_ms: int = Field(ge=1, le=60000)
     warning_loss_percent: float = Field(ge=0, le=100)
     external_lookups: bool | None = None
+    external_http_checks: bool | None = None
     rdap_lookups: bool | None = None
     port_scan_remote: bool | None = None
     sntp_server: str | None = Field(default=None, max_length=253)
@@ -330,6 +332,11 @@ async def update_settings(
             if payload.external_lookups is None
             else payload.external_lookups
         ),
+        external_http_checks=(
+            bool(getattr(current, "external_http_checks", False))
+            if payload.external_http_checks is None
+            else payload.external_http_checks
+        ),
         rdap_lookups=(
             bool(getattr(current, "rdap_lookups", False))
             if payload.rdap_lookups is None
@@ -400,6 +407,7 @@ async def update_settings(
         "settings.updated",
         client=client_key(request),
         external_lookups=updated.external_lookups,
+        external_http_checks=updated.external_http_checks,
         rdap_lookups=updated.rdap_lookups,
         port_scan_remote=updated.port_scan_remote,
         ipinfo_token_updated=bool(payload.ipinfo_token),
