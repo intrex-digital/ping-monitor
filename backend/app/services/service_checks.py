@@ -79,8 +79,30 @@ class ServiceCheckService:
         self._settings = get_settings()
 
     def apply_external_http_checks(self, enabled: bool) -> None:
-        """Apply the external HTTP check policy to manual and scheduled checks."""
-        self._settings = replace(self._settings, external_http_checks=enabled)
+        """Compatibility wrapper for callers that only change the HTTP policy."""
+        self.apply_service_check_settings(
+            external_http_checks=enabled,
+            external_lookups=self._settings.external_lookups,
+            dns_resolver=self._settings.dns_resolver or "",
+            dns_resolver_secondary=self._settings.dns_resolver_secondary or "",
+        )
+
+    def apply_service_check_settings(
+        self,
+        *,
+        external_http_checks: bool,
+        external_lookups: bool,
+        dns_resolver: str,
+        dns_resolver_secondary: str,
+    ) -> None:
+        """Apply live policy and resolver settings to manual and scheduled checks."""
+        self._settings = replace(
+            self._settings,
+            external_http_checks=external_http_checks,
+            external_lookups=external_lookups,
+            dns_resolver=dns_resolver.strip() or None,
+            dns_resolver_secondary=dns_resolver_secondary.strip() or None,
+        )
 
     async def list_checks(self, target_id: int | None = None) -> list[ServiceCheck]:
         async with session_scope(self._session_factory) as session:

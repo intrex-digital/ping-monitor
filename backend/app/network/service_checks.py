@@ -36,6 +36,17 @@ class ServiceCheckOutcome:
     severity: str | None = None
 
 
+class SmtpTimeoutError(TimeoutError):
+    """A timeout with the SMTP operation that timed out."""
+
+    def __init__(self, phase: str, host: str, port: int, timeout: int) -> None:
+        self.phase = phase
+        self.host = host
+        self.port = port
+        self.timeout = timeout
+        super().__init__(f"SMTP {phase} timed out")
+
+
 class _HttpResponse(Protocol):
     code: int
     headers: Message
@@ -333,6 +344,7 @@ def _dns_check(
     if resolver_value is not None and not isinstance(resolver_value, str):
         raise ValueError("resolver must be an IP address")
     resolver = resolver_value or settings.dns_resolver
+    fallback_resolver = settings.dns_resolver_secondary
     if resolver is None and not (
         settings.external_http_checks or settings.external_lookups
     ):
@@ -340,8 +352,13 @@ def _dns_check(
             "DNS checks using the system resolver are disabled; configure a resolver or enable "
             "enable external service checks in Settings or set PINGMONITOR_EXTERNAL_LOOKUPS=1"
         )
-    if resolver is not None:
-        _require_network_access(str(resolver), settings, source="DNS")
+    configured_resolvers = tuple(
+        str(value)
+        for value in (resolver, fallback_resolver)
+        if value is not None and str(value).strip()
+    )
+    for configured_resolver in configured_resolvers:
+        _require_network_access(configured_resolver, settings, source="DNS")
     query_name_value = config.get("query_name")
     if query_name_value is not None and not isinstance(query_name_value, str):
         raise ValueError("query_name must be a hostname")
@@ -350,6 +367,9 @@ def _dns_check(
         query_name,
         _config_str(config, "record_type", "A"),
         resolver=None if resolver is None else str(resolver),
+        fallback_resolver=(
+            None if fallback_resolver is None else str(fallback_resolver)
+        ),
         timeout=float(_config_int(config, "timeout_seconds", 3)),
     )
     answers = [record.value for record in result.records]
@@ -360,13 +380,13 @@ def _dns_check(
         raise ValueError("expected_answers must be a list of strings")
     expected = expected_values
     resolver_matches = True
-    if resolver is not None:
+    if configured_resolvers:
         try:
-            resolver_matches = ipaddress.ip_address(result.resolver) == ipaddress.ip_address(
-                str(resolver)
-            )
+            resolver_matches = ipaddress.ip_address(result.resolver) in {
+                ipaddress.ip_address(value) for value in configured_resolvers
+            }
         except ValueError:
-            resolver_matches = result.resolver == str(resolver)
+            resolver_matches = result.resolver in configured_resolvers
     answers_match = not expected or set(expected).issubset(set(answers))
     passed = result.error is None and resolver_matches and answers_match
     details = {
@@ -396,19 +416,47 @@ def _smtp_check(
     _require_network_access(target_host, settings, source="SMTP")
     port = _config_int(config, "port", 25)
     timeout = _config_int(config, "timeout_seconds", 10)
-    with smtplib.SMTP(timeout=timeout) as client:
-        code, response = client.connect(target_host, port)
+    implicit_tls = _config_bool(config, "implicit_tls", port == 465)
+    smtp_class = smtplib.SMTP_SSL if implicit_tls else smtplib.SMTP
+    starttls = _config_bool(config, "starttls", True)
+    if implicit_tls:
+        starttls = False
+
+    def timed(phase: str, operation: Callable[..., object]) -> object:
+        try:
+            return operation()
+        except TimeoutError as error:
+            raise SmtpTimeoutError(phase, target_host, port, timeout) from error
+
+    with smtp_class(timeout=timeout) as client:
+        code, response = cast(
+            tuple[int, bytes],
+            timed("connect", lambda: client.connect(target_host, port)),
+        )
         if code != 220:
             raise ConnectionError(f"SMTP server returned {code}: {response!r}")
-        code, response = client.ehlo(_config_str(config, "ehlo_name", "pingmonitor.local"))
+        code, response = cast(
+            tuple[int, bytes],
+            timed(
+                "EHLO",
+                lambda: client.ehlo(_config_str(config, "ehlo_name", "pingmonitor.local")),
+            ),
+        )
         if code >= 400:
             raise ConnectionError(f"SMTP EHLO failed with {code}: {response!r}")
-        starttls = _config_bool(config, "starttls", True)
         if starttls:
             if not client.has_extn("starttls"):
                 raise ConnectionError("SMTP server does not advertise STARTTLS")
-            client.starttls(context=ssl.create_default_context())
-            code, response = client.ehlo(_config_str(config, "ehlo_name", "pingmonitor.local"))
+            timed("STARTTLS", lambda: client.starttls(context=ssl.create_default_context()))
+            code, response = cast(
+                tuple[int, bytes],
+                timed(
+                    "EHLO after STARTTLS",
+                    lambda: client.ehlo(
+                        _config_str(config, "ehlo_name", "pingmonitor.local")
+                    ),
+                ),
+            )
             if code >= 400:
                 raise ConnectionError(f"SMTP EHLO after STARTTLS failed with {code}: {response!r}")
         username = config.get("auth_username")
@@ -423,13 +471,14 @@ def _smtp_check(
             password = os.environ.get(password_env)
             if password is None:
                 raise ValueError(f"SMTP password environment variable {password_env} is not set")
-            client.login(username, password)
+            timed("authentication", lambda: client.login(username, password))
         return ServiceCheckOutcome(
             True,
             "ok",
             {
                 "server_code": code,
                 "starttls": starttls,
+                "implicit_tls": implicit_tls,
                 "authenticated": username is not None,
                 "mail_sent": False,
             },
@@ -616,11 +665,26 @@ def run_service_check(
             str(error)[:1000] or error.__class__.__name__,
         )
     except (OSError, smtplib.SMTPException) as error:
+        context = ""
+        if kind == "smtp":
+            port = config.get("port", 25)
+            timeout = config.get("timeout_seconds", 10)
+            if isinstance(error, SmtpTimeoutError):
+                context = (
+                    f" for SMTP {error.host}:{error.port} during {error.phase} "
+                    f"after {error.timeout}s"
+                )
+            else:
+                context = f" for SMTP {target_host}:{port} after {timeout}s"
+        elif kind == "http":
+            context = f" for HTTP {config.get('url') or _default_http_url(target_host)}"
+        elif kind == "tls":
+            context = f" for TLS {target_host}:{config.get('port', 443)}"
         outcome = ServiceCheckOutcome(
             False,
             "error",
             {},
-            f"network check failed ({type(error).__name__})",
+            f"network check failed ({type(error).__name__}){context}",
         )
     duration_ms = max(0, round((time.perf_counter() - started) * 1000))
     details = {**outcome.details, "duration_ms": duration_ms}

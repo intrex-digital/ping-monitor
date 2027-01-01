@@ -9,12 +9,14 @@ import pytest
 from app.network.lookup import dns_rr
 from app.network.lookup.client import TextResponse
 from app.network.lookup.dns_rr import (
+    DnsRecord,
     DnsResponseError,
     MxRecord,
     build_query,
     encode_name,
     parse_mx_response,
     parse_name,
+    query_dns,
     query_mx,
 )
 from app.network.lookup.errors import LookupTransportError
@@ -192,6 +194,35 @@ def test_query_mx_falls_back_to_secondary_resolver(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(dns_rr, "udp_query", fake_udp)
 
     lookup = query_mx("example.com", "1.1.1.1", fallback_resolver="8.8.8.8")
+
+    assert attempted == ["1.1.1.1", "8.8.8.8"]
+    assert lookup.error is None
+    assert lookup.resolver == "8.8.8.8"
+    assert lookup.fallback_used is True
+    assert lookup.resolvers_tried == ("1.1.1.1", "8.8.8.8")
+
+
+def test_query_dns_falls_back_after_primary_servfail(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempted: list[str] = []
+
+    def fake_execute(server: str, *_args: object, **_kwargs: object) -> tuple[bytes, int]:
+        attempted.append(server)
+        return (b"primary" if server == "1.1.1.1" else b"secondary", 4242)
+
+    def fake_parse(
+        body: bytes, _query_id: int, _domain: str, _qtype: int
+    ) -> tuple[tuple[DnsRecord, ...], str | None, bool]:
+        if body == b"primary":
+            return (), "the resolver failed", False
+        return (
+            (DnsRecord("A", "example.com", "192.0.2.10", 60),),
+            None,
+            False,
+        )
+
+    monkeypatch.setattr(dns_rr, "_execute_wire_query", fake_execute)
+    monkeypatch.setattr(dns_rr, "parse_dns_response", fake_parse)
+    lookup = query_dns("example.com", "A", "1.1.1.1", fallback_resolver="8.8.8.8")
 
     assert attempted == ["1.1.1.1", "8.8.8.8"]
     assert lookup.error is None

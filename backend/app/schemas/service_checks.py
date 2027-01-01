@@ -89,6 +89,7 @@ class DnsCheckConfig(BaseModel):
 class SmtpCheckConfig(BaseModel):
     port: int = Field(default=25, ge=1, le=65535)
     starttls: bool = True
+    implicit_tls: bool = False
     ehlo_name: str = Field(default="pingmonitor.local", min_length=1, max_length=253)
     auth_username: str | None = Field(default=None, max_length=256)
     auth_password_env: str | None = Field(default=None, max_length=128)
@@ -105,6 +106,12 @@ class SmtpCheckConfig(BaseModel):
     def _auth_pair(self) -> SmtpCheckConfig:
         if (self.auth_username is None) != (self.auth_password_env is None):
             raise ValueError("SMTP auth_username and auth_password_env must be set together")
+        return self
+
+    @model_validator(mode="after")
+    def _tls_modes(self) -> SmtpCheckConfig:
+        if self.starttls and self.implicit_tls:
+            raise ValueError("SMTP starttls and implicit_tls cannot both be enabled")
         return self
 
 

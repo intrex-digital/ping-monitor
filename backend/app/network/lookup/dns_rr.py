@@ -614,6 +614,12 @@ def _query_single_dns_type(
                 continue
         else:
             error_text = error
+            if error in {
+                "the resolver refused the query",
+                "the resolver failed",
+                "the resolver refused to answer",
+            } and index < len(servers) - 1:
+                continue
             break
 
     return answering, records, error_text, tuple(tried)

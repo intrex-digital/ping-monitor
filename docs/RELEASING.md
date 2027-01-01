@@ -54,7 +54,7 @@ git. `build-installer.ps1` fetches `vc_redist.x64.exe` when it is missing.
 ## Publish it on GitHub
 
 ```powershell
-$version = "2.0.25" # Set this to the version being released.
+$version = "2.0.26" # Set this to the version being released.
 git tag -a "v$version" -m "PulseMonitor $version"
 git push origin main --tags
 gh release create "v$version" installer/output/PulseMonitor-Setup.exe `

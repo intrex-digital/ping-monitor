@@ -446,6 +446,26 @@ def test_applying_external_http_policy_does_not_mutate_global_external_lookups()
     assert service._settings.external_http_checks is True
 
 
+def test_applying_service_check_settings_updates_policy_lookups_and_resolvers() -> None:
+    service = ServiceCheckService.__new__(ServiceCheckService)
+    service._settings = Settings(
+        external_lookups=False,
+        external_http_checks=False,
+        dns_resolver=None,
+        dns_resolver_secondary=None,
+    )
+    service.apply_service_check_settings(
+        external_http_checks=True,
+        external_lookups=True,
+        dns_resolver=" 1.1.1.1 ",
+        dns_resolver_secondary=" 8.8.8.8 ",
+    )
+    assert service._settings.external_http_checks is True
+    assert service._settings.external_lookups is True
+    assert service._settings.dns_resolver == "1.1.1.1"
+    assert service._settings.dns_resolver_secondary == "8.8.8.8"
+
+
 @pytest.mark.parametrize("source", ["DNS", "SMTP", "TLS"])
 def test_external_service_switch_allows_dns_smtp_and_tls(source: str) -> None:
     checks._require_network_access(
@@ -453,3 +473,139 @@ def test_external_service_switch_allows_dns_smtp_and_tls(source: str) -> None:
         Settings(external_lookups=False, external_http_checks=True),
         source=source,
     )
+
+
+def test_dns_check_uses_secondary_resolver_and_accepts_fallback_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def query(
+        _name: str,
+        _record_type: str,
+        *,
+        resolver: str | None,
+        fallback_resolver: str | None,
+        timeout: float,
+    ) -> object:
+        captured.update(
+            resolver=resolver,
+            fallback_resolver=fallback_resolver,
+            timeout=timeout,
+        )
+        return type(
+            "Lookup",
+            (),
+            {
+                "records": (),
+                "error": None,
+                "resolver": "8.8.8.8",
+                "record_type": "A",
+                "duration_ms": 1,
+            },
+        )()
+
+    monkeypatch.setattr(checks, "query_dns", query)
+    result = checks._dns_check(
+        {},
+        "example.com",
+        Settings(
+            external_lookups=False,
+            external_http_checks=True,
+            dns_resolver="1.1.1.1",
+            dns_resolver_secondary="8.8.8.8",
+        ),
+    )
+    assert result.ok
+    assert captured["resolver"] == "1.1.1.1"
+    assert captured["fallback_resolver"] == "8.8.8.8"
+
+
+def test_smtp_timeout_error_reports_target_port_and_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class TimeoutSmtp:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def __enter__(self) -> TimeoutSmtp:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            pass
+
+        def connect(self, *_args: object, **_kwargs: object) -> tuple[int, bytes]:
+            raise TimeoutError
+
+    monkeypatch.setattr(checks.smtplib, "SMTP", TimeoutSmtp)
+    result = checks.run_service_check(
+        "smtp",
+        {"port": 25, "timeout_seconds": 10},
+        "smtp.example.com",
+        settings=Settings(external_lookups=False, external_http_checks=True),
+    )
+    assert "SMTP smtp.example.com:25 during connect after 10s" in (result.error or "")
+
+
+def test_smtp_timeout_error_reports_operation_phase(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class TimeoutSmtp:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def __enter__(self) -> TimeoutSmtp:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            pass
+
+        def connect(self, *_args: object, **_kwargs: object) -> tuple[int, bytes]:
+            return 220, b"ready"
+
+        def ehlo(self, *_args: object, **_kwargs: object) -> tuple[int, bytes]:
+            raise TimeoutError
+
+    monkeypatch.setattr(checks.smtplib, "SMTP", TimeoutSmtp)
+    result = checks.run_service_check(
+        "smtp",
+        {"port": 587, "timeout_seconds": 7},
+        "smtp.example.com",
+        settings=Settings(external_lookups=False, external_http_checks=True),
+    )
+    assert "SMTP smtp.example.com:587 during EHLO after 7s" in (result.error or "")
+
+
+def test_smtp_implicit_tls_uses_smtp_ssl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    class FakeSmtpSsl:
+        def __init__(self, *, timeout: int) -> None:
+            calls.append(f"timeout:{timeout}")
+
+        def __enter__(self) -> FakeSmtpSsl:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def connect(self, host: str, port: int) -> tuple[int, bytes]:
+            calls.append(f"connect:{host}:{port}")
+            return 220, b"ready"
+
+        def ehlo(self, _name: str) -> tuple[int, bytes]:
+            calls.append("ehlo")
+            return 250, b"ready"
+
+    monkeypatch.setattr(checks.smtplib, "SMTP_SSL", FakeSmtpSsl)
+    result = checks.run_service_check(
+        "smtp",
+        {"port": 465, "implicit_tls": True, "starttls": False},
+        "smtp.example.com",
+        settings=Settings(external_lookups=False, external_http_checks=True),
+    )
+    assert result.ok
+    assert result.details["implicit_tls"] is True
+    assert calls == ["timeout:10", "connect:smtp.example.com:465", "ehlo"]

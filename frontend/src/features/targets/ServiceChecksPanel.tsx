@@ -36,7 +36,15 @@ function initialConfig(
     }
   }
   if (kind === 'dns') return { query_name: host, record_type: 'A', expected_answers: [] }
-  if (kind === 'smtp') return { port: 25, starttls: true }
+  if (kind === 'smtp') {
+    const smtpPort =
+      protocol === 'tcp' && port !== null && [25, 465, 587, 2525].includes(port) ? port : 25
+    return {
+      port: smtpPort,
+      starttls: smtpPort !== 465,
+      implicit_tls: smtpPort === 465,
+    }
+  }
   if (kind === 'tls') return { port: 443 }
   return { domain: host }
 }

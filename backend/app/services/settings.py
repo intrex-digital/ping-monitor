@@ -140,8 +140,15 @@ class LookupSettingsApplier(Protocol):
 class ServiceCheckSettingsApplier(Protocol):
     """What the settings service needs from the service-check service."""
 
-    def apply_external_http_checks(self, enabled: bool) -> None:
-        """Take the external service-check policy effect without a restart."""
+    def apply_service_check_settings(
+        self,
+        *,
+        external_http_checks: bool,
+        external_lookups: bool,
+        dns_resolver: str,
+        dns_resolver_secondary: str,
+    ) -> None:
+        """Take service-check policy and resolver settings effect without a restart."""
         ...
 
 
@@ -274,7 +281,12 @@ class SettingsService:
             )
 
         if self._service_checks is not None:
-            self._service_checks.apply_external_http_checks(external_http_checks)
+            self._service_checks.apply_service_check_settings(
+                external_http_checks=external_http_checks,
+                external_lookups=effective.external_lookups,
+                dns_resolver=effective.dns_resolver,
+                dns_resolver_secondary=effective.dns_resolver_secondary,
+            )
 
         return replace(effective, ipinfo_configured=_has_ipinfo_token())
 

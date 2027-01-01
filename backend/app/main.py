@@ -227,7 +227,12 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                     external_http_checks = stored.external_http_checks
                     if "PINGMONITOR_EXTERNAL_LOOKUPS" in os.environ:
                         external_http_checks = stored.external_lookups
-                    service_check_service.apply_external_http_checks(external_http_checks)
+                    service_check_service.apply_service_check_settings(
+                        external_http_checks=external_http_checks,
+                        external_lookups=stored.external_lookups,
+                        dns_resolver=stored.dns_resolver,
+                        dns_resolver_secondary=stored.dns_resolver_secondary,
+                    )
         yield
     finally:
         background_stop.set()

@@ -84,6 +84,28 @@ describe('ServiceChecksPanel', () => {
     )
   })
 
+  it('uses the target SMTP port and implicit TLS for port 465', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <ServiceChecksPanel targetId={8} host="smtp.example.com" protocol="tcp" port={465} />
+      </QueryClientProvider>,
+    )
+
+    await userEvent.type(screen.getByLabelText('Name'), 'SMTP service')
+    await userEvent.selectOptions(screen.getByLabelText('Check type'), 'smtp')
+    await userEvent.click(screen.getByRole('button', { name: 'Add check' }))
+    expect(createCheckMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          port: 465,
+          starttls: false,
+          implicit_tls: true,
+        }),
+      }),
+    )
+  })
+
   it('asks before deleting a service check', async () => {
     fetchChecksMock.mockResolvedValue([
       {
