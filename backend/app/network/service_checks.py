@@ -9,7 +9,7 @@ import socket
 import ssl
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from email.message import Message
 from email.utils import parsedate_to_datetime
@@ -74,9 +74,12 @@ _LOCAL_NETWORKS = (
 
 
 def _require_network_access(host: str, settings: Settings, *, source: str) -> None:
-    policy_enabled = (
-        settings.external_http_checks if source == "HTTP" else settings.external_lookups
-    )
+    if source == "HTTP":
+        policy_enabled = settings.external_http_checks
+    elif source in {"DNS", "SMTP", "TLS"}:
+        policy_enabled = settings.external_http_checks or settings.external_lookups
+    else:
+        policy_enabled = settings.external_lookups
 
     try:
         address = ipaddress.ip_address(host)
@@ -330,10 +333,12 @@ def _dns_check(
     if resolver_value is not None and not isinstance(resolver_value, str):
         raise ValueError("resolver must be an IP address")
     resolver = resolver_value or settings.dns_resolver
-    if resolver is None and not settings.external_lookups:
+    if resolver is None and not (
+        settings.external_http_checks or settings.external_lookups
+    ):
         raise PermissionError(
             "DNS checks using the system resolver are disabled; configure a resolver or enable "
-            "PINGMONITOR_EXTERNAL_LOOKUPS"
+            "enable external service checks in Settings or set PINGMONITOR_EXTERNAL_LOOKUPS=1"
         )
     if resolver is not None:
         _require_network_access(str(resolver), settings, source="DNS")
@@ -518,7 +523,12 @@ def _domain_check(
     *,
     lookup: Callable[..., DomainWhoisResult] = lookup_domain_rdap,
 ) -> ServiceCheckOutcome:
-    policy = LookupPolicy(settings)
+    policy_settings = (
+        replace(settings, external_lookups=True, rdap_lookups=True)
+        if settings.external_http_checks
+        else settings
+    )
+    policy = LookupPolicy(policy_settings)
     policy.allow("rdap", scope="external")
     domain_value = config.get("domain")
     if domain_value is not None and not isinstance(domain_value, str):

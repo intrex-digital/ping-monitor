@@ -736,8 +736,8 @@ export function SettingsPage() {
 
                       <SwitchRow
                         id="setting-external-http-checks"
-                        title="Allow external HTTP checks"
-                        description="Allows Console host HTTP service checks to contact public internet targets. Local/private targets remain available."
+                        title="Allow external service checks"
+                        description="Allows HTTPS, DNS, SMTP, TLS and RDAP service checks to contact public internet targets. Local/private targets remain available."
                         checked={Boolean(effective.external_http_checks)}
                         onChange={(checked) => {
                           setDraft({ ...effective, external_http_checks: checked })

@@ -137,7 +137,7 @@ describe('SettingsPage', () => {
 
     expect(masterToggle).not.toBeChecked()
     await user.click(masterToggle)
-    await user.click(screen.getByLabelText(/Allow external HTTP checks/i))
+    await user.click(screen.getByLabelText(/Allow external service checks/i))
     await user.click(rdapToggle)
     await user.type(sntpInput, 'pool.ntp.org')
     await user.type(tokenInput, 'test-ipinfo-token')

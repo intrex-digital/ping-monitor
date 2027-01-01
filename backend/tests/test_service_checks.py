@@ -339,6 +339,24 @@ def test_external_domain_expiry_is_refused_when_egress_is_disabled() -> None:
     assert "disabled" in (result.error or "")
 
 
+def test_external_service_switch_allows_domain_rdap() -> None:
+    def lookup(_domain: str, **_kwargs: object) -> DomainWhoisResult:
+        return DomainWhoisResult(
+            domain="example.com",
+            expiration_date=(datetime.now(UTC).date() + timedelta(days=30)).isoformat(),
+            cached=True,
+        )
+
+    result = checks._domain_check(
+        {"domain": "example.com"},
+        "example.com",
+        Settings(external_lookups=False, external_http_checks=True, rdap_lookups=False),
+        lookup=lookup,
+    )
+
+    assert result.ok
+
+
 def test_public_target_checks_are_blocked_by_default() -> None:
     result = checks.run_service_check(
         "tls",
@@ -426,3 +444,12 @@ def test_applying_external_http_policy_does_not_mutate_global_external_lookups()
     service.apply_external_http_checks(True)
     assert service._settings.external_lookups is False
     assert service._settings.external_http_checks is True
+
+
+@pytest.mark.parametrize("source", ["DNS", "SMTP", "TLS"])
+def test_external_service_switch_allows_dns_smtp_and_tls(source: str) -> None:
+    checks._require_network_access(
+        "example.com",
+        Settings(external_lookups=False, external_http_checks=True),
+        source=source,
+    )

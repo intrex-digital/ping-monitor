@@ -141,7 +141,7 @@ class ServiceCheckSettingsApplier(Protocol):
     """What the settings service needs from the service-check service."""
 
     def apply_external_http_checks(self, enabled: bool) -> None:
-        """Take the external HTTP check policy effect without a restart."""
+        """Take the external service-check policy effect without a restart."""
         ...
 
 
