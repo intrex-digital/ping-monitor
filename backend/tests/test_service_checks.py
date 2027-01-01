@@ -13,6 +13,7 @@ from app.network import service_checks as checks
 from app.network.lookup.dns_rr import DnsLookup, DnsRecord
 from app.network.lookup.rdap import DomainWhoisResult
 from app.schemas.service_checks import ServiceCheckCreate, validate_check_config
+from app.services.service_checks import ServiceCheckService
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -76,12 +77,14 @@ def test_service_check_create_validates_kind_specific_configuration() -> None:
                 "method": "POST",
                 "body": "health?",
                 "max_redirects": 5,
-                "max_response_bytes": 1_048_576,
+                "max_response_bytes": 32,
             },
         }
     )
     assert request.name == "web"
     assert request.config["method"] == "POST"
+    assert request.config["max_response_bytes"] == 32
+    assert validate_check_config("http", {})["max_response_bytes"] == 1_048_576
 
     with pytest.raises(ValidationError):
         validate_check_config("http", {"max_redirects": 6})
@@ -162,7 +165,7 @@ def test_http_check_fails_closed_for_external_redirects_when_egress_is_off(
     )
 
     assert not result.ok
-    assert "PINGMONITOR_EXTERNAL_LOOKUPS" in (result.error or "")
+    assert "enable external HTTP checks" in (result.error or "")
 
 
 def test_http_check_marks_a_capped_response_as_failed(
@@ -345,3 +348,81 @@ def test_public_target_checks_are_blocked_by_default() -> None:
     )
     assert not result.ok
     assert "PINGMONITOR_EXTERNAL_LOOKUPS" in (result.error or "")
+
+
+def test_external_http_policy_is_separate_from_global_external_lookups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        checks,
+        "socket",
+        type(
+            "Socket",
+            (),
+            {
+                "AF_UNSPEC": 0,
+                "SOCK_STREAM": 1,
+                "getaddrinfo": lambda *_args, **_kwargs: [
+                    (0, 1, 6, "", ("8.8.8.8", 0))
+                ],
+            },
+        ),
+    )
+    checks._require_network_access(
+        "example.com",
+        Settings(external_lookups=False, external_http_checks=True),
+        source="HTTP",
+    )
+    with pytest.raises(PermissionError, match="external HTTP checks"):
+        checks._require_network_access(
+            "example.com",
+            Settings(external_lookups=True, external_http_checks=False),
+            source="HTTP",
+        )
+
+
+def test_private_hostname_resolves_without_external_lookups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        checks.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(0, 1, 6, "", ("192.168.1.20", 0))],
+    )
+    checks._require_network_access(
+        "server.local",
+        Settings(external_lookups=False),
+        source="HTTP",
+    )
+
+
+def test_hostname_mixed_public_private_resolution_requires_external_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        checks.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [
+            (0, 1, 6, "", ("192.168.1.20", 0)),
+            (0, 1, 6, "", ("8.8.8.8", 0)),
+        ],
+    )
+    with pytest.raises(PermissionError, match="external HTTP checks"):
+        checks._require_network_access(
+            "server.local",
+            Settings(external_lookups=False, external_http_checks=False),
+            source="HTTP",
+        )
+    checks._require_network_access(
+        "server.local",
+        Settings(external_lookups=False, external_http_checks=True),
+        source="HTTP",
+    )
+
+
+def test_applying_external_http_policy_does_not_mutate_global_external_lookups() -> None:
+    service = ServiceCheckService.__new__(ServiceCheckService)
+    service._settings = Settings(external_lookups=False, external_http_checks=False)
+    service.apply_external_http_checks(True)
+    assert service._settings.external_lookups is False
+    assert service._settings.external_http_checks is True

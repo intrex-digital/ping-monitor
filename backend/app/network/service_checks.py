@@ -74,15 +74,49 @@ _LOCAL_NETWORKS = (
 
 
 def _require_network_access(host: str, settings: Settings, *, source: str) -> None:
+    policy_enabled = (
+        settings.external_http_checks if source == "HTTP" else settings.external_lookups
+    )
+
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
         if host.lower() == "localhost":
             return
         validate_domain(host)
-        if not settings.external_lookups:
+        try:
+            resolved = {
+                ipaddress.ip_address(sockaddr[0])
+                for *_, sockaddr in socket.getaddrinfo(
+                    host, None, family=socket.AF_UNSPEC, type=socket.SOCK_STREAM
+                )
+            }
+        except OSError:
+            resolved = set()
+        if resolved:
+            def is_local(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+                return any(
+                    address.version == network.version and address in network
+                    for network in _LOCAL_NETWORKS
+                )
+
+            local_addresses = {address for address in resolved if is_local(address)}
+            if len(local_addresses) == len(resolved):
+                return
+            if any(not is_local(address) and not address.is_global for address in resolved):
+                raise PermissionError(
+                    "the destination address is not a routable service endpoint"
+                ) from None
+            if policy_enabled:
+                return
+        if not policy_enabled:
             raise PermissionError(
-                f"external {source} checks are disabled; set PINGMONITOR_EXTERNAL_LOOKUPS=1"
+                f"external {source} checks are disabled; "
+                + (
+                    "enable external HTTP checks in Settings"
+                    if source == "HTTP"
+                    else "set PINGMONITOR_EXTERNAL_LOOKUPS=1"
+                )
             ) from None
         return
 
@@ -92,9 +126,14 @@ def _require_network_access(host: str, settings: Settings, *, source: str) -> No
         return
     if not address.is_global:
         raise PermissionError("the destination address is not a routable service endpoint")
-    if not settings.external_lookups:
+    if not policy_enabled:
         raise PermissionError(
-            f"external {source} checks are disabled; set PINGMONITOR_EXTERNAL_LOOKUPS=1"
+            f"external {source} checks are disabled; "
+            + (
+                "enable external HTTP checks in Settings"
+                if source == "HTTP"
+                else "set PINGMONITOR_EXTERNAL_LOOKUPS=1"
+            )
         )
 
 

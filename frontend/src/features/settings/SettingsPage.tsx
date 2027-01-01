@@ -692,6 +692,7 @@ export function SettingsPage() {
                           setDraft({
                             ...effective,
                             external_lookups: false,
+                            external_http_checks: false,
                             rdap_lookups: false,
                             port_scan_remote: false,
                           })

@@ -80,7 +80,7 @@ class ServiceCheckService:
 
     def apply_external_http_checks(self, enabled: bool) -> None:
         """Apply the external HTTP check policy to manual and scheduled checks."""
-        self._settings = replace(self._settings, external_lookups=enabled)
+        self._settings = replace(self._settings, external_http_checks=enabled)
 
     async def list_checks(self, target_id: int | None = None) -> list[ServiceCheck]:
         async with session_scope(self._session_factory) as session:

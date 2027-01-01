@@ -7,6 +7,7 @@ import { ServiceChecksPanel } from './ServiceChecksPanel'
 
 const fetchChecksMock = vi.hoisted(() => vi.fn())
 const createCheckMock = vi.hoisted(() => vi.fn())
+const deleteCheckMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/services/serviceChecks', () => ({
   fetchServiceChecks: fetchChecksMock,
@@ -14,7 +15,7 @@ vi.mock('@/services/serviceChecks', () => ({
   fetchServiceCheckRollups: vi.fn().mockResolvedValue([]),
   createServiceCheck: createCheckMock,
   updateServiceCheck: vi.fn(),
-  deleteServiceCheck: vi.fn(),
+  deleteServiceCheck: deleteCheckMock,
   runServiceCheck: vi.fn(),
 }))
 
@@ -29,7 +30,7 @@ describe('ServiceChecksPanel', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
-        <ServiceChecksPanel targetId={8} host="10.0.0.8" />
+        <ServiceChecksPanel targetId={8} host="10.0.0.8" protocol="icmp" port={null} />
       </QueryClientProvider>,
     )
 
@@ -41,7 +42,7 @@ describe('ServiceChecksPanel', () => {
         target_id: 8,
         name: 'Web service',
         kind: 'http',
-        config: expect.objectContaining({ url: 'https://10.0.0.8/' }),
+        config: expect.objectContaining({ url: 'http://10.0.0.8/' }),
         interval_seconds: 300,
       }),
     )
@@ -51,7 +52,7 @@ describe('ServiceChecksPanel', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
-        <ServiceChecksPanel targetId={8} host="10.0.0.8" />
+        <ServiceChecksPanel targetId={8} host="10.0.0.8" protocol="icmp" port={null} />
       </QueryClientProvider>,
     )
 
@@ -64,5 +65,51 @@ describe('ServiceChecksPanel', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Configuration must be valid JSON.')
     expect(createCheckMock).not.toHaveBeenCalled()
+  })
+
+  it('uses the target TCP port and HTTPS only for port 443', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <ServiceChecksPanel targetId={8} host="10.0.0.8" protocol="tcp" port={80} />
+      </QueryClientProvider>,
+    )
+
+    await userEvent.type(screen.getByLabelText('Name'), 'Web service')
+    await userEvent.click(screen.getByRole('button', { name: 'Add check' }))
+    expect(createCheckMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({ url: 'http://10.0.0.8:80/' }),
+      }),
+    )
+  })
+
+  it('asks before deleting a service check', async () => {
+    fetchChecksMock.mockResolvedValue([
+      {
+        id: 12,
+        target_id: 8,
+        name: 'Web service',
+        kind: 'http',
+        config_json: {},
+        interval_seconds: 300,
+        enabled: true,
+        next_run_at: null,
+        last_run_at: null,
+        created_at: '2027-01-01T00:00:00Z',
+        updated_at: '2027-01-01T00:00:00Z',
+      },
+    ])
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <ServiceChecksPanel targetId={8} host="10.0.0.8" protocol="icmp" port={null} />
+      </QueryClientProvider>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    expect(confirm).toHaveBeenCalled()
+    expect(deleteCheckMock).not.toHaveBeenCalled()
   })
 })

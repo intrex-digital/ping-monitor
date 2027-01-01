@@ -241,7 +241,12 @@ export function TargetDetailPanel({
         ) : null}
       </Card>
 
-      <ServiceChecksPanel targetId={target.id} host={target.host_or_ip} />
+      <ServiceChecksPanel
+        targetId={target.id}
+        host={target.host_or_ip}
+        protocol={target.protocol}
+        port={target.port}
+      />
     </div>
   )
 }

@@ -182,6 +182,23 @@ describe('SettingsPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('air-gapped mode disables external HTTP checks', async () => {
+    const fetchMock = mockSettingsApi({ ...BASE_SETTINGS, external_http_checks: true })
+    const user = userEvent.setup()
+    renderSettings()
+
+    await user.click(await screen.findByRole('tab', { name: 'Lookup tools' }))
+    await user.click(screen.getByRole('button', { name: 'Air-gapped mode (all off)' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+
+    await waitFor(() => expect(screen.getByText('Saved and applied.')).toBeInTheDocument())
+    const putCall = fetchMock.mock.calls.find(
+      ([u, init]) => String(u).endsWith('/api/settings') && init?.method === 'PUT',
+    )
+    const sent = JSON.parse(String(putCall?.[1]?.body)) as Settings
+    expect(sent.external_http_checks).toBe(false)
+  })
+
   it('toggles monitoring service and validates password confirmation', async () => {
     mockSettingsApi()
     const user = userEvent.setup()

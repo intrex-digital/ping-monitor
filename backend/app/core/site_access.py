@@ -77,7 +77,7 @@ async def load_site_access(
             ).scalars()
         )
         if not assigned_site_ids:
-            return None
+            return SiteAccess(frozenset())
         site_rows = (await session.execute(select(Site.id, Site.parent_site_id))).all()
     parent_by_site = {int(site_id): parent_id for site_id, parent_id in site_rows}
     return SiteAccess(descendants(assigned_site_ids, parent_by_site))

@@ -18,15 +18,23 @@ import { formatShortTime } from '@/utils/format'
 const SELECT =
   'h-9 w-full rounded-control border border-border bg-surface px-3 text-body text-ink focus:border-primary focus:outline-none'
 
-function initialConfig(kind: ServiceCheckKind, host: string): Record<string, unknown> {
+function initialConfig(
+  kind: ServiceCheckKind,
+  host: string,
+  protocol: 'icmp' | 'tcp' | 'udp',
+  port: number | null,
+): Record<string, unknown> {
   const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
-  if (kind === 'http')
+  if (kind === 'http') {
+    const scheme = protocol === 'tcp' && port === 443 ? 'https' : 'http'
+    const authority = port === null ? urlHost : `${urlHost}:${String(port)}`
     return {
-      url: `https://${urlHost}/`,
+      url: `${scheme}://${authority}/`,
       expected_status_min: 200,
       expected_status_max: 499,
       max_response_bytes: 1048576,
     }
+  }
   if (kind === 'dns') return { query_name: host, record_type: 'A', expected_answers: [] }
   if (kind === 'smtp') return { port: 25, starttls: true }
   if (kind === 'tls') return { port: 443 }
@@ -140,6 +148,9 @@ function ServiceCheckRow({
           {String(latest.details_json.final_url ?? 'unknown')} · redirects{' '}
           {String(latest.details_json.redirects ?? 0)} · response bytes{' '}
           {String(latest.details_json.response_bytes ?? 0)}
+          {latest.details_json.tls_verified !== undefined
+            ? ` · TLS verified ${latest.details_json.tls_verified ? 'yes' : 'no'}`
+            : ''}
           {latest.details_json.truncated !== undefined
             ? ` · truncated ${latest.details_json.truncated ? 'yes' : 'no'}`
             : ''}
@@ -195,7 +206,9 @@ function ServiceCheckRow({
         <Button
           type="button"
           variant="destructive"
-          onClick={() => remove.mutate()}
+          onClick={() => {
+            if (window.confirm(`Delete service check "${check.name}"?`)) remove.mutate()
+          }}
           isLoading={remove.isPending}
         >
           Delete
@@ -205,7 +218,17 @@ function ServiceCheckRow({
   )
 }
 
-export function ServiceChecksPanel({ targetId, host }: { targetId: number; host: string }) {
+export function ServiceChecksPanel({
+  targetId,
+  host,
+  protocol,
+  port,
+}: {
+  targetId: number
+  host: string
+  protocol: 'icmp' | 'tcp' | 'udp'
+  port: number | null
+}) {
   const queryClient = useQueryClient()
   const checks = useQuery({
     queryKey: ['service-checks', targetId],
@@ -216,7 +239,7 @@ export function ServiceChecksPanel({ targetId, host }: { targetId: number; host:
   const [name, setName] = useState('')
   const [interval, setInterval] = useState('300')
   const [configText, setConfigText] = useState(() =>
-    JSON.stringify(initialConfig('http', host), null, 2),
+    JSON.stringify(initialConfig('http', host, protocol, port), null, 2),
   )
   const [editing, setEditing] = useState<ServiceCheck | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -235,7 +258,7 @@ export function ServiceChecksPanel({ targetId, host }: { targetId: number; host:
       setName('')
       setInterval('300')
       setKind('http')
-      setConfigText(JSON.stringify(initialConfig('http', host), null, 2))
+      setConfigText(JSON.stringify(initialConfig('http', host, protocol, port), null, 2))
       setError(null)
     },
   })
@@ -254,7 +277,7 @@ export function ServiceChecksPanel({ targetId, host }: { targetId: number; host:
     setName('')
     setInterval('300')
     setKind('http')
-    setConfigText(JSON.stringify(initialConfig('http', host), null, 2))
+    setConfigText(JSON.stringify(initialConfig('http', host, protocol, port), null, 2))
     setError(null)
   }
 
@@ -340,7 +363,7 @@ export function ServiceChecksPanel({ targetId, host }: { targetId: number; host:
               onChange={(event) => {
                 const next = event.target.value as ServiceCheckKind
                 setKind(next)
-                setConfigText(JSON.stringify(initialConfig(next, host), null, 2))
+                setConfigText(JSON.stringify(initialConfig(next, host, protocol, port), null, 2))
               }}
             >
               <option value="http">HTTP(S)</option>

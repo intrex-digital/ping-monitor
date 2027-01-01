@@ -106,6 +106,8 @@ class Settings:
     extra_hosts: tuple[str, ...] = ()
     #: Master switch for lookups that leave the machine. TASK-083…089 gate individual tools on it.
     external_lookups: bool = False
+    #: Dedicated policy for application-layer HTTP checks that leave the machine.
+    external_http_checks: bool = False
     rdap_lookups: bool = False
     #: Bundled OUI data works offline; geolocation uses a bundled TSV or `PINGMONITOR_GEOIP_DB`.
     geoip_db: Path | None = field(default_factory=bundled_geoip_db)
