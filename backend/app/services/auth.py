@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final, Protocol, runtime_checkable
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.credentials import unprotect
@@ -29,7 +28,7 @@ from app.core.security import (
     new_session_token,
     verify_password,
 )
-from app.models import DirectoryConfig, User
+from app.models import User
 from app.repositories.users import SessionRepository, UserRepository
 
 #: Legacy/default account name for existing installs and password-only API clients.
@@ -177,41 +176,14 @@ class AuthService:
                 if user.locked_until is not None and user.locked_until > self._now():
                     raise InvalidCredentialsError("the account is temporarily locked")
 
-            if user is None or user.directory_subject is not None:
-                directory = await session.scalar(select(DirectoryConfig).limit(1))
-                if user is None and (directory is None or not directory.enabled):
-                    verify_password(password, dummy_password_hash())
-                    raise InvalidCredentialsError("there is no administrator account yet")
-
-                directory_ok = (
-                    directory is not None
-                    and directory.enabled
-                    and await _directory_login(directory, chosen_username, password)
-                )
-                if not directory_ok:
-                    password_hash = (
-                        user.password_hash if user is not None else dummy_password_hash()
-                    )
-                    verify_password(password, password_hash)
-                    if user is not None:
-                        user.failed_attempts = getattr(user, "failed_attempts", 0) + 1
-                        if user.failed_attempts >= 5:
-                            user.locked_until = self._now() + timedelta(minutes=15)
-                    raise InvalidCredentialsError("the password is not correct")
-                if user is None:
-                    user = await users.add(
-                        username=chosen_username,
-                        password_hash=dummy_password_hash(),
-                    )
-                    user.role = "viewer"
-                    user.directory_subject = chosen_username
-                    await session.flush()
-            else:
-                if not verify_password(password, user.password_hash):
-                    user.failed_attempts = getattr(user, "failed_attempts", 0) + 1
-                    if user.failed_attempts >= 5:
-                        user.locked_until = self._now() + timedelta(minutes=15)
-                    raise InvalidCredentialsError("the password is not correct")
+            if user is None:
+                verify_password(password, dummy_password_hash())
+                raise InvalidCredentialsError("there is no administrator account yet")
+            if not verify_password(password, user.password_hash):
+                user.failed_attempts = getattr(user, "failed_attempts", 0) + 1
+                if user.failed_attempts >= 5:
+                    user.locked_until = self._now() + timedelta(minutes=15)
+                raise InvalidCredentialsError("the password is not correct")
             if user.totp_enabled:
                 if totp_code is None:
                     raise TwoFactorRequiredError
@@ -316,48 +288,6 @@ def _verify_totp(secret: str, code: str) -> bool:
     except (ValueError, binascii.Error):
         return False
     return False
-
-
-async def _directory_login(
-    directory: DirectoryConfig,
-    username: str,
-    password: str,
-) -> bool:
-    if not directory.server or not directory.base_dn:
-        return False
-    try:
-        from ldap3 import SUBTREE, Connection, Server
-
-        server = Server(directory.server, get_info=None)
-        bind_password = ""
-        if directory.bind_user and directory.encrypted_bind_password:
-            from app.core.credentials import unprotect
-
-            bind_password = unprotect(directory.encrypted_bind_password)
-        bind = Connection(
-            server,
-            user=directory.bind_user,
-            password=bind_password,
-            auto_bind=True,
-        )
-        search_filter = directory.user_filter.replace("{username}", username)
-        found = bind.search(
-            directory.base_dn,
-            search_filter,
-            search_scope=SUBTREE,
-            attributes=["dn"],
-        )
-        if not found or not bind.entries:
-            bind.unbind()
-            return False
-        user_dn = str(bind.entries[0].entry_dn)
-        bind.unbind()
-        user_connection = Connection(server, user=user_dn, password=password, auto_bind=True)
-        authenticated = user_connection.bound
-        user_connection.unbind()
-        return bool(authenticated)
-    except Exception:
-        return False
 
 
 __all__ = [

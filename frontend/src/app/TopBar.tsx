@@ -12,7 +12,6 @@ import {
   Network,
   Power,
   Settings,
-  ShieldCheck,
   Target as TargetIcon,
   Wrench,
   Users,
@@ -63,7 +62,6 @@ const NAVIGATION_GROUPS: NavigationGroup[] = [
       { to: '/alerts', label: 'Alerts', icon: Bell },
       { to: '/reports', label: 'Reports', icon: FileText },
       { to: '/logs', label: 'Logs', icon: Activity },
-      { to: '/observability', label: 'Observability', icon: Activity },
     ],
   },
   {
@@ -72,9 +70,7 @@ const NAVIGATION_GROUPS: NavigationGroup[] = [
     icon: Wrench,
     destinations: [
       { to: '/ipam', label: 'IP Address Management', icon: Network },
-      { to: '/configuration', label: 'Configuration', icon: Wrench },
       { to: '/topology', label: 'Topology', icon: Network },
-      { to: '/automation', label: 'Automation', icon: Settings },
     ],
   },
   {
@@ -83,7 +79,6 @@ const NAVIGATION_GROUPS: NavigationGroup[] = [
     icon: Settings,
     destinations: [
       { to: '/users', label: 'Users', icon: Users },
-      { to: '/hardening', label: 'Hardening', icon: ShieldCheck },
       { to: '/settings', label: 'Settings', icon: Settings },
     ],
   },
@@ -93,7 +88,6 @@ const NAVIGATION_GROUPS: NavigationGroup[] = [
     icon: BookOpen,
     destinations: [
       { to: '/tools', label: 'Tools', icon: Wrench },
-      { to: '/network-utilities', label: 'Network utilities', icon: Network },
       { to: '/docs', label: 'Docs', icon: BookOpen },
     ],
   },

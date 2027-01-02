@@ -6,19 +6,15 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
-    Boolean,
     CheckConstraint,
     Date,
     DateTime,
-    Float,
     ForeignKey,
     Identity,
     Index,
-    Integer,
     PrimaryKeyConstraint,
     String,
     Text,
-    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -86,50 +82,3 @@ class IpReservation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-
-class DiscoveryRun(Base):
-    __tablename__ = "discovery_runs"
-    __table_args__ = (
-        CheckConstraint("status IN ('queued','running','complete','failed')", name="status"),
-        CheckConstraint("method IN ('icmp','tcp')", name="method"),
-        Index("ix_discovery_runs_started", "started_at"),
-        PrimaryKeyConstraint("id"),
-    )
-
-    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
-    subnet: Mapped[str] = mapped_column(String(43), nullable=False)
-    method: Mapped[str] = mapped_column(String(8), nullable=False)
-    port: Mapped[int | None] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(12), nullable=False)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    total_addresses: Mapped[int] = mapped_column(Integer, nullable=False)
-    responsive_addresses: Mapped[int] = mapped_column(Integer, nullable=False)
-    error_detail: Mapped[str | None] = mapped_column(Text)
-
-
-class DiscoveryResult(Base):
-    __tablename__ = "discovery_results"
-    __table_args__ = (
-        CheckConstraint(
-            "change_type IN ('new','changed','unchanged','missing')",
-            name="change_type",
-        ),
-        UniqueConstraint("run_id", "address", name="uq_discovery_results_run_address"),
-        Index("ix_discovery_results_run", "run_id", "address"),
-        PrimaryKeyConstraint("id"),
-    )
-
-    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
-    run_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("discovery_runs.id", ondelete="CASCADE"), nullable=False
-    )
-    address: Mapped[str] = mapped_column(String(45), nullable=False)
-    hostname: Mapped[str | None] = mapped_column(String(253))
-    mac: Mapped[str | None] = mapped_column(String(17))
-    vendor: Mapped[str | None] = mapped_column(String(100))
-    responsive: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    latency_ms: Mapped[float | None] = mapped_column(Float)
-    change_type: Mapped[str] = mapped_column(String(12), nullable=False)
-    details_json: Mapped[dict[str, object] | None] = mapped_column(JSONB)

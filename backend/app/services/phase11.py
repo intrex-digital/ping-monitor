@@ -1,4 +1,4 @@
-"""Users, role, site scope, TOTP and directory configuration."""
+"""Users, role, site scope and TOTP."""
 
 from __future__ import annotations
 
@@ -18,10 +18,8 @@ from app.core.audit import audit
 from app.core.credentials import protect
 from app.core.database import session_scope
 from app.core.security import hash_password
-from app.models import DirectoryConfig, Site, User, UserSiteScope
+from app.models import Site, User, UserSiteScope
 from app.schemas.phase11 import (
-    DirectoryConfigRead,
-    DirectoryConfigWrite,
     TotpSetupRead,
     UserUpdate,
     UserWrite,
@@ -205,71 +203,6 @@ class Phase11Service:
             user.totp_enabled = False
             audit("totp.disabled", user_id=user.id, username=user.username)
 
-    async def directory_config(self) -> DirectoryConfigRead:
-        async with session_scope(self._session_factory) as session:
-            row = await session.scalar(
-                select(DirectoryConfig).order_by(DirectoryConfig.id).limit(1)
-            )
-            if row is None:
-                return DirectoryConfigRead(
-                    enabled=False,
-                    kind="ldap",
-                    server=None,
-                    base_dn=None,
-                    bind_user=None,
-                    allowed_group=None,
-                    user_filter="(sAMAccountName={username})",
-                )
-            return DirectoryConfigRead(
-                enabled=row.enabled,
-                kind=row.kind,
-                server=row.server,
-                base_dn=row.base_dn,
-                bind_user=row.bind_user,
-                allowed_group=row.allowed_group,
-                user_filter=row.user_filter,
-            )
-
-    async def save_directory_config(self, payload: DirectoryConfigWrite) -> DirectoryConfigRead:
-        async with session_scope(self._session_factory) as session:
-            row = await session.scalar(select(DirectoryConfig).limit(1))
-            if row is None:
-                row = DirectoryConfig(
-                    enabled=payload.enabled,
-                    kind=payload.kind,
-                    server=payload.server,
-                    base_dn=payload.base_dn,
-                    bind_user=payload.bind_user,
-                    encrypted_bind_password=(
-                        protect(payload.bind_password) if payload.bind_password else None
-                    ),
-                    allowed_group=payload.allowed_group,
-                    user_filter=payload.user_filter,
-                    updated_at=datetime.now(UTC),
-                )
-                session.add(row)
-            else:
-                row.enabled = payload.enabled
-                row.kind = payload.kind
-                row.server = payload.server
-                row.base_dn = payload.base_dn
-                row.bind_user = payload.bind_user
-                if payload.bind_password:
-                    row.encrypted_bind_password = protect(payload.bind_password)
-                row.allowed_group = payload.allowed_group
-                row.user_filter = payload.user_filter
-                row.updated_at = datetime.now(UTC)
-            await session.flush()
-            audit("directory.config_updated", kind=row.kind, enabled=row.enabled)
-            return DirectoryConfigRead(
-                enabled=row.enabled,
-                kind=row.kind,
-                server=row.server,
-                base_dn=row.base_dn,
-                bind_user=row.bind_user,
-                allowed_group=row.allowed_group,
-                user_filter=row.user_filter,
-            )
 
 
 def _totp_secret() -> str:

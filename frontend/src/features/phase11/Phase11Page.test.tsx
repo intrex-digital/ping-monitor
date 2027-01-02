@@ -10,9 +10,7 @@ const api = vi.hoisted(() => ({
   createUser: vi.fn(),
   deleteUser: vi.fn(),
   disableUserTotp: vi.fn(),
-  fetchDirectoryConfig: vi.fn(),
   fetchUsers: vi.fn(),
-  saveDirectoryConfig: vi.fn(),
   setupUserTotp: vi.fn(),
   updateUser: vi.fn(),
   verifyUserTotp: vi.fn(),
@@ -39,7 +37,6 @@ const managedUser = {
   role: 'viewer' as const,
   enabled: true,
   totp_enabled: false,
-  directory_subject: null,
   failed_attempts: 0,
   locked_until: null,
   site_ids: [9],
@@ -61,15 +58,6 @@ describe('Phase11Page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     api.fetchUsers.mockResolvedValue([managedUser])
-    api.fetchDirectoryConfig.mockResolvedValue({
-      enabled: false,
-      kind: 'ldap',
-      server: null,
-      base_dn: null,
-      bind_user: null,
-      allowed_group: null,
-      user_filter: '(sAMAccountName={username})',
-    })
     api.updateUser.mockResolvedValue({ ...managedUser, role: 'operator' })
     api.setupUserTotp.mockResolvedValue({
       secret: 'JBSWY3DPEHPK3PXP',
@@ -84,15 +72,14 @@ describe('Phase11Page', () => {
 
     await waitFor(() => expect(api.fetchUsers).toHaveBeenCalled())
     await user.click(await screen.findByRole('button', { name: 'Edit' }))
-    const editForm = screen.getByRole('heading', { name: 'Edit operator-one' }).closest('form')
-    if (!editForm) throw new Error('edit form was not rendered')
-    const edit = within(editForm)
+    const editDialog = await screen.findByRole('dialog', { name: 'Edit operator-one' })
+    const edit = within(editDialog)
 
     await user.selectOptions(edit.getByLabelText('Edited user role'), 'operator')
     await user.click(edit.getByLabelText('Account enabled'))
     await user.click(edit.getByRole('checkbox', { name: 'East site' }))
     await user.type(edit.getByLabelText('New password'), 'long-new-password')
-    await user.click(edit.getByRole('button', { name: 'Save user' }))
+    await user.click(edit.getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() =>
       expect(api.updateUser).toHaveBeenCalledWith(17, {

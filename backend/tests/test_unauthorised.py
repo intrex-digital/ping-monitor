@@ -519,14 +519,9 @@ def make_app() -> FastAPI:
         alert_delivery=StubAlertDelivery(),  # type: ignore[arg-type]
         inventory_service=StubInventory(),  # type: ignore[arg-type]
         report_service=StubReports(),  # type: ignore[arg-type]
-        phase6_service=StubPhase6(),  # type: ignore[arg-type]
         ipam_service=StubIpam(),  # type: ignore[arg-type]
-        observability_service=StubObservability(),  # type: ignore[arg-type]
-        phase8_service=StubPhase8(),  # type: ignore[arg-type]
         phase9_service=StubPhase9(),  # type: ignore[arg-type]
-        phase10_service=StubPhase10(),  # type: ignore[arg-type]
         phase11_service=StubPhase11(),  # type: ignore[arg-type]
-        phase12_service=StubPhase12(),  # type: ignore[arg-type]
         runner=StubRunner(),  # type: ignore[arg-type]
     )
     app.state.session_factory = EmptySessionFactory()

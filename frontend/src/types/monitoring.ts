@@ -72,13 +72,6 @@ export interface Settings {
   dns_resolver_secondary?: string
   ipinfo_configured?: boolean
   ipinfo_token?: string
-  public_status_enabled?: boolean
-  public_profile_firewall_explicit?: boolean
-  backup_enabled?: boolean
-  backup_interval_hours?: number
-  backup_retention_count?: number
-  log_max_bytes?: number
-  log_backup_count?: number
 }
 
 export interface EngineStatus {

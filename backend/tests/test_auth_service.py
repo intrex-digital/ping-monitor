@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import create_engine, create_session_factory, session_scope
 from app.core.security import hash_session_token
-from app.models import DirectoryConfig, User, UserSession
+from app.models import User, UserSession
 from app.repositories import UserRepository
 from app.services import auth as auth_module
 from app.services.auth import (
@@ -250,45 +250,6 @@ async def test_the_installer_created_admin_cannot_be_deleted(auth: Fixture) -> N
 
     with pytest.raises(Phase11InvalidError, match="first administrator"):
         await Phase11Service(auth.factory).delete_user(user_id)
-
-
-async def test_directory_users_can_sign_in_after_initial_provisioning(
-    auth: Fixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    username = f"directory-{uuid.uuid4().hex[:10]}"
-    auth.usernames.add(username)
-    attempts: list[tuple[str, str]] = []
-
-    async def authenticate(
-        _directory: DirectoryConfig,
-        requested_username: str,
-        password: str,
-    ) -> bool:
-        attempts.append((requested_username, password))
-        return password == PASSWORD
-
-    monkeypatch.setattr(auth_module, "_directory_login", authenticate)
-    async with session_scope(auth.factory) as session:
-        configured_directory = DirectoryConfig(
-            enabled=True,
-            server="ldap://directory.example.test",
-            base_dn="dc=example,dc=test",
-        )
-        session.add(configured_directory)
-        await session.flush()
-        directory_id = configured_directory.id
-
-    try:
-        first = await auth.service.login(PASSWORD, username=username)
-        second = await auth.service.login(PASSWORD, username=username)
-    finally:
-        async with session_scope(auth.factory) as session:
-            directory_record = await session.get(DirectoryConfig, directory_id)
-            if directory_record is not None:
-                await session.delete(directory_record)
-
-    assert first.role == second.role == "viewer"
-    assert attempts == [(username, PASSWORD), (username, PASSWORD)]
 
 
 async def test_totp_login_requests_a_code_then_verifies_the_protected_secret(

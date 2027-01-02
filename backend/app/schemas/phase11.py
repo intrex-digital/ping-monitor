@@ -1,11 +1,11 @@
-"""Users, roles, 2FA and directory authentication schemas."""
+"""Users, roles and 2FA schemas."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 
 class UserWrite(BaseModel):
@@ -29,7 +29,6 @@ class UserRead(BaseModel):
     role: str
     enabled: bool
     totp_enabled: bool
-    directory_subject: str | None
     failed_attempts: int
     locked_until: datetime | None
     site_ids: list[int] = Field(default_factory=list)
@@ -43,30 +42,3 @@ class TotpSetupRead(BaseModel):
 
 class TotpVerifyWrite(BaseModel):
     code: str = Field(min_length=6, max_length=8)
-
-
-class DirectoryConfigWrite(BaseModel):
-    enabled: bool = False
-    kind: Literal["ldap", "ad"] = "ldap"
-    server: str | None = Field(default=None, max_length=253)
-    base_dn: str | None = Field(default=None, max_length=512)
-    bind_user: str | None = Field(default=None, max_length=512)
-    bind_password: str | None = Field(default=None, max_length=2000)
-    allowed_group: str | None = Field(default=None, max_length=512)
-    user_filter: str = "(sAMAccountName={username})"
-
-    @model_validator(mode="after")
-    def validate_directory(self) -> DirectoryConfigWrite:
-        if self.enabled and (not self.server or not self.base_dn):
-            raise ValueError("Directory server and base DN are required")
-        return self
-
-
-class DirectoryConfigRead(BaseModel):
-    enabled: bool
-    kind: str
-    server: str | None
-    base_dn: str | None
-    bind_user: str | None
-    allowed_group: str | None
-    user_filter: str

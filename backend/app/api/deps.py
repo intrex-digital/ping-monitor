@@ -66,19 +66,11 @@ async def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="administrator access is required",
         )
-    if request.method not in {"GET", "HEAD", "OPTIONS"}:
-        if role == "viewer":
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="viewer access is read-only",
-            )
-        if role == "operator" and (
-            "/phase8/backups" in path or "/phase8/agents" in path or "/phase10/tokens" in path
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="operators cannot manage service credentials",
-            )
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and role == "viewer":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="viewer access is read-only",
+        )
 
     scope_token = None
     if role in {"operator", "viewer"}:

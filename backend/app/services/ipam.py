@@ -3569,7 +3569,6 @@ def _render_ipam_pdf(report_name: str, rows: list[dict[str, object]]) -> bytes:
         subtitle="PulseMonitor IPAM report",
         columns=fields,
         rows=rows,
-        record_layout=True,
     )
 
 

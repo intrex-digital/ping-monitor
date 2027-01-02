@@ -37,36 +37,22 @@ const IpamPage = lazy(() =>
 const LogsPage = lazy(() =>
   import('@/features/history/LogsPage').then((module) => ({ default: module.LogsPage })),
 )
-const ObservabilityPage = lazy(() =>
-  import('@/features/observability/ObservabilityPage').then((module) => ({
-    default: module.ObservabilityPage,
-  })),
-)
-const Phase8Page = lazy(() =>
-  import('@/features/phase8/Phase8Page').then((module) => ({ default: module.Phase8Page })),
-)
 const Phase9Page = lazy(() =>
   import('@/features/phase9/Phase9Page').then((module) => ({ default: module.Phase9Page })),
 )
-const Phase10Page = lazy(() =>
-  import('@/features/phase10/Phase10Page').then((module) => ({ default: module.Phase10Page })),
+const TopologyWorkspace = lazy(() =>
+  import('@/features/topology/TopologyWorkspace').then((module) => ({
+    default: module.TopologyWorkspace,
+  })),
 )
 const Phase11Page = lazy(() =>
   import('@/features/phase11/Phase11Page').then((module) => ({ default: module.Phase11Page })),
-)
-const Phase12Page = lazy(() =>
-  import('@/features/phase12/Phase12Page').then((module) => ({ default: module.Phase12Page })),
 )
 const ReportsPage = lazy(() =>
   import('@/features/reports/ReportsPage').then((module) => ({ default: module.ReportsPage })),
 )
 const ToolsPage = lazy(() =>
   import('@/features/tools/ToolsPage').then((module) => ({ default: module.ToolsPage })),
-)
-const NetworkUtilitiesPage = lazy(() =>
-  import('@/features/tools/NetworkUtilitiesPage').then((module) => ({
-    default: module.NetworkUtilitiesPage,
-  })),
 )
 
 function RouteLoading() {
@@ -154,34 +140,18 @@ export function App() {
                 }
               />
               <Route
-                path="/observability"
-                element={
-                  <Console>
-                    <ObservabilityPage />
-                  </Console>
-                }
-              />
-              <Route
-                path="/configuration"
-                element={
-                  <Console>
-                    <Phase8Page />
-                  </Console>
-                }
-              />
-              <Route
                 path="/topology"
                 element={
                   <Console>
-                    <Phase9Page />
+                    <TopologyWorkspace />
                   </Console>
                 }
               />
               <Route
-                path="/automation"
+                path="/topology/remote-probes"
                 element={
                   <Console>
-                    <Phase10Page />
+                    <Phase9Page />
                   </Console>
                 }
               />
@@ -190,14 +160,6 @@ export function App() {
                 element={
                   <Console>
                     <Phase11Page />
-                  </Console>
-                }
-              />
-              <Route
-                path="/hardening"
-                element={
-                  <Console>
-                    <Phase12Page />
                   </Console>
                 }
               />
@@ -226,14 +188,6 @@ export function App() {
                     <AppLayout>
                       <ToolsPage />
                     </AppLayout>
-                  </Console>
-                }
-              />
-              <Route
-                path="/network-utilities"
-                element={
-                  <Console>
-                    <NetworkUtilitiesPage />
                   </Console>
                 }
               />

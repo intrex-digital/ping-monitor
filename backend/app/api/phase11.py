@@ -9,8 +9,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from app.api.deps import require_admin
 from app.models import User
 from app.schemas.phase11 import (
-    DirectoryConfigRead,
-    DirectoryConfigWrite,
     TotpSetupRead,
     TotpVerifyWrite,
     UserRead,
@@ -127,24 +125,6 @@ async def totp_disable(
         raise _problem(error) from error
 
 
-@router.get("/directory", response_model=DirectoryConfigRead)
-async def directory_config(
-    service: Phase11Service = Depends(get_phase11),
-) -> DirectoryConfigRead:
-    return await service.directory_config()
-
-
-@router.put("/directory", response_model=DirectoryConfigRead)
-async def save_directory(
-    payload: DirectoryConfigWrite,
-    service: Phase11Service = Depends(get_phase11),
-) -> DirectoryConfigRead:
-    try:
-        return await service.save_directory_config(payload)
-    except Phase11Error as error:
-        raise _problem(error) from error
-
-
 def _user_read(user: User, site_ids: list[int]) -> UserRead:
     return UserRead(
         id=user.id,
@@ -152,7 +132,6 @@ def _user_read(user: User, site_ids: list[int]) -> UserRead:
         role=getattr(user, "role", "admin"),
         enabled=getattr(user, "enabled", True),
         totp_enabled=getattr(user, "totp_enabled", False),
-        directory_subject=getattr(user, "directory_subject", None),
         failed_attempts=getattr(user, "failed_attempts", 0),
         locked_until=getattr(user, "locked_until", None),
         site_ids=site_ids,

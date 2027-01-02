@@ -44,7 +44,6 @@ class User(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=func.true(), nullable=False)
     totp_secret: Mapped[str | None] = mapped_column(Text)
     totp_enabled: Mapped[bool] = mapped_column(Boolean, server_default=func.false(), nullable=False)
-    directory_subject: Mapped[str | None] = mapped_column(String(255))
     failed_attempts: Mapped[int] = mapped_column(server_default="0", nullable=False)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -83,23 +82,4 @@ class UserSiteScope(Base):
     )
     site_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("sites.id", ondelete="CASCADE"), primary_key=True
-    )
-
-
-class DirectoryConfig(Base):
-    __tablename__ = "directory_config"
-
-    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    enabled: Mapped[bool] = mapped_column(Boolean, server_default=func.false(), nullable=False)
-    kind: Mapped[str] = mapped_column(String(16), server_default="ldap", nullable=False)
-    server: Mapped[str | None] = mapped_column(String(253))
-    base_dn: Mapped[str | None] = mapped_column(String(512))
-    bind_user: Mapped[str | None] = mapped_column(String(512))
-    encrypted_bind_password: Mapped[str | None] = mapped_column(Text)
-    allowed_group: Mapped[str | None] = mapped_column(String(512))
-    user_filter: Mapped[str] = mapped_column(
-        String(512), server_default="(sAMAccountName={username})", nullable=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
