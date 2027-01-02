@@ -12,9 +12,9 @@ import urllib.request
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import PurePath
-from typing import Any
+from typing import Any, Literal
 
-from sqlalchemy import bindparam, delete, func, or_, select, update
+from sqlalchemy import String, bindparam, cast, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import CIDR, INET
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -71,6 +71,7 @@ from app.schemas.ipam import (
     IpamUtilizationRead,
 )
 from app.services.ipam_import import IpamFileError, parse_ipam_file
+from app.services.pdf_export import build_pdf
 
 IANA_REGISTRIES: tuple[tuple[int, str], ...] = (
     (
@@ -505,6 +506,53 @@ class IpamService:
             if prefix is None:
                 raise IpamNotFoundError("prefix does not exist")
             network = _network(prefix.cidr)
+            prefix_tree = (
+                select(IpamPrefix.id.label("id"), IpamPrefix.parent_id.label("parent_id"))
+                .where(IpamPrefix.id == prefix.id)
+                .cte("prefix_tree", recursive=True)
+            )
+            prefix_tree = prefix_tree.union_all(
+                select(IpamPrefix.id, IpamPrefix.parent_id).join(
+                    prefix_tree,
+                    IpamPrefix.parent_id == prefix_tree.c.id,
+                )
+            )
+            scoped_prefixes = list(
+                (
+                    await session.execute(
+                        select(IpamPrefix)
+                        .join(prefix_tree, IpamPrefix.id == prefix_tree.c.id)
+                        .where(IpamPrefix.released_at.is_(None))
+                    )
+                ).scalars()
+            )
+            scope_ids = {row.id for row in scoped_prefixes}
+            scope_cidrs = {row.cidr for row in scoped_prefixes}
+            assignment_rows = (
+                await session.execute(
+                    select(IpamAssignment, IpamCustomer)
+                    .join(IpamCustomer, IpamCustomer.id == IpamAssignment.customer_id)
+                    .where(
+                        IpamAssignment.prefix_id.in_(scope_ids),
+                        IpamAssignment.end_date.is_(None),
+                        IpamAssignment.cancelled_at.is_(None),
+                    )
+                )
+            ).all()
+            prefix_by_id = {row.id: row for row in scoped_prefixes}
+            assigned_networks = sorted(
+                [
+                    (
+                        _network(prefix_by_id[assignment.prefix_id].cidr),
+                        customer.name,
+                        assignment.start_date,
+                    )
+                    for assignment, customer in assignment_rows
+                    if assignment.prefix_id in prefix_by_id
+                ],
+                key=lambda item: item[0].prefixlen,
+                reverse=True,
+            )
             total = network.num_addresses
             if search:
                 try:
@@ -533,10 +581,10 @@ class IpamService:
                     await session.execute(
                         select(IpReservation).where(
                             or_(
-                                IpReservation.prefix_id == prefix.id,
+                                IpReservation.prefix_id.in_(scope_ids),
                                 (
                                     IpReservation.prefix_id.is_(None)
-                                    & (IpReservation.subnet == prefix.cidr)
+                                    & IpReservation.subnet.in_(scope_cidrs)
                                     & (IpReservation.vrf == prefix.vrf)
                                 ),
                             ),
@@ -562,16 +610,23 @@ class IpamService:
             )
             by_target = {address: (target_id, name) for target_id, name, address in target_rows}
             records: list[IpamAddressRead] = []
-            for index, address_text in zip(offsets, addresses, strict=True):
+            for _index, address_text in zip(offsets, addresses, strict=True):
                 reservation = by_address.get(address_text)
                 target = by_target.get(address_text)
-                system_state = _system_address_state(network, index)
+                address_value = ipaddress.ip_address(address_text)
+                system_state = _system_address_state_for_address(
+                    address_value,
+                    [network, *(_network(row.cidr) for row in scoped_prefixes)],
+                )
+                assignment = _assignment_for_address(address_value, assigned_networks)
                 if system_state is not None:
                     state = system_state
                 elif reservation is not None:
                     state = reservation.kind
                 elif target is not None:
                     state = "target"
+                elif assignment is not None:
+                    state = "allocated"
                 else:
                     state = "free"
                 records.append(
@@ -590,8 +645,20 @@ class IpamService:
                         location=reservation.location if reservation else None,
                         vlan=reservation.vlan if reservation else None,
                         ticket_reference=reservation.ticket_reference if reservation else None,
-                        customer_name=reservation.customer_name if reservation else None,
-                        allocation_date=reservation.allocation_date if reservation else None,
+                        customer_name=(
+                            reservation.customer_name
+                            if reservation and reservation.customer_name
+                            else assignment[1]
+                            if assignment
+                            else None
+                        ),
+                        allocation_date=(
+                            reservation.allocation_date
+                            if reservation
+                            else assignment[2]
+                            if assignment
+                            else None
+                        ),
                         expiry_date=reservation.expiry_date if reservation else None,
                         site_id=reservation.site_id if reservation else None,
                         target_id=target[0]
@@ -811,7 +878,7 @@ class IpamService:
             )
             audit("ipam.address_record_released", actor=actor, prefix_id=prefix.id, address=address)
 
-    async def export_reservations(self, prefix_id: int) -> str:
+    async def export_reservations(self, prefix_id: int) -> bytes:
         import csv
 
         output = io.StringIO(newline="")
@@ -865,7 +932,13 @@ class IpamService:
                 writer.writerow(
                     [row.address] + [getattr(row, column) or "" for column in columns[1:]]
                 )
-        return output.getvalue()
+        parsed = list(csv.reader(io.StringIO(output.getvalue())))
+        return build_pdf(
+            "IPAM Prefix Reservations",
+            subtitle="Prefix address records",
+            columns=parsed[0] if parsed else (),
+            rows=parsed[1:] if parsed else [],
+        )
 
     async def audit_events(
         self, *, prefix_id: int | None = None, limit: int = 100
@@ -1265,7 +1338,7 @@ class IpamService:
             ).all()
             return [_registry_block_read(block, prefix) for block, prefix in rows]
 
-    async def export_apnic_registry_draft(self) -> str:
+    async def export_apnic_registry_draft(self) -> bytes:
         async with session_scope(self._session_factory) as session:
             rows = (
                 await session.execute(
@@ -1314,7 +1387,14 @@ class IpamService:
                     lines.append(f"remarks: {_clean_registry_text(block.notes)}")
                 lines.extend(("source: APNIC", ""))
                 objects.append("\n".join(lines))
-            return "\n\n".join(objects).rstrip() + "\n"
+            text = "\n\n".join(objects).rstrip() + "\n"
+            return build_pdf(
+                "APNIC Registry Draft",
+                subtitle="Review-only draft; does not update APNIC records",
+                columns=("Draft object",),
+                rows=[[text]],
+                record_layout=True,
+            )
 
     async def preview_import(
         self,
@@ -1912,6 +1992,75 @@ class IpamService:
             ).all()
             return [_assignment_read(assignment, customer) for assignment, customer in rows]
 
+    async def all_assignment_history(
+        self,
+        *,
+        customer_id: int | None = None,
+        root_prefix_id: int | None = None,
+        subnet_id: int | None = None,
+        status: Literal["active", "released", "cancelled"] | None = None,
+        assignment_kind: Literal["assignment", "sub-allocation"] | None = None,
+        search: str | None = None,
+        start_date_from: date | None = None,
+        start_date_to: date | None = None,
+        end_date_from: date | None = None,
+        end_date_to: date | None = None,
+    ) -> list[IpamAssignmentRead]:
+        async with session_scope(self._session_factory) as session:
+            statement = (
+                select(IpamAssignment, IpamCustomer)
+                .join(IpamCustomer, IpamCustomer.id == IpamAssignment.customer_id)
+                .join(IpamPrefix, IpamPrefix.id == IpamAssignment.prefix_id)
+            )
+            if customer_id is not None:
+                statement = statement.where(IpamAssignment.customer_id == customer_id)
+            if subnet_id is not None:
+                statement = statement.where(IpamAssignment.prefix_id == subnet_id)
+            elif root_prefix_id is not None:
+                statement = statement.where(IpamAssignment.prefix_id == root_prefix_id)
+            if status == "active":
+                statement = statement.where(
+                    IpamAssignment.end_date.is_(None),
+                    IpamAssignment.cancelled_at.is_(None),
+                )
+            elif status == "released":
+                statement = statement.where(
+                    IpamAssignment.end_date.is_not(None),
+                    IpamAssignment.cancelled_at.is_(None),
+                )
+            elif status == "cancelled":
+                statement = statement.where(IpamAssignment.cancelled_at.is_not(None))
+            if assignment_kind is not None:
+                statement = statement.where(IpamAssignment.assignment_kind == assignment_kind)
+            if search:
+                pattern = f"%{search.strip()}%"
+                statement = statement.where(
+                    or_(
+                        IpamCustomer.name.ilike(pattern),
+                        IpamCustomer.code.ilike(pattern),
+                        IpamAssignment.order_reference.ilike(pattern),
+                        IpamPrefix.name.ilike(pattern),
+                        cast(IpamPrefix.cidr, String).ilike(pattern),
+                    )
+                )
+            if start_date_from is not None:
+                statement = statement.where(IpamAssignment.start_date >= start_date_from)
+            if start_date_to is not None:
+                statement = statement.where(IpamAssignment.start_date <= start_date_to)
+            if end_date_from is not None:
+                statement = statement.where(IpamAssignment.end_date >= end_date_from)
+            if end_date_to is not None:
+                statement = statement.where(IpamAssignment.end_date <= end_date_to)
+            rows = (
+                await session.execute(
+                    statement.order_by(
+                        IpamAssignment.start_date.desc(),
+                        IpamAssignment.id.desc(),
+                    )
+                )
+            ).all()
+            return [_assignment_read(assignment, customer) for assignment, customer in rows]
+
     async def assign_prefix(
         self,
         prefix_id: int,
@@ -2109,7 +2258,7 @@ class IpamService:
             rows = [
                 IpamPrefix(
                     cidr=str(network),
-                    name=f"{payload.name_prefix} {index}",
+                    name=_split_prefix_name(payload.name_prefix, payload.count, index),
                     status="active",
                     source="internal",
                     parent_id=parent.id,
@@ -2791,19 +2940,9 @@ class IpamService:
         raise IpamInvalidError("Unknown IPAM report")
 
     async def export_report(self, report_name: str, file_format: str) -> tuple[bytes, str]:
-        if file_format not in {"csv", "pdf"}:
-            raise IpamInvalidError("Report format must be CSV or PDF")
+        if file_format != "pdf":
+            raise IpamInvalidError("Report format must be PDF")
         rows = await self.report_data(report_name)
-        if file_format == "csv":
-            fields = sorted({key for row in rows for key in row})
-            stream = io.StringIO(newline="")
-            writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
-            writer.writeheader()
-            for row in rows:
-                writer.writerow(
-                    {key: _spreadsheet_safe(_export_value(row.get(key))) for key in fields}
-                )
-            return stream.getvalue().encode("utf-8-sig"), "text/csv; charset=utf-8"
         return _render_ipam_pdf(report_name, rows), "application/pdf"
 
     async def search_address(self, address: str) -> IpamSearchRead:
@@ -3345,6 +3484,7 @@ def _import_existing_ancestors(
 def _import_date(value: object) -> date | None:
     if value is None or value == "":
         return None
+
     text_value = str(value).strip()
     try:
         if "T" in text_value:
@@ -3352,6 +3492,10 @@ def _import_date(value: object) -> date | None:
         return date.fromisoformat(text_value)
     except ValueError as error:
         raise IpamInvalidError("Enter a date in YYYY-MM-DD format") from error
+
+
+def _split_prefix_name(name_prefix: str, count: int, index: int) -> str:
+    return name_prefix if count == 1 else f"{name_prefix} {index}"
 
 
 def _import_batch_read(row: IpamImportBatch) -> IpamImportBatchRead:
@@ -3419,38 +3563,14 @@ def _clean_registry_text(value: str) -> str:
 
 
 def _render_ipam_pdf(report_name: str, rows: list[dict[str, object]]) -> bytes:
-    from reportlab.lib.pagesizes import A4, landscape
-    from reportlab.pdfgen import canvas
-
-    output = io.BytesIO()
-    page_width, page_height = landscape(A4)
-    document = canvas.Canvas(output, pagesize=(page_width, page_height))
-    y = page_height - 36
-    document.setTitle(f"PulseMonitor IPAM {report_name} report")
-    document.setFont("Helvetica-Bold", 12)
-    document.drawString(28, y, f"PulseMonitor IPAM - {report_name.replace('-', ' ').title()}")
-    y -= 24
-    if rows:
-        fields = sorted({key for row in rows for key in row})
-        document.setFont("Helvetica-Bold", 7)
-        document.drawString(28, y, " | ".join(fields)[:220])
-        y -= 12
-        document.setFont("Helvetica", 7)
-        for row in rows:
-            values = " | ".join(_export_value(row.get(field)) for field in fields)
-            safe_values = values.encode("latin-1", errors="replace").decode("latin-1")
-            document.drawString(28, y, safe_values[:220])
-            y -= 10
-            if y < 28:
-                document.showPage()
-                y = page_height - 36
-                document.setFont("Helvetica", 7)
-        document.save()
-    else:
-        document.setFont("Helvetica", 9)
-        document.drawString(28, y, "No records.")
-        document.save()
-    return output.getvalue()
+    fields = sorted({key for row in rows for key in row})
+    return build_pdf(
+        f"IPAM {report_name.replace('-', ' ').title()} Report",
+        subtitle="PulseMonitor IPAM report",
+        columns=fields,
+        rows=rows,
+        record_layout=True,
+    )
 
 
 def _assignment_read(assignment: IpamAssignment, customer: IpamCustomer) -> IpamAssignmentRead:
@@ -3618,6 +3738,36 @@ def _system_address_state(
         return "network"
     if offset == network.num_addresses - 1:
         return "broadcast"
+    return None
+
+
+def _system_address_state_for_address(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network],
+) -> str | None:
+    for network in networks:
+        if network.version != 4 or network.prefixlen > 30:
+            continue
+        if address == network.network_address:
+            return "network"
+        if address == network.broadcast_address:
+            return "broadcast"
+    return None
+
+
+def _assignment_for_address(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    assigned_networks: list[
+        tuple[
+            ipaddress.IPv4Network | ipaddress.IPv6Network,
+            str,
+            date,
+        ]
+    ],
+) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, str, date] | None:
+    for network, customer_name, start_date in assigned_networks:
+        if address in network:
+            return network, customer_name, start_date
     return None
 
 

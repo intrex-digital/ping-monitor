@@ -22,6 +22,7 @@ from app.models import (
     TargetState,
 )
 from app.schemas.phase10 import ApiTokenWrite
+from app.services.pdf_export import build_pdf
 
 AVAILABLE_SCOPES = frozenset(
     {"read", "targets:write", "alerts:write", "metrics:read", "export"}
@@ -193,7 +194,7 @@ class Phase10Service:
             )
         return "\n".join(lines) + "\n"
 
-    async def export_csv(self, scope: str) -> str:
+    async def export_csv(self, scope: str) -> bytes:
         async with session_scope(self._session_factory) as session:
             output = io.StringIO(newline="")
             writer = csv.writer(output)
@@ -248,7 +249,13 @@ class Phase10Service:
             else:
                 writer.writerow(["scope", "message"])
                 writer.writerow(["topology", "Use the topology API for bounded graph export"])
-            return output.getvalue()
+            parsed = list(csv.reader(io.StringIO(output.getvalue())))
+            return build_pdf(
+                f"API Export - {scope.title()}",
+                subtitle="Scoped API export",
+                columns=parsed[0] if parsed else (),
+                rows=parsed[1:] if parsed else [],
+            )
 
 
 def _metric_label(value: str) -> str:

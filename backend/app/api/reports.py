@@ -61,18 +61,10 @@ async def export_sla_report(
         content = await service.export(query, file_format)
     except ReportError as error:
         raise _problem(error) from error
-    content_type, extension = {
-        "csv": ("text/csv; charset=utf-8", "csv"),
-        "pdf": ("application/pdf", "pdf"),
-        "xlsx": (
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "xlsx",
-        ),
-    }[file_format]
     return Response(
         content=content,
-        media_type=content_type,
-        headers={"Content-Disposition": f'attachment; filename="pingmonitor-sla.{extension}"'},
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="pingmonitor-sla.pdf"'},
     )
 
 

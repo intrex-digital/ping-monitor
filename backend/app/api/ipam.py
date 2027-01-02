@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import cast
+from datetime import date
+from typing import Literal, cast
 
 from fastapi import (
     APIRouter,
@@ -15,7 +16,6 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import PlainTextResponse
 
 from app.api.deps import get_current_user
 from app.models import User
@@ -131,12 +131,14 @@ async def list_registry_blocks(
 
 
 @router.get("/registry-blocks/export/apnic.txt")
+@router.get("/registry-blocks/export/apnic.pdf")
 async def export_apnic_registry_draft(
     service: IpamService = Depends(get_ipam),
-) -> PlainTextResponse:
-    return PlainTextResponse(
+) -> Response:
+    return Response(
         await service.export_apnic_registry_draft(),
-        headers={"Content-Disposition": 'attachment; filename="pulsemonitor-apnic-draft.txt"'},
+        headers={"Content-Disposition": 'attachment; filename="pulsemonitor-apnic-draft.pdf"'},
+        media_type="application/pdf",
     )
 
 
@@ -242,6 +244,40 @@ async def save_registry_block(
 
 
 @router.get(
+    "/assignments",
+    response_model=list[IpamAssignmentRead],
+)
+async def list_assignment_history(
+    customer_id: int | None = None,
+    root_prefix_id: int | None = None,
+    subnet_id: int | None = None,
+    status: Literal["active", "released", "cancelled"] | None = None,
+    assignment_kind: Literal["assignment", "sub-allocation"] | None = None,
+    search: str | None = None,
+    start_date_from: date | None = None,
+    start_date_to: date | None = None,
+    end_date_from: date | None = None,
+    end_date_to: date | None = None,
+    service: IpamService = Depends(get_ipam),
+) -> list[IpamAssignmentRead]:
+    try:
+        return await service.all_assignment_history(
+            customer_id=customer_id,
+            root_prefix_id=root_prefix_id,
+            subnet_id=subnet_id,
+            status=status,
+            assignment_kind=assignment_kind,
+            search=search,
+            start_date_from=start_date_from,
+            start_date_to=start_date_to,
+            end_date_from=end_date_from,
+            end_date_to=end_date_to,
+        )
+    except IpamError as error:
+        raise _problem(error) from error
+
+
+@router.get(
     "/prefixes/{prefix_id}/assignments",
     response_model=list[IpamAssignmentRead],
 )
@@ -327,7 +363,7 @@ async def return_obligation_reports(
 @router.get("/reports/{report_name}/export")
 async def export_ipam_report(
     report_name: str,
-    file_format: str = "csv",
+    file_format: Literal["pdf"] = "pdf",
     service: IpamService = Depends(get_ipam),
 ) -> Response:
     try:
@@ -339,7 +375,7 @@ async def export_ipam_report(
         media_type=media_type,
         headers={
             "Content-Disposition": (
-                f'attachment; filename="pulsemonitor-ipam-{report_name}.{file_format}"'
+                f'attachment; filename="pulsemonitor-ipam-{report_name}.pdf"'
             )
         },
     )
@@ -616,18 +652,23 @@ async def list_ipam_audit_events(
 
 
 @router.get("/prefixes/{prefix_id}/reservations.csv")
+@router.get("/prefixes/{prefix_id}/reservations.pdf")
 async def export_reservations(
     prefix_id: int,
     service: IpamService = Depends(get_ipam),
-) -> PlainTextResponse:
+) -> Response:
     try:
         content = await service.export_reservations(prefix_id)
     except IpamError as error:
         raise _problem(error) from error
-    return PlainTextResponse(
+    return Response(
         content,
-        headers={"Content-Disposition": 'attachment; filename="pulsemonitor-ipam.csv"'},
-        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                'attachment; filename="pulsemonitor-prefix-reservations.pdf"'
+            )
+        },
+        media_type="application/pdf",
     )
 
 

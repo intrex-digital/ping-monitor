@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile, status
-from fastapi.responses import PlainTextResponse
 
 from app.api.deps import client_key, get_current_user
 from app.schemas.phase6 import (
@@ -111,15 +110,16 @@ async def allocation_report(
 
 
 @router.get("/ipam/export.csv")
+@router.get("/ipam/export.pdf")
 async def export_ipam(
     subnet: str | None = None,
     service: Phase6Service = Depends(get_phase6),
-) -> PlainTextResponse:
+) -> Response:
     content = await service.export_reservations(subnet)
-    return PlainTextResponse(
+    return Response(
         content,
-        headers={"Content-Disposition": 'attachment; filename="pingmonitor-ipam.csv"'},
-        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="pingmonitor-ipam.pdf"'},
+        media_type="application/pdf",
     )
 
 

@@ -1192,7 +1192,7 @@ export function IpamPage() {
                         .then((blob) =>
                           saveDownload(
                             blob,
-                            `pulsemonitor-prefix-${selectedPrefix.id}-records.csv`,
+                            `pulsemonitor-prefix-${selectedPrefix.id}-records.pdf`,
                           ),
                         )
                         .catch((cause: Error) => setError(cause.message))

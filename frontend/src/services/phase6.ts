@@ -109,7 +109,7 @@ export function fetchAllocations(cidr: string): Promise<IpamAllocation> {
 
 export async function exportIpam(subnet?: string): Promise<Blob> {
   const query = subnet ? `?subnet=${encodeURIComponent(subnet)}` : ''
-  return requestBlob(`/api/phase6/ipam/export.csv${query}`)
+  return requestBlob(`/api/phase6/ipam/export.pdf${query}`)
 }
 
 export async function importIpam(file: File): Promise<{ imported: number; conflicts: number }> {

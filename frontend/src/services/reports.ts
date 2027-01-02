@@ -1,7 +1,7 @@
 import { request, requestBlob } from './api'
 
 export type ReportScope = 'all' | 'target' | 'group' | 'site'
-export type ReportFormat = 'csv' | 'pdf' | 'xlsx'
+export type ReportFormat = 'pdf'
 
 export interface SlaQuery {
   scope_type: ReportScope

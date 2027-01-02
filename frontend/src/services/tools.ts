@@ -8,7 +8,7 @@ import type {
   ToolName,
 } from '@/types/tools'
 
-import { request } from './api'
+import { request, requestBlob } from './api'
 
 export interface RunStarted {
   readonly run_id: string
@@ -19,6 +19,17 @@ export interface ToolRunSnapshot {
   readonly tool: ToolName
   readonly status: 'running' | 'finished' | 'failed'
   readonly events: readonly ToolEvent[]
+}
+
+export function exportToolResult(
+  title: string,
+  columns: string[],
+  rows: unknown[][],
+): Promise<Blob> {
+  return requestBlob('/api/tools/export/pdf', {
+    method: 'POST',
+    body: JSON.stringify({ title, columns, rows }),
+  })
 }
 
 export function fetchLookupStatus(): Promise<LookupStatusResponse> {

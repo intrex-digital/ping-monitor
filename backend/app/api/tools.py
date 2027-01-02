@@ -2,7 +2,7 @@
 
 from typing import Any, Literal, cast
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import client_key, get_current_user
@@ -11,6 +11,7 @@ from app.models import User
 from app.network.lookup.errors import LookupDisabledError
 from app.network.lookup.validation import InvalidLookupInputError, validate_ports
 from app.services.lookups import audit_lookup
+from app.services.pdf_export import build_pdf
 from app.services.tools import InvalidTargetError, ToolBusyError, ToolRunSnapshot, ToolService
 
 router = APIRouter(prefix="/tools", tags=["tools"], dependencies=[Depends(get_current_user)])
@@ -127,6 +128,12 @@ class ToolRunRead(BaseModel):
     events: list[dict[str, Any]]
 
 
+class ToolExportRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    columns: list[str] = Field(min_length=1, max_length=40)
+    rows: list[list[Any]] = Field(max_length=10000)
+
+
 @router.get(
     "/status",
     summary="List which lookup sources are enabled and why disabled ones are off",
@@ -134,6 +141,24 @@ class ToolRunRead(BaseModel):
 async def lookup_status(service: ToolService = Depends(get_tools)) -> dict[str, object]:
     """Return explicit on/off states and attribution for the lookup tools."""
     return service.lookup_status()
+
+
+@router.post("/export/pdf")
+async def export_tool_result(payload: ToolExportRequest) -> Response:
+    content = build_pdf(
+        payload.title,
+        subtitle="Network tool result",
+        columns=payload.columns,
+        rows=payload.rows,
+    )
+    safe_name = (
+        "".join(char if char.isalnum() else "-" for char in payload.title).strip("-").lower()
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name or "tool-result"}.pdf"'},
+    )
 
 
 @router.get(

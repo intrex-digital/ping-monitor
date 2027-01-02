@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { AppLayout } from '@/app/AppLayout'
 import { Button, Card, QueryErrors } from '@/components'
+import { ReportsPageSwitcher, type ReportsView } from '@/features/reports/ReportsPageSwitcher'
 import { useTargets } from '@/features/targets/useTargets'
 import { fetchGroups, fetchSites } from '@/services/inventory'
 import {
@@ -49,7 +50,7 @@ export function ReportsPage() {
   const [deliveryTime, setDeliveryTime] = useState('08:00')
   const [channels, setChannels] = useState<ReportScheduleInput['channels']>(['email', 'chat'])
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<'build' | 'scheduled'>('build')
+  const [view, setView] = useState<ReportsView>('build')
 
   const startDate = new Date(startAt)
   const endDate = new Date(endAt)
@@ -133,11 +134,14 @@ export function ReportsPage() {
   return (
     <AppLayout>
       <div className="flex flex-col gap-4">
-        <div>
-          <h1 className="text-section-title">SLA reports</h1>
-          <p className="text-label text-muted">
-            Availability uses probe rollups and excludes overlapping planned maintenance.
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-section-title">SLA reports</h1>
+            <p className="text-label text-muted">
+              Availability uses probe rollups and excludes overlapping planned maintenance.
+            </p>
+          </div>
+          <ReportsPageSwitcher view={view} onView={setView} />
         </div>
         <QueryErrors
           items={[
@@ -172,25 +176,6 @@ export function ReportsPage() {
             {error}
           </p>
         ) : null}
-
-        <div className="flex gap-2" role="tablist" aria-label="SLA report pages">
-          <Button
-            role="tab"
-            aria-selected={view === 'build'}
-            variant={view === 'build' ? 'primary' : 'secondary'}
-            onClick={() => setView('build')}
-          >
-            Build report
-          </Button>
-          <Button
-            role="tab"
-            aria-selected={view === 'scheduled'}
-            variant={view === 'scheduled' ? 'primary' : 'secondary'}
-            onClick={() => setView('scheduled')}
-          >
-            Scheduled delivery
-          </Button>
-        </div>
 
         {view === 'build' ? (
           <Card>

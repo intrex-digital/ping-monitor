@@ -82,6 +82,19 @@ export interface IpamAssignment {
   created_at: string
 }
 
+export interface IpamAssignmentHistoryFilters {
+  customer_id?: number
+  root_prefix_id?: number
+  subnet_id?: number
+  status?: 'active' | 'released' | 'cancelled'
+  assignment_kind?: 'assignment' | 'sub-allocation'
+  search?: string
+  start_date_from?: string
+  start_date_to?: string
+  end_date_from?: string
+  end_date_to?: string
+}
+
 export interface IpamImportPreview {
   batch_id: number
   file_name: string
@@ -329,11 +342,22 @@ export function saveIpamRegistryBlock(
 }
 
 export function exportIpamApnicRegistry(): Promise<Blob> {
-  return requestBlob('/api/ipam/registry-blocks/export/apnic.txt')
+  return requestBlob('/api/ipam/registry-blocks/export/apnic.pdf')
 }
 
 export function fetchIpamAssignments(prefixId: number): Promise<IpamAssignment[]> {
   return request(`/api/ipam/prefixes/${String(prefixId)}/assignments`)
+}
+
+export function fetchIpamAssignmentHistory(
+  filters: IpamAssignmentHistoryFilters,
+): Promise<IpamAssignment[]> {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '') params.set(key, String(value))
+  }
+  const query = params.toString()
+  return request(`/api/ipam/assignments${query ? `?${query}` : ''}`)
 }
 
 export function assignIpamPrefix(
@@ -435,10 +459,8 @@ export function fetchIpamBlockReports(): Promise<IpamBlockReport[]> {
   return request('/api/ipam/reports/blocks')
 }
 
-export function exportIpamReport(reportName: string, format: 'csv' | 'pdf'): Promise<Blob> {
-  return requestBlob(
-    `/api/ipam/reports/${encodeURIComponent(reportName)}/export?file_format=${format}`,
-  )
+export function exportIpamReport(reportName: string): Promise<Blob> {
+  return requestBlob(`/api/ipam/reports/${encodeURIComponent(reportName)}/export?file_format=pdf`)
 }
 
 export function createIpamPrefix(input: IpamPrefixInput): Promise<IpamPrefix> {
@@ -538,5 +560,5 @@ export function fetchIpamAuditEvents(prefixId?: number): Promise<IpamAuditEvent[
 }
 
 export function exportIpamPrefixReservations(prefixId: number): Promise<Blob> {
-  return requestBlob(`/api/ipam/prefixes/${String(prefixId)}/reservations.csv`)
+  return requestBlob(`/api/ipam/prefixes/${String(prefixId)}/reservations.pdf`)
 }

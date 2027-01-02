@@ -109,13 +109,14 @@ async def bulk_targets(
 
 
 @router.get("/export.csv", response_class=Response)
+@router.get("/export.pdf", response_class=Response)
 async def export_targets(
     service: TargetService = Depends(get_target_service),
 ) -> Response:
     return Response(
         content=await service.export_csv(),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="pingmonitor-targets.csv"'},
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="pingmonitor-targets.pdf"'},
     )
 
 

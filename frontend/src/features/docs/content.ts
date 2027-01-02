@@ -21,7 +21,7 @@ export interface DocSection {
   readonly blocks: readonly DocBlock[]
 }
 
-export const DOC_VERSION = '2.0.26'
+export const DOC_VERSION = '2.0.27'
 
 export const EN_SECTIONS: readonly DocSection[] = [
   {
@@ -339,7 +339,7 @@ export const EN_SECTIONS: readonly DocSection[] = [
           'Allocate/split into free aligned child prefixes, resize or merge compatible ranges, and summarize routes. Preview the exact CIDRs before confirming; the backend revalidates the live state on execution.',
           'The bulk importer stages CSV, TSV, text, XLS, XLSX or ODS files. Review row errors, skip invalid rows or correct the source, then explicitly commit. Committed batches can be undone only if no subsequent records depend on them.',
           'Address rows are generated and paginated on demand; large IPv6 ranges are not materialized. Each address record can include DNS, use, device/interface/MAC, ownership, location, site, target, ticket, dates and custom string fields.',
-          'Exact-IP search shows the containing prefix and assignment history. Block/customer/provider/return-obligation reports support CSV and PDF export; APNIC text export is a review-only draft.',
+          'Exact-IP search shows the containing prefix and assignment history. Block/customer/provider/return-obligation reports support PDF export; APNIC PDF export is a review-only draft.',
           'Monitoring shows expiry and capacity warnings from saved dates and utilization thresholds. It does not probe every address and does not send email notifications.',
           'IANA synchronization downloads both official family registries and commits the snapshot only after both validate. It never imports special-purpose ranges as managed ISP prefixes.',
         ],
@@ -432,7 +432,7 @@ export const EN_SECTIONS: readonly DocSection[] = [
         items: [
           'Open Tools and choose a category from the sidebar switcher (Connectivity, DNS & Mail, Address & Routing, Time & Security).',
           'Enter a hostname, IP, target or other input shown by the selected tool, then run the check and inspect its status and timestamp.',
-          'Where available, use result actions to copy JSON, export CSV, clear a run or pivot into a related IP/Ping/DNS/BGP check.',
+          'Where available, use result actions to copy JSON, export PDF, clear a run or pivot into a related IP/Ping/DNS/BGP check.',
           'External lookup tools are disabled by default. Settings → Lookup tools has a master outbound switch plus RDAP and remote-port-scan controls; queried destinations may be sent to external resolvers or registries when enabled.',
         ],
       },
@@ -731,7 +731,7 @@ export const EN_SECTIONS: readonly DocSection[] = [
         items: [
           'Open Monitor → Reports. Choose all targets, a device group, site or individual target.',
           'Set the start/end times and SLA target. The end must be after the start; generate the report to inspect availability, excluded maintenance, downtime and incidents.',
-          'Use CSV, PDF or Excel to export the same query. Check the selected scope and time zone before sharing.',
+          'Use PDF to export the same query. Check the selected scope and time zone before sharing.',
           'For recurring delivery, add a schedule name, daily/weekly/monthly cadence, report period, delivery time and one or more configured channels (email, chat or page). Review, disable or delete schedules from the list.',
         ],
       },
@@ -1266,7 +1266,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
           'খালি aligned subnet allocate/split, compatible prefix resize/merge এবং route summarize করুন। Confirm করার আগে exact CIDR preview দেখুন; execute করার সময় server আবার live state যাচাই করে।',
           'Bulk importer CSV, TSV, text, XLS, XLSX ও ODS stage করে। Row error দেখুন, invalid row skip বা source ঠিক করে তারপর commit করুন। পরবর্তী record নির্ভরশীল হলে committed batch undo করা যায় না।',
           'Address row page-এ তৈরি হয়; বিশাল IPv6 range database-এ materialize হয় না। DNS, ব্যবহার, device/interface/MAC, owner, location, site, target, ticket, dates ও custom string field রাখা যায়।',
-          'Exact-IP search-এ containing prefix ও assignment history দেখা যায়। Block/customer/provider/return-obligation report CSV/PDF হয়; APNIC export শুধু review draft।',
+          'Exact-IP search-এ containing prefix ও assignment history দেখা যায়। Block/customer/provider/return-obligation report PDF হয়; APNIC export শুধু review draft।',
           'Monitoring saved date ও utilization থেকে expiry/capacity warning দেয়। এটি সব IP probe করে না এবং email notification পাঠায় না।',
           'IANA sync দুই family-র official registry validate করে তারপর snapshot বদলায়। Special-purpose range managed ISP prefix হিসেবে import হয় না।',
         ],
@@ -1367,7 +1367,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
         items: [
           'Tools খুলে সাইডবার সুইচার থেকে ক্যাটাগরি বেছে নিন (Connectivity, DNS & Mail, Address & Routing, Time & Security)।',
           'নির্বাচিত tool-এ দেখানো hostname, IP, target বা অন্য input দিন; run করে status ও timestamp দেখুন।',
-          'যেখানে পাওয়া যায়, result action দিয়ে JSON copy, CSV export, run clear অথবা related IP/Ping/DNS/BGP check-এ pivot করুন।',
+          'যেখানে পাওয়া যায়, result action দিয়ে JSON copy, PDF export, run clear অথবা related IP/Ping/DNS/BGP check-এ pivot করুন।',
           'External lookup default-ভাবে বন্ধ। Settings → Lookup tools-এ master outbound switch এবং আলাদা RDAP/remote-port-scan control আছে; চালু করলে queried destination external resolver বা registry-তে যেতে পারে।',
         ],
       },
@@ -1697,7 +1697,7 @@ export const BN_SECTIONS: readonly DocSection[] = [
         items: [
           'Monitor → Reports খুলে all targets, device group, site বা একটি target বেছে নিন।',
           'Start/end time ও SLA target দিন। End অবশ্যই start-এর পরে হতে হবে। Report তৈরি করে availability, excluded maintenance, downtime ও incident দেখুন।',
-          'একই query export করতে CSV, PDF বা Excel ব্যবহার করুন। Share করার আগে scope ও time zone যাচাই করুন।',
+          'একই query export করতে PDF ব্যবহার করুন। Share করার আগে scope ও time zone যাচাই করুন।',
           'নিয়মিত delivery-র জন্য schedule name, daily/weekly/monthly cadence, report period, delivery time এবং configured channel (email, chat বা page) বেছে নিন। তালিকা থেকে schedule review, disable বা delete করুন।',
         ],
       },

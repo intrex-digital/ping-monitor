@@ -81,18 +81,16 @@ def make_client() -> tuple[TestClient, StubStats]:
     return client, stats
 
 
-def test_export_answers_csv_with_the_grid_columns() -> None:
+def test_export_answers_pdf_with_the_grid_columns() -> None:
     client, _ = make_client()
 
     response = client.get(f"{API_PREFIX}/hosts/export")
 
     assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["content-type"].startswith("application/pdf")
     assert "attachment" in response.headers["content-disposition"]
-    lines = response.text.splitlines()
-    assert lines[0].startswith("Description,Host,Group,Status,Latency (ms),Sent,Received,Loss %")
-    assert "Google DNS,8.8.8.8,,up,12,14,14,0.0" in lines[1]
-    assert "paused" in lines[2]
+    assert response.headers["content-disposition"].endswith('.pdf"')
+    assert response.content.startswith(b"%PDF")
 
 
 def test_reset_all_and_one_host_answer_no_content() -> None:

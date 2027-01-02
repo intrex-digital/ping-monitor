@@ -158,8 +158,8 @@ async def export_csv(
     content = await service.export_csv(scope)
     return Response(
         content=content,
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="pingmonitor-{scope}.csv"'},
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="pingmonitor-{scope}.pdf"'},
     )
 
 

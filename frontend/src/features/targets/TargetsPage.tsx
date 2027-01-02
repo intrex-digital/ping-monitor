@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Pencil, Plus, Trash2, Wrench } from 'lucide-react'
+import { Download, Pencil, Plus, Trash2, Wrench } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import { AppLayout } from '@/app/AppLayout'
@@ -7,6 +7,7 @@ import { Badge, Button, Card, Dialog } from '@/components'
 import { TargetDetailPanel } from '@/features/targets/TargetDetailPanel'
 import { TargetFormDialog } from '@/features/targets/TargetFormDialog'
 import { useDeleteTarget, useTargets } from '@/features/targets/useTargets'
+import { downloadTargetExport } from '@/services/inventory'
 import type { StatisticsRange } from '@/types/monitoring'
 import type { Target, TargetSummary } from '@/types/target'
 
@@ -34,6 +35,19 @@ export function TargetsPage() {
   const [range, setRange] = useState<StatisticsRange>('24h')
   const [removing, setRemoving] = useState<TargetSummary | null>(null)
 
+  function exportTargets() {
+    void downloadTargetExport()
+      .then((blob) => {
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = 'pingmonitor-targets.pdf'
+        link.click()
+        URL.revokeObjectURL(url)
+      })
+      .catch(() => undefined)
+  }
+
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase()
     const rows = (targets.data ?? []).filter((target) => target.show_in_target_list)
@@ -53,6 +67,10 @@ export function TargetsPage() {
               Manage probe targets. Add Console devices here when you want them tracked as targets.
             </p>
           </div>
+          <Button variant="secondary" onClick={exportTargets}>
+            <Download aria-hidden="true" className="size-4" />
+            Export PDF
+          </Button>
           <Button
             onClick={() => {
               setEditing(null)

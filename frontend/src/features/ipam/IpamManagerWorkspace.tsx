@@ -23,7 +23,7 @@ import {
   commitIpamImport,
   exportIpamApnicRegistry,
   exportIpamReport,
-  fetchIpamAssignments,
+  fetchIpamAssignmentHistory,
   fetchIpamBlockReports,
   fetchIpamCustomers,
   fetchIpamImportBatches,
@@ -139,6 +139,18 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
   const [assignmentRootId, setAssignmentRootId] = useState('')
   const [assignmentSubnetId, setAssignmentSubnetId] = useState('')
   const [assignmentPrefixId, setAssignmentPrefixId] = useState('')
+  const [historyFilters, setHistoryFilters] = useState({
+    customer_id: '',
+    root_prefix_id: '',
+    subnet_id: '',
+    status: '',
+    assignment_kind: '',
+    search: '',
+    start_date_from: '',
+    start_date_to: '',
+    end_date_from: '',
+    end_date_to: '',
+  })
   const [assignmentForm, setAssignmentForm] = useState({
     customer_id: '',
     target_id: '',
@@ -155,6 +167,7 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
   const [operationType, setOperationType] = useState<'split' | 'resize' | 'merge'>('split')
   const [newPrefixLength, setNewPrefixLength] = useState('')
   const [splitCount, setSplitCount] = useState('1')
+  const [splitName, setSplitName] = useState('Subnet')
   const [mergePrefixIds, setMergePrefixIds] = useState('')
   const [mergeName, setMergeName] = useState('')
   const [operationPreview, setOperationPreview] = useState<IpamOperationPreview | null>(null)
@@ -190,9 +203,29 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
     enabled: tab === 'imports',
   })
   const assignmentsQuery = useQuery({
-    queryKey: ['ipam-assignments', assignmentPrefixId],
-    queryFn: () => fetchIpamAssignments(Number(assignmentPrefixId)),
-    enabled: tab === 'assignments' && Boolean(assignmentPrefixId),
+    queryKey: ['ipam-assignments', historyFilters],
+    queryFn: () =>
+      fetchIpamAssignmentHistory({
+        customer_id: historyFilters.customer_id ? Number(historyFilters.customer_id) : undefined,
+        root_prefix_id: historyFilters.root_prefix_id
+          ? Number(historyFilters.root_prefix_id)
+          : undefined,
+        subnet_id: historyFilters.subnet_id ? Number(historyFilters.subnet_id) : undefined,
+        status: historyFilters.status as 'active' | 'released' | 'cancelled' | undefined,
+        assignment_kind: historyFilters.assignment_kind as
+          'assignment' | 'sub-allocation' | undefined,
+        search: historyFilters.search || undefined,
+        start_date_from: historyFilters.start_date_from || undefined,
+        start_date_to: historyFilters.start_date_to || undefined,
+        end_date_from: historyFilters.end_date_from || undefined,
+        end_date_to: historyFilters.end_date_to || undefined,
+      }),
+    enabled: tab === 'assignments',
+  })
+  const activeAssignmentsQuery = useQuery({
+    queryKey: ['ipam-active-assignment-prefixes'],
+    queryFn: () => fetchIpamAssignmentHistory({ status: 'active' }),
+    enabled: tab === 'assignments',
   })
 
   const refreshManagerData = () => {
@@ -200,10 +233,15 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
     void queryClient.invalidateQueries({ queryKey: ['ipam-customers'] })
     void queryClient.invalidateQueries({ queryKey: ['ipam-customers-active'] })
     void queryClient.invalidateQueries({ queryKey: ['ipam-assignments'] })
+    void queryClient.invalidateQueries({ queryKey: ['ipam-active-assignment-prefixes'] })
     void queryClient.invalidateQueries({ queryKey: ['ipam-registry-blocks'] })
     void queryClient.invalidateQueries({ queryKey: ['ipam-monitoring'] })
     void queryClient.invalidateQueries({ queryKey: ['ipam-audit-events'] })
   }
+
+  const activeAssignmentPrefixIds = new Set(
+    (activeAssignmentsQuery.data ?? []).map((assignment) => assignment.prefix_id),
+  )
 
   const customerMutation = useMutation({
     mutationFn: () => saveIpamCustomer(customerForm, customerId ?? undefined),
@@ -346,12 +384,13 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
       let result: unknown
       if (operationType === 'split') {
         if (!operationPrefixId) throw new Error('Choose a parent prefix.')
+        if (!splitName.trim()) throw new Error('Enter a subnet name.')
         result = await previewIpamSplit(
           Number(operationPrefixId),
           {
             new_prefix: Number(newPrefixLength),
             count: Number(splitCount),
-            name_prefix: 'Subnet',
+            name_prefix: splitName.trim(),
           },
           preview,
         )
@@ -690,7 +729,11 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
                   {prefixes
                     .filter((prefix) => prefix.parent_id === null && prefix.status !== 'quarantine')
                     .map((prefix) => (
-                      <option key={prefix.id} value={prefix.id}>
+                      <option
+                        key={prefix.id}
+                        value={prefix.id}
+                        disabled={activeAssignmentPrefixIds.has(prefix.id)}
+                      >
                         {prefix.cidr} · {prefix.name}
                       </option>
                     ))}
@@ -707,7 +750,15 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
                     setAssignmentPrefixId(event.target.value || assignmentRootId)
                   }}
                 >
-                  <option value="">Use the root prefix</option>
+                  <option
+                    value=""
+                    disabled={
+                      assignmentRootId !== '' &&
+                      activeAssignmentPrefixIds.has(Number(assignmentRootId))
+                    }
+                  >
+                    Use the root prefix
+                  </option>
                   {assignmentRootId
                     ? prefixes
                         .filter(
@@ -725,7 +776,11 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
                             })(prefix),
                         )
                         .map((prefix) => (
-                          <option key={prefix.id} value={prefix.id}>
+                          <option
+                            key={prefix.id}
+                            value={prefix.id}
+                            disabled={activeAssignmentPrefixIds.has(prefix.id)}
+                          >
                             {prefix.cidr} · {prefix.name}
                           </option>
                         ))
@@ -840,10 +895,196 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
                 onChange={(event) => setReleaseDate(event.target.value)}
               />
             </div>
+            <div className="mb-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              <label className="flex flex-col gap-1 text-label">
+                Customer
+                <select
+                  className={INPUT}
+                  value={historyFilters.customer_id}
+                  onChange={(event) =>
+                    setHistoryFilters((current) => ({
+                      ...current,
+                      customer_id: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="">All customers</option>
+                  {(customersQuery.data ?? []).map((customer) => (
+                    <option key={customer.id} value={customer.id}>
+                      {customer.name}
+                      {customer.code ? ` · ${customer.code}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-label">
+                Exact root prefix
+                <select
+                  className={INPUT}
+                  value={historyFilters.root_prefix_id}
+                  onChange={(event) =>
+                    setHistoryFilters((current) => ({
+                      ...current,
+                      root_prefix_id: event.target.value,
+                      subnet_id: '',
+                    }))
+                  }
+                >
+                  <option value="">Any root prefix</option>
+                  {prefixes
+                    .filter((prefix) => prefix.parent_id === null)
+                    .map((prefix) => (
+                      <option key={prefix.id} value={prefix.id}>
+                        {prefix.cidr} · {prefix.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-label">
+                Exact subnet
+                <select
+                  className={INPUT}
+                  value={historyFilters.subnet_id}
+                  onChange={(event) =>
+                    setHistoryFilters((current) => ({
+                      ...current,
+                      subnet_id: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="">Any subnet</option>
+                  {prefixes
+                    .filter(
+                      (prefix) =>
+                        prefix.parent_id !== null &&
+                        (!historyFilters.root_prefix_id ||
+                          (function isDescendant(prefix: IpamPrefix): boolean {
+                            let parentId = prefix.parent_id
+                            while (parentId !== null) {
+                              if (parentId === Number(historyFilters.root_prefix_id)) return true
+                              parentId =
+                                prefixes.find((item) => item.id === parentId)?.parent_id ?? null
+                            }
+                            return false
+                          })(prefix)),
+                    )
+                    .map((prefix) => (
+                      <option key={prefix.id} value={prefix.id}>
+                        {prefix.cidr} · {prefix.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-label">
+                Status
+                <select
+                  className={INPUT}
+                  value={historyFilters.status}
+                  onChange={(event) =>
+                    setHistoryFilters((current) => ({ ...current, status: event.target.value }))
+                  }
+                >
+                  <option value="">Any status</option>
+                  <option value="active">Active</option>
+                  <option value="released">Released</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-label">
+                Assignment type
+                <select
+                  className={INPUT}
+                  value={historyFilters.assignment_kind}
+                  onChange={(event) =>
+                    setHistoryFilters((current) => ({
+                      ...current,
+                      assignment_kind: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="">Any type</option>
+                  <option value="assignment">Customer assignment</option>
+                  <option value="sub-allocation">Sub-allocation</option>
+                </select>
+              </label>
+              <Input
+                label="Search customer / order / reference / prefix"
+                value={historyFilters.search}
+                onChange={(event) =>
+                  setHistoryFilters((current) => ({ ...current, search: event.target.value }))
+                }
+              />
+              <Input
+                label="Start date from"
+                type="date"
+                value={historyFilters.start_date_from}
+                onChange={(event) =>
+                  setHistoryFilters((current) => ({
+                    ...current,
+                    start_date_from: event.target.value,
+                  }))
+                }
+              />
+              <Input
+                label="Start date to"
+                type="date"
+                value={historyFilters.start_date_to}
+                onChange={(event) =>
+                  setHistoryFilters((current) => ({
+                    ...current,
+                    start_date_to: event.target.value,
+                  }))
+                }
+              />
+              <Input
+                label="End date from"
+                type="date"
+                value={historyFilters.end_date_from}
+                onChange={(event) =>
+                  setHistoryFilters((current) => ({
+                    ...current,
+                    end_date_from: event.target.value,
+                  }))
+                }
+              />
+              <Input
+                label="End date to"
+                type="date"
+                value={historyFilters.end_date_to}
+                onChange={(event) =>
+                  setHistoryFilters((current) => ({
+                    ...current,
+                    end_date_to: event.target.value,
+                  }))
+                }
+              />
+              <div className="flex items-end">
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    setHistoryFilters({
+                      customer_id: '',
+                      root_prefix_id: '',
+                      subnet_id: '',
+                      status: '',
+                      assignment_kind: '',
+                      search: '',
+                      start_date_from: '',
+                      start_date_to: '',
+                      end_date_from: '',
+                      end_date_to: '',
+                    })
+                  }
+                >
+                  Clear filters
+                </Button>
+              </div>
+            </div>
             <Table>
               <TableHead>
                 <TableRow>
                   <TableHeaderCell>Customer</TableHeaderCell>
+                  <TableHeaderCell>Prefix</TableHeaderCell>
                   <TableHeaderCell>Type / order</TableHeaderCell>
                   <TableHeaderCell>Start / end</TableHeaderCell>
                   <TableHeaderCell>Gateway</TableHeaderCell>
@@ -857,6 +1098,12 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
                     <TableCell>
                       {assignment.customer_name}
                       <div className="text-label text-muted">{assignment.customer_code ?? ''}</div>
+                    </TableCell>
+                    <TableCell>
+                      {prefixes.find((prefix) => prefix.id === assignment.prefix_id)?.cidr ?? '—'}
+                      <div className="text-label text-muted">
+                        {prefixes.find((prefix) => prefix.id === assignment.prefix_id)?.name ?? ''}
+                      </div>
                     </TableCell>
                     <TableCell>
                       {assignment.assignment_kind}
@@ -902,16 +1149,9 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
                     </TableCell>
                   </TableRow>
                 ))}
-                {!assignmentPrefixId ? (
+                {assignmentsQuery.data?.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6}>
-                      Select a prefix to review its assignment history.
-                    </TableCell>
-                  </TableRow>
-                ) : null}
-                {assignmentPrefixId && assignmentsQuery.data?.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6}>No assignment history for this prefix.</TableCell>
+                    <TableCell colSpan={7}>No assignment history matches these filters.</TableCell>
                   </TableRow>
                 ) : null}
               </TableBody>
@@ -936,12 +1176,12 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
                 variant="secondary"
                 onClick={() =>
                   void exportIpamApnicRegistry()
-                    .then((blob) => download(blob, 'pulsemonitor-apnic-draft.txt'))
+                    .then((blob) => download(blob, 'pulsemonitor-apnic-draft.pdf'))
                     .catch((cause: Error) => setError(cause.message))
                 }
               >
                 <Download aria-hidden="true" className="size-4" />
-                Export APNIC draft
+                Export APNIC draft PDF
               </Button>
             </div>
             <form
@@ -1334,6 +1574,14 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
               ) : null}
               {operationType === 'split' ? (
                 <Input
+                  label="Subnet name"
+                  value={splitName}
+                  onChange={(event) => setSplitName(event.target.value)}
+                  required
+                />
+              ) : null}
+              {operationType === 'split' ? (
+                <Input
                   label="Number of child prefixes"
                   type="number"
                   min={1}
@@ -1361,7 +1609,9 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
               <Button
                 disabled={
                   operationType !== 'merge'
-                    ? !operationPrefixId || !newPrefixLength
+                    ? !operationPrefixId ||
+                      !newPrefixLength ||
+                      (operationType === 'split' && !splitName.trim())
                     : !mergeName.trim()
                 }
                 onClick={() => void runOperation(true)}
@@ -1439,17 +1689,7 @@ export function IpamManagerWorkspace({ prefixes }: { prefixes: IpamPrefix[] }) {
                     <Button
                       variant="secondary"
                       onClick={() =>
-                        void exportIpamReport(report, 'csv')
-                          .then((blob) => download(blob, `ipam-${report}.csv`))
-                          .catch((cause: Error) => setError(cause.message))
-                      }
-                    >
-                      {report} CSV
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      onClick={() =>
-                        void exportIpamReport(report, 'pdf')
+                        void exportIpamReport(report)
                           .then((blob) => download(blob, `ipam-${report}.pdf`))
                           .catch((cause: Error) => setError(cause.message))
                       }

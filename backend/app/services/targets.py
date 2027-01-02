@@ -6,10 +6,8 @@ Route handlers reload the active target runner after configuration changes.
 
 from __future__ import annotations
 
-import csv
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from io import StringIO
 from typing import Any
 
 from sqlalchemy import delete, func, select, update
@@ -33,6 +31,7 @@ from app.models import (
 )
 from app.schemas.inventory import BulkTargetsRead, BulkTargetsWrite
 from app.schemas.targets import TargetWrite
+from app.services.pdf_export import build_pdf
 
 LOCAL_WORKER_ID = 1
 
@@ -417,7 +416,7 @@ class TargetService:
                 (await session.execute(select(ProbeWorker).order_by(ProbeWorker.id))).scalars()
             )
 
-    async def export_csv(self) -> str:
+    async def export_csv(self) -> bytes:
         async with session_scope(self._session_factory) as session:
             targets = list(
                 (
@@ -441,9 +440,7 @@ class TargetService:
             groups: dict[int, list[str]] = {}
             for target_id, group_name in memberships:
                 groups.setdefault(target_id, []).append(group_name)
-            output = StringIO(newline="")
-            writer = csv.writer(output)
-            writer.writerow(
+            columns = (
                 [
                     "id",
                     "name",
@@ -458,8 +455,9 @@ class TargetService:
                     "notes",
                 ]
             )
+            rows: list[list[object]] = []
             for target, canonical_site in targets:
-                writer.writerow(
+                rows.append(
                     [
                         target.id,
                         target.name,
@@ -474,7 +472,12 @@ class TargetService:
                         target.notes or "",
                     ]
                 )
-            return output.getvalue()
+            return build_pdf(
+                "Target Export",
+                subtitle="Current target configuration",
+                columns=columns,
+                rows=rows,
+            )
 
     @staticmethod
     async def _loss_10m(session: AsyncSession) -> dict[int, float | None]:

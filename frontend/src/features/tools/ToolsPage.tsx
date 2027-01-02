@@ -18,6 +18,7 @@ import {
   startPmtud,
   startTcpTiming,
 } from '@/services/diagnostics'
+import { exportToolResult } from '@/services/tools'
 import {
   fetchLookupStatus,
   fetchToolRun,
@@ -197,14 +198,6 @@ function eventSearchText(event: ToolEvent): string {
 function isReply(event: ToolEvent): boolean {
   if (event.event === 'result') return !event.error
   return event.outcome === 'reply' || event.outcome === 'hop'
-}
-
-function csvCell(value: unknown): string {
-  const str = value === null || value === undefined ? '' : String(value)
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replaceAll('"', '""')}"`
-  }
-  return str
 }
 
 function extractExportRows(
@@ -866,21 +859,21 @@ export function ToolsPage() {
     }
   }
 
-  const handleExportCsv = () => {
+  const handleExportPdf = async () => {
     if (activeId === 'path_diagnostics' || runEvents.length === 0) return
     const rows = extractExportRows(activeId, runEvents)
     if (rows.length === 0) return
     const firstRow = rows[0] ?? {}
     const columns = Object.keys(firstRow)
-    const lines = [
-      columns.map(csvCell).join(','),
-      ...rows.map((row) => columns.map((col) => csvCell(row[col])).join(',')),
-    ]
-    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })
+    const blob = await exportToolResult(
+      `${activeId.replaceAll('_', ' ')} results`,
+      columns,
+      rows.map((row) => columns.map((column) => row[column])),
+    )
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `${activeId}-results.csv`
+    anchor.download = `${activeId}-results.pdf`
     anchor.click()
     URL.revokeObjectURL(url)
   }
@@ -1998,10 +1991,10 @@ export function ToolsPage() {
                             type="button"
                             size="touch"
                             variant="ghost"
-                            onClick={handleExportCsv}
+                            onClick={() => void handleExportPdf()}
                           >
                             <Download aria-hidden="true" className="size-3.5" />
-                            Export CSV
+                            Export PDF
                           </Button>
                           <Button
                             type="button"

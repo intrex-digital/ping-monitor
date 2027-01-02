@@ -38,6 +38,7 @@ from app.schemas.phase6 import (
     IpReservationWrite,
     MailHealthRead,
 )
+from app.services.pdf_export import build_pdf
 
 MAX_DISCOVERY_ADDRESSES = 256
 DISCOVERY_TIMEOUT_SECONDS = 300
@@ -202,28 +203,24 @@ class Phase6Service:
                 reservation_conflicts=reservation_conflicts,
             )
 
-    async def export_reservations(self, subnet: str | None = None) -> str:
+    async def export_reservations(self, subnet: str | None = None) -> bytes:
         reservations = await self.reservations(subnet)
-        output = io.StringIO(newline="")
-        writer = csv.writer(output)
-        writer.writerow(
+        columns = (
             ["subnet", "address", "name", "kind", "mac", "owner", "notes", "target_id", "site_id"]
         )
-        for row in reservations:
-            writer.writerow(
-                [
-                    row.subnet,
-                    row.address,
-                    row.name,
-                    row.kind,
-                    row.mac or "",
-                    row.owner or "",
-                    row.notes or "",
-                    row.target_id or "",
-                    row.site_id or "",
-                ]
-            )
-        return output.getvalue()
+        rows = [
+            [
+                row.subnet, row.address, row.name, row.kind, row.mac or "", row.owner or "",
+                row.notes or "", row.target_id or "", row.site_id or "",
+            ]
+            for row in reservations
+        ]
+        return build_pdf(
+            "IPAM Reservations",
+            subtitle="Phase 6 legacy reservations",
+            columns=columns,
+            rows=rows,
+        )
 
     async def import_reservations(self, content: bytes) -> tuple[int, int]:
         if len(content) > 2_000_000:

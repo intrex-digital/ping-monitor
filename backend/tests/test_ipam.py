@@ -19,10 +19,19 @@ from app.services.ipam import (
     _parse_iana_csv,
     _prefix_read,
     _reservation_snapshot,
+    _split_prefix_name,
     _system_address_state,
     _union_address_count,
     _usable_address_count,
 )
+
+
+def test_split_prefix_name_uses_exact_name_for_one_child() -> None:
+    assert _split_prefix_name("Office", 1, 1) == "Office"
+
+
+def test_split_prefix_name_suffixes_multiple_children() -> None:
+    assert _split_prefix_name("Office", 4, 2) == "Office 2"
 
 
 def _prefix(cidr: str) -> IpamPrefix:

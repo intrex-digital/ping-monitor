@@ -112,5 +112,5 @@ export function bulkCreateTargets(targets: TargetInput[]): Promise<BulkTargetsRe
 }
 
 export async function downloadTargetExport(): Promise<Blob> {
-  return requestBlob('/api/targets/export.csv')
+  return requestBlob('/api/targets/export.pdf')
 }

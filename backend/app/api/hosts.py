@@ -4,8 +4,6 @@ Routes translate HTTP to the service and back; the rules themselves live in `ser
 `services/importing.py`.
 """
 
-import csv
-import io
 from datetime import UTC, datetime
 from typing import cast
 
@@ -25,6 +23,7 @@ from app.services.hosts import (
     InvalidHostError,
 )
 from app.services.importing import HostImportService, ImportFileError, sample_csv
+from app.services.pdf_export import build_pdf
 from app.services.stats import StatsService
 
 router = APIRouter(prefix="/hosts", tags=["hosts"], dependencies=[Depends(get_current_user)])
@@ -151,9 +150,9 @@ async def import_hosts(
 
 @router.get(
     "/export",
-    summary="Download the host grid as CSV",
+    summary="Download the host grid as PDF",
     response_class=Response,
-    responses={200: {"content": {"text/csv": {}}}},
+    responses={200: {"content": {"application/pdf": {}}}},
 )
 async def export_hosts(
     request: Request,
@@ -165,9 +164,7 @@ async def export_hosts(
     statuses = _live_statuses(request)
     now = datetime.now(UTC)
 
-    buffer = io.StringIO(newline="")
-    writer = csv.writer(buffer)
-    writer.writerow(
+    columns = (
         [
             "Description",
             "Host",
@@ -190,6 +187,7 @@ async def export_hosts(
             "Timeout (ms)",
         ]
     )
+    rows: list[list[object]] = []
 
     for host in hosts:
         live = statuses.get(host.id)
@@ -204,7 +202,7 @@ async def export_hosts(
         if live is not None and live.state_since is not None:
             duration = str(max(int((now - live.state_since).total_seconds()), 0))
 
-        writer.writerow(
+        rows.append(
             [
                 host.name,
                 host.address,
@@ -230,9 +228,9 @@ async def export_hosts(
 
     stamp = now.strftime("%Y%m%d-%H%M%S")
     return Response(
-        content=buffer.getvalue(),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="pingmonitor-hosts-{stamp}.csv"'},
+        content=build_pdf("Host Grid", subtitle="Current host grid", columns=columns, rows=rows),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="pingmonitor-hosts-{stamp}.pdf"'},
     )
 
 

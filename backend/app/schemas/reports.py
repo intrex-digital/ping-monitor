@@ -12,7 +12,7 @@ ReportScope = Literal["all", "target", "group", "site"]
 ReportPeriod = Literal["24h", "7d", "30d", "90d", "365d", "calendar_month"]
 ReportCadence = Literal["daily", "weekly", "monthly"]
 ReportChannel = Literal["email", "chat", "page"]
-ReportFormat = Literal["csv", "pdf", "xlsx"]
+ReportFormat = Literal["pdf"]
 
 
 class SlaReportQuery(BaseModel):

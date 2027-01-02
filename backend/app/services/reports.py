@@ -5,15 +5,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-import csv
 from datetime import UTC, date, datetime, time, timedelta
-from io import BytesIO, StringIO
 from zoneinfo import ZoneInfo
 
-from openpyxl import Workbook
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import landscape, letter
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -39,6 +33,7 @@ from app.schemas.reports import (
     SlaReportRead,
     SlaTargetRow,
 )
+from app.services.pdf_export import build_pdf
 from app.services.scope import TargetScopes, load_target_scopes, maintenance_applies
 
 REPORT_SCHEDULER_INTERVAL_SECONDS = 30
@@ -67,95 +62,6 @@ class ReportService:
 
     async def export(self, query: SlaReportQuery, file_format: ReportFormat) -> bytes:
         report = await self.sla_report(query)
-        if file_format == "csv":
-            output = StringIO(newline="")
-            writer = csv.writer(output)
-            writer.writerow(
-                [
-                    "target_id",
-                    "target_name",
-                    "host_or_ip",
-                    "site",
-                    "groups",
-                    "sent",
-                    "successful",
-                    "failed",
-                    "maintenance_excluded",
-                    "availability_pct",
-                    "sla_target_pct",
-                    "meets_sla",
-                    "estimated_downtime_seconds",
-                    "incidents",
-                    "critical_incidents",
-                ]
-            )
-            for row in report.targets:
-                writer.writerow(
-                    [
-                        row.target_id,
-                        row.target_name,
-                        row.host_or_ip,
-                        row.site or "",
-                        "; ".join(row.groups),
-                        row.sent_count,
-                        row.ok_count,
-                        row.failed_count,
-                        row.excluded_count,
-                        row.availability_pct,
-                        row.sla_target_pct,
-                        row.meets_sla,
-                        row.estimated_downtime_seconds,
-                        row.incident_count,
-                        row.critical_incident_count,
-                    ]
-                )
-            return output.getvalue().encode("utf-8-sig")
-        if file_format == "xlsx":
-            workbook = Workbook()
-            sheet = workbook.active
-            sheet.title = "SLA report"
-            sheet.append(
-                [
-                    "Target",
-                    "Address",
-                    "Site",
-                    "Groups",
-                    "Sent",
-                    "Successful",
-                    "Failed",
-                    "Excluded",
-                    "Availability %",
-                    "SLA target %",
-                    "Meets SLA",
-                    "Downtime seconds",
-                    "Incidents",
-                    "Critical incidents",
-                ]
-            )
-            for row in report.targets:
-                sheet.append(
-                    [
-                        row.target_name,
-                        row.host_or_ip,
-                        row.site,
-                        ", ".join(row.groups),
-                        row.sent_count,
-                        row.ok_count,
-                        row.failed_count,
-                        row.excluded_count,
-                        row.availability_pct,
-                        row.sla_target_pct,
-                        row.meets_sla,
-                        row.estimated_downtime_seconds,
-                        row.incident_count,
-                        row.critical_incident_count,
-                    ]
-                )
-            sheet.freeze_panes = "A2"
-            sheet.auto_filter.ref = sheet.dimensions
-            output = BytesIO()
-            workbook.save(output)
-            return output.getvalue()
         return _pdf_report(report)
 
     async def schedules(self) -> list[ReportScheduleRead]:
@@ -667,36 +573,26 @@ def _format_percent(value: float | None) -> str:
 
 
 def _pdf_report(report: SlaReportRead) -> bytes:
-    output = BytesIO()
-    document = SimpleDocTemplate(output, pagesize=landscape(letter))
-    rows = [["Target", "Address", "Availability", "SLA", "Downtime (s)", "Incidents"]]
-    rows.extend(
+    rows = [
         [
-            [
-                _ascii(row.target_name),
-                _ascii(row.host_or_ip),
-                _format_percent(row.availability_pct),
-                f"{row.sla_target_pct:.3f}%",
-                f"{row.estimated_downtime_seconds:.1f}",
-                str(row.incident_count),
-            ]
-            for row in report.targets
+            row.target_name,
+            row.host_or_ip,
+            _format_percent(row.availability_pct),
+            f"{row.sla_target_pct:.3f}%",
+            f"{row.estimated_downtime_seconds:.1f}",
+            str(row.incident_count),
         ]
+        for row in report.targets
+    ]
+    return build_pdf(
+        "SLA Report",
+        subtitle=(
+            f"{report.scope_name} | {report.start_at.isoformat()} "
+            f"to {report.end_at.isoformat()}"
+        ),
+        columns=("Target", "Address", "Availability", "SLA", "Downtime (s)", "Incidents"),
+        rows=rows,
     )
-    table = Table(rows, repeatRows=1)
-    table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#17324d")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
-                ("FONTSIZE", (0, 0), (-1, -1), 8),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
-        )
-    )
-    document.build([table])
-    return output.getvalue()
 
 
 def _ascii(value: str) -> str:

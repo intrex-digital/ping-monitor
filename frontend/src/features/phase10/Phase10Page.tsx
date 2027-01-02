@@ -171,7 +171,7 @@ export function Phase10Page() {
               <code>PINGMONITOR_METRICS_ENABLED=1</code>, Bearer <code>metrics:read</code>.
             </li>
             <li>
-              CSV export: <code>/api/exports?scope=targets|incidents|telemetry|topology</code>,
+              PDF export: <code>/api/exports?scope=targets|incidents|telemetry|topology</code>,
               Bearer <code>export</code>.
             </li>
             <li>

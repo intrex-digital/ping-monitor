@@ -178,14 +178,14 @@ export function NetworkUtilitiesPage() {
                       const url = URL.createObjectURL(blob)
                       const link = document.createElement('a')
                       link.href = url
-                      link.download = 'pingmonitor-ipam.csv'
+                      link.download = 'pingmonitor-ipam.pdf'
                       link.click()
                       URL.revokeObjectURL(url)
                     })
                     .catch(reportError)
                 }
               >
-                Export CSV
+                Export PDF
               </Button>
               <label className="inline-flex h-9 cursor-pointer items-center rounded-control border border-control-border px-3 text-body">
                 Import CSV
